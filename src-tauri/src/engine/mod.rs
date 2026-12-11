@@ -14,6 +14,7 @@ pub mod logging;
 pub mod migrate;
 pub mod model;
 pub mod policy;
+pub mod restart;
 pub mod rules;
 pub mod sink;
 pub mod skills;
@@ -1149,11 +1150,37 @@ impl Engine {
                 );
                 return true;
             }
+            let requester = Requester {
+                id: msg.author.id.clone(),
+                name: msg.author.name.clone(),
+            };
+
+            // `/restart` needs the process itself, not just a reply string.
+            if cmd.name == "restart" {
+                let reason = cmd
+                    .args
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "manual".into());
+                let (reply, will_exit) = restart::request(self, &msg.channel, &requester, &reason);
+                sink::deliver_reply(self, &msg.channel, &requester, &reply);
+                self.emit_global(json!({
+                    "type": "command_reply",
+                    "channel": msg.channel,
+                    "text": reply,
+                }));
+
+                if will_exit {
+                    // give the sinks a moment to flush before the process goes
+                    std::thread::spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        std::process::exit(restart::EXIT_RESTART);
+                    });
+                }
+                return true;
+            }
+
             if let Some(reply) = commands::execute(self, &msg, &cmd) {
-                let requester = Requester {
-                    id: msg.author.id.clone(),
-                    name: msg.author.name.clone(),
-                };
                 sink::deliver_reply(self, &msg.channel, &requester, &reply);
                 self.emit_global(json!({
                     "type": "command_reply",

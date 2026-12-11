@@ -64,6 +64,7 @@ pub fn names() -> Vec<&'static str> {
         "pause",
         "resume",
         "flush",
+        "restart",
     ]
 }
 

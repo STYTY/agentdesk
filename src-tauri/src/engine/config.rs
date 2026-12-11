@@ -103,6 +103,11 @@ pub struct Config {
     pub log_max_mb: u64,
     /// how many rotated files to keep
     pub log_keep: usize,
+
+    /* ── chat CLI bridge ── */
+    /// Template for posting into the chat tool, e.g.
+    /// `mcli send --to {channel} --text "{text}"`. Split without a shell.
+    pub reply_command: Option<String>,
 }
 
 impl Default for Config {
@@ -131,6 +136,7 @@ impl Default for Config {
             log_level: "info".into(),
             log_max_mb: 8,
             log_keep: 5,
+            reply_command: None,
         }
     }
 }
@@ -302,6 +308,12 @@ impl Config {
         }
         if let Some(v) = patch.get("logKeep").and_then(|v| v.as_u64()) {
             self.log_keep = (v as usize).clamp(1, 50);
+        }
+        if let Some(v) = patch.get("replyCommand") {
+            self.reply_command = match v.as_str() {
+                Some(s) if !s.trim().is_empty() => Some(s.to_string()),
+                _ => None,
+            };
         }
     }
 

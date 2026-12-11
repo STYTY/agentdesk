@@ -2,6 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // `--watchdog` turns this binary into the supervisor for a child copy of
+    // itself. `/restart` in chat only works under it, because something has to
+    // start the new process.
+    if std::env::args().any(|a| a == "--watchdog") {
+        agentdesk_lib::watchdog::run();
+        return;
+    }
+
     // `--rollback` restores the newest database backup and exits. This is the
     // escape hatch when a new build refuses to start on an incompatible schema.
     if std::env::args().any(|a| a == "--rollback") {

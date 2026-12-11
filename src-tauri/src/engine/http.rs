@@ -61,12 +61,36 @@ pub async fn serve() {
         });
     }
 
-    let app = router(engine);
+    let app = router(engine.clone());
     let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+
+    // A restart hands the port over from the previous process, so binding can
+    // fail for a moment. Retrying is what makes `/restart` seamless instead of
+    // a race that occasionally leaves the app dead.
+    let mut bound = None;
+    for attempt in 0..40u32 {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => {
+                if attempt > 0 {
+                    println!("[engine] bind succeeded on attempt {}", attempt + 1);
+                }
+                bound = Some(l);
+                break;
+            }
+            Err(e) => {
+                if attempt == 39 {
+                    panic!("bind {addr} failed after 40 attempts: {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    }
+    let listener = bound.expect("listener");
     println!("[engine] listening on http://{addr}");
+
+    // Only now is "restarted" true: the API is reachable. Tell whoever asked.
+    super::restart::report_after_boot(&engine);
+
     let _ = axum::serve(listener, app).await;
 }
 
@@ -1084,3 +1108,4 @@ const DEMO_LOG: &str = "\
 2026-12-11T14:02:14.884Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms
 2026-12-11T14:02:31.007Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
 ";
+

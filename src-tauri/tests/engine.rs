@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use agentdesk_lib::engine::{
     access, commands, config, conversation::ConversationBook, db::Db, http, knowledge, migrate,
-    model::*, policy, rules, skills, trigger, Engine,
+    model::*, policy, restart, rules, skills, trigger, Engine,
 };
 
 /* ───────────────────────── test helpers ──────────────────────────── */
@@ -664,7 +664,113 @@ mod operator {
     }
 }
 
-/* ═════════════════════ 8. HTTP contract ════════════════════════════ */
+/* ══════════════════ 8. daemon / self-restart ═══════════════════════ */
+
+mod daemon {
+    use super::*;
+    use agentdesk_lib::engine::sink::{CommandSink, Delivery};
+
+    fn requester() -> Requester {
+        Requester {
+            id: "U102".into(),
+            name: "李维".into(),
+        }
+    }
+
+    #[test]
+    fn restart_intent_survives_the_process_boundary() {
+        let dir = temp_dir("restart-intent");
+        let intent = restart::Intent::new("#ops-db", &requester(), "manual");
+
+        restart::write_intent(&dir, &intent).unwrap();
+        let back = restart::read_intent(&dir).expect("marker must survive");
+        assert_eq!(back.restart_id, intent.restart_id);
+        assert_eq!(back.channel, "#ops-db");
+        assert_eq!(back.reason, "manual");
+        assert!(!back.reported);
+
+        restart::clear_intent(&dir);
+        assert!(restart::read_intent(&dir).is_none());
+    }
+
+    #[test]
+    fn a_reported_intent_does_not_reannounce_itself() {
+        // A crash loop must not keep telling the channel "restarted".
+        let dir = temp_dir("restart-reported");
+        let mut intent = restart::Intent::new("#ops-db", &requester(), "manual");
+        intent.reported = true;
+        restart::write_intent(&dir, &intent).unwrap();
+        let e = Engine::new(dir.clone());
+
+        restart::report_after_boot(&e);
+        assert!(
+            restart::read_intent(&dir).is_none(),
+            "已上报的标记应被清掉，而不是再发一次"
+        );
+    }
+
+    #[test]
+    fn unsupervised_restart_refuses_instead_of_killing_the_app() {
+        if restart::is_supervised() {
+            return; // the test runner inherited the watchdog env; nothing to assert
+        }
+        let e = engine("restart-unsup");
+        let (reply, will_exit) = restart::request(&e, "#ops-db", &requester(), "test");
+        assert!(!will_exit, "没有守护进程时退出就等于停服");
+        assert!(
+            reply.contains("--watchdog"),
+            "拒绝时必须告诉用户怎么启用守护模式: {reply}"
+        );
+    }
+
+    #[test]
+    fn restart_is_a_known_command() {
+        let c = commands::parse("/", "/restart").expect("/restart 应被识别");
+        assert_eq!(c.name, "restart");
+        let c = commands::parse("/", "@AgentDesk /restart 升级后重启").unwrap();
+        assert_eq!(c.args, vec!["升级后重启"]);
+    }
+
+    #[test]
+    fn cli_template_is_split_without_a_shell() {
+        let d = Delivery {
+            job_id: "JOB-1".into(),
+            channel: "#ops-db".into(),
+            requester: "李维".into(),
+            state: "done".into(),
+            severity: "critical".into(),
+            verdict: String::new(),
+            visibility: "channel".into(),
+            text: "连接池打满; rm -rf /".into(),
+        };
+
+        let sink = CommandSink::from_template("mcli send --to {channel} --text \"{text}\"")
+            .expect("template parses");
+        assert_eq!(sink.argv()[0], "mcli");
+        assert_eq!(
+            sink.argv().len(),
+            6,
+            "6 个 token：程序 | send | --to | 频道占位 | --text | 消息占位"
+        );
+
+        let argv = sink.render(&d);
+        assert_eq!(argv[3], "#ops-db");
+        assert_eq!(
+            argv[5], "连接池打满; rm -rf /",
+            "整条文本必须留在同一个参数里，不能被拆成命令"
+        );
+        // no shell metacharacter can escape into a second command
+        assert!(argv.iter().all(|a| a != "rm"));
+    }
+
+    #[test]
+    fn empty_cli_template_is_ignored() {
+        assert!(CommandSink::from_template("").is_none());
+        assert!(CommandSink::from_template("   ").is_none());
+    }
+}
+
+/* ═════════════════════ 9. HTTP contract ════════════════════════════ */
 
 mod api {
     use super::*;

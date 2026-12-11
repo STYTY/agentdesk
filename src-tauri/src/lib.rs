@@ -10,6 +10,7 @@
 //! looking at it.
 
 pub mod engine;
+pub mod watchdog;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};

@@ -210,7 +210,11 @@ pub struct ChatMessage {
     pub channel: String,
     pub author: ChatAuthor,
     pub text: String,
+    /// Derived from the text. Defaulted so an external chat tool can post a
+    /// message without having to know about this field.
+    #[serde(default)]
     pub mentions: bool,
+    #[serde(default)]
     pub attachments: Vec<Attachment>,
     pub at: Ts,
 }

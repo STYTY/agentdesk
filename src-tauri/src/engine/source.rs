@@ -90,6 +90,10 @@ impl ChatSource for FolderSource {
                     if msg.at == 0 {
                         msg.at = super::model::now_ms();
                     }
+                    // `mentions` is derived, never trusted from the wire: a chat
+                    // tool should not have to know that this field exists, and a
+                    // stale `true` would fire the mention trigger on any message.
+                    msg.mentions = msg.text.contains("@AgentDesk") || msg.mentions;
                     // attachments may be declared without size/mime
                     for att in &mut msg.attachments {
                         if att.size_bytes == 0 {

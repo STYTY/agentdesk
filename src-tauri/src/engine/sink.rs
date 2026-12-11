@@ -113,6 +113,117 @@ impl ChatSink for WebhookSink {
     }
 }
 
+/* ───────────────────── CLI command sink ─────────────────────────── */
+
+/// Posts into the chat tool by running a user-configured CLI.
+///
+/// The engine has no built-in knowledge of any particular chat CLI, so this is a
+/// template:
+///
+/// ```text
+/// mcli send --to {channel} --text "{text}"
+/// ```
+///
+/// It is split into argv **without a shell**, so message text can never be
+/// interpreted as another command — an injection here would let a chat message
+/// run arbitrary programs.
+pub struct CommandSink {
+    argv: Vec<String>,
+}
+
+impl CommandSink {
+    pub fn from_template(template: &str) -> Option<Self> {
+        let argv = split_argv(template);
+        if argv.is_empty() || argv[0].trim().is_empty() {
+            return None;
+        }
+        Some(Self { argv })
+    }
+
+    /// Parsed argv before substitution — useful for diagnostics and tests.
+    pub fn argv(&self) -> &[String] {
+        &self.argv
+    }
+
+    /// What would actually be executed for this delivery.
+    pub fn render(&self, d: &Delivery) -> Vec<String> {
+        self.argv.iter().map(|a| fill(a, d)).collect()
+    }
+}
+
+/// Quote-aware split: `a "b c" 'd'` → ["a", "b c", "d"].
+fn split_argv(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+
+    for c in s.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => cur.push(c),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            None => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn fill(token: &str, d: &Delivery) -> String {
+    token
+        .replace("{channel}", &d.channel)
+        .replace("{text}", &d.text)
+        .replace("{requester}", &d.requester)
+        .replace("{jobId}", &d.job_id)
+        .replace("{state}", &d.state)
+        .replace("{severity}", &d.severity)
+        .replace("{visibility}", &d.visibility)
+}
+
+impl ChatSink for CommandSink {
+    fn name(&self) -> &'static str {
+        "command"
+    }
+
+    fn deliver(&self, d: &Delivery) -> Result<(), String> {
+        use std::process::Stdio;
+
+        let mut cmd = Command::new(&self.argv[0]);
+        for arg in &self.argv[1..] {
+            cmd.arg(fill(arg, d));
+        }
+        let status = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("spawn {}: {e}", self.argv[0]))?
+            .wait()
+            .map_err(|e| e.to_string())?;
+
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("{} exited with {status}", self.argv[0]))
+        }
+    }
+}
+
+/// Try the configured CLI sink. Returns None when unconfigured.
+fn cli_sink(cfg: &super::config::Config) -> Option<CommandSink> {
+    cfg.reply_command
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+        .and_then(CommandSink::from_template)
+}
+
 /* ─────────────────────────── orchestration ───────────────────────── */
 
 fn compose(job: &Job) -> String {
@@ -158,7 +269,7 @@ pub fn deliver_reply(engine: &Engine, channel: &str, requester: &Requester, text
         engine.log("warn", &format!("command reply write failed: {e}"));
     }
 
-    if let Some(url) = cfg.webhook_url {
+    if let Some(url) = cfg.webhook_url.clone() {
         let d = Delivery {
             job_id: "command".into(),
             channel: channel.to_string(),
@@ -170,6 +281,25 @@ pub fn deliver_reply(engine: &Engine, channel: &str, requester: &Requester, text
             text: text.to_string(),
         };
         let _ = WebhookSink { url }.deliver(&d);
+    }
+
+    // and to the chat CLI, if one is configured — this is what makes a restart
+    // receipt actually reach the person who asked
+    if let Some(sink) = cli_sink(&cfg) {
+        let d = Delivery {
+            job_id: "reply".into(),
+            channel: channel.to_string(),
+            requester: requester.name.clone(),
+            state: "reply".into(),
+            severity: String::new(),
+            verdict: text.to_string(),
+            visibility: "private".into(),
+            text: text.to_string(),
+        };
+        match sink.deliver(&d) {
+            Ok(()) => engine.log("info", &format!("reply → cli {channel}")),
+            Err(e) => engine.log("warn", &format!("cli reply failed: {e}")),
+        }
     }
 }
 
@@ -214,11 +344,18 @@ pub fn deliver_all(engine: &Engine, job: &Job) {
         Err(e) => engine.log("warn", &format!("outbox delivery failed: {e}")),
     }
 
-    if let Some(url) = cfg.webhook_url {
+    if let Some(url) = cfg.webhook_url.clone() {
         let sink = WebhookSink { url };
         match sink.deliver(&delivery) {
             Ok(()) => engine.log("info", &format!("write-back → webhook {}", delivery.job_id)),
             Err(e) => engine.log("warn", &format!("webhook delivery failed: {e}")),
+        }
+    }
+
+    if let Some(sink) = cli_sink(&cfg) {
+        match sink.deliver(&delivery) {
+            Ok(()) => engine.log("info", &format!("write-back → cli {}", delivery.job_id)),
+            Err(e) => engine.log("warn", &format!("cli delivery failed: {e}")),
         }
     }
 }
