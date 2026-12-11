@@ -2,12 +2,16 @@
 //! real ACP turn → result. Owns all mutable state and the SSE fan-out.
 
 pub mod acp;
+pub mod config;
 pub mod db;
+pub mod error;
 pub mod http;
 pub mod model;
 pub mod policy;
 pub mod rules;
+pub mod sink;
 pub mod skills;
+pub mod source;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,6 +23,8 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use model::*;
+use config::{ChatSourceKind, Config, SourceCursor};
+use source::ChatSource;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AgentMode {
@@ -62,8 +68,8 @@ pub struct Engine {
     pub opencode_path: Option<String>,
     pub active: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub last_error: Mutex<Option<String>>,
-    /// Extension config (mcpServers / webhookUrl / agentCommand …) persisted in kv.
-    pub config: RwLock<Value>,
+    /// Typed runtime config, persisted in the `kv` table.
+    pub config: RwLock<Config>,
 }
 
 impl Engine {
@@ -88,23 +94,12 @@ impl Engine {
         let (bus, _) = broadcast::channel(2048);
         let opencode_path = resolve_agent_bin();
 
-        // restore persisted extension config
-        let config: Value = db
-            .kv_get("config")
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| {
-                json!({
-                    "agentMode": Value::Null,
-                    "agentCommand": Value::Null,
-                    "mcpServers": [],
-                    "webhookUrl": Value::Null,
-                    "notifyOnBlocked": true,
-                })
-            });
+        // restore persisted config (typed; unknown/old blobs fall back to defaults)
+        let config = Config::load(&db);
 
         let mode = config
-            .get("agentMode")
-            .and_then(|v| v.as_str())
+            .agent_mode
+            .as_deref()
             .map(AgentMode::parse)
             .unwrap_or(if opencode_path.is_some() {
                 AgentMode::Opencode
@@ -128,23 +123,20 @@ impl Engine {
         })
     }
 
-    /* ── extension config ── */
+    /* ── config ── */
 
-    pub fn config(&self) -> Value {
+    pub fn config(&self) -> Config {
         self.config.read().unwrap().clone()
     }
 
     pub fn update_config(&self, patch: Value) {
-        {
+        let snapshot = {
             let mut cfg = self.config.write().unwrap();
-            if let (Some(dst), Some(src)) = (cfg.as_object_mut(), patch.as_object()) {
-                for (k, v) in src {
-                    dst.insert(k.clone(), v.clone());
-                }
-            }
-            let _ = self.db.kv_set("config", &cfg.to_string());
-        }
-        if let Some(m) = patch.get("agentMode").and_then(|v| v.as_str()) {
+            cfg.apply_patch(&patch);
+            cfg.clone()
+        };
+        snapshot.save(&self.db);
+        if let Some(m) = snapshot.agent_mode.as_deref() {
             self.set_mode(AgentMode::parse(m));
         }
         self.log("info", "config updated");
@@ -157,15 +149,9 @@ impl Engine {
     /// (`node scripts/acp-bridge.mjs <real-agent>`) for agents that do not speak
     /// ACP natively.
     pub fn acp_command(&self) -> Option<(String, Vec<String>)> {
-        let override_cmd = std::env::var("AGENTDESK_ACP_CMD").ok().or_else(|| {
-            self.config
-                .read()
-                .unwrap()
-                .get("agentCommand")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.to_string())
-        });
+        let override_cmd = std::env::var("AGENTDESK_ACP_CMD")
+            .ok()
+            .or_else(|| self.config.read().unwrap().agent_command.clone());
 
         if let Some(cmd) = override_cmd {
             let mut parts = cmd.split_whitespace();
@@ -193,12 +179,27 @@ impl Engine {
     }
 
     pub fn mcp_servers(&self) -> Value {
-        self.config
-            .read()
-            .unwrap()
-            .get("mcpServers")
-            .cloned()
-            .unwrap_or_else(|| json!([]))
+        serde_json::to_value(&self.config.read().unwrap().mcp_servers)
+            .unwrap_or_else(|_| json!([]))
+    }
+
+    /// Per-job sandbox: the only directory the agent is allowed to see.
+    ///
+    /// It gets a copy of `logs/` and nothing else, so a prompt-injected "read
+    /// ~/.ssh" has nothing to reach even if the policy engine missed a case.
+    pub fn sandbox_dir(&self, job_id: &str) -> PathBuf {
+        let dir = self.workspace.join("sandbox").join(job_id);
+        let logs = dir.join("logs");
+        let _ = std::fs::create_dir_all(&logs);
+        if let Ok(entries) = std::fs::read_dir(self.workspace.join("logs")) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_file() {
+                    let _ = std::fs::copy(&p, logs.join(e.file_name()));
+                }
+            }
+        }
+        dir
     }
 
     pub fn mode(&self) -> AgentMode {
@@ -336,6 +337,10 @@ impl Engine {
         };
         self.db.settle_decisions(&job_id, settle);
         self.emit(&job_id, ev_state(final_state));
+
+        // hand the conclusion back to chat — a diagnosis nobody sees is useless
+        sink::deliver_all(&self, &job);
+
         self.active.lock().unwrap().remove(&job_id);
         self.log(
             "info",
@@ -532,7 +537,14 @@ impl Engine {
         let Some((program, base_args)) = self.acp_command() else {
             return false;
         };
-        let cwd = self.workspace.to_string_lossy().to_string();
+        // Sandbox the agent: its cwd contains only this job's log copies.
+        let cwd = if self.config.read().unwrap().sandbox_agent {
+            self.sandbox_dir(job_id)
+        } else {
+            self.workspace.clone()
+        }
+        .to_string_lossy()
+        .to_string();
         let prompt = build_prompt(skill, log_text);
 
         let on_update: acp::UpdateHandler = {
@@ -759,12 +771,25 @@ impl Engine {
 
     /* ── chat intake ── */
 
-    pub fn ingest(self: &Arc<Self>, msg: ChatMessage) {
+    /// Ingest one message. Returns `false` for duplicates.
+    ///
+    /// Idempotency is keyed on `(channel, messageId)`: the same message landing
+    /// twice (replayed inbox file, webhook retry, CLI reconnect) must never cost
+    /// a second agent turn.
+    pub fn ingest(self: &Arc<Self>, msg: ChatMessage) -> bool {
+        let key = source::idempotency_key(&msg);
+        if !self.db.claim_key(&key) {
+            self.log("debug", &format!("duplicate message ignored · {key}"));
+            return false;
+        }
+
         self.db.save_message(&msg);
-        self.emit_global(json!({ "type": "chat_message", "message": msg }));
+        self.emit_global(json!({ "type": "chat_message", "message": msg.clone() }));
 
         let rules = self.trigger_rules.read().unwrap().clone();
-        match rules::match_message(&msg, &rules) {
+        let hit = rules::match_message(&msg, &rules);
+
+        match hit {
             Some(hit) => {
                 let job = self.create_job(&msg, &hit);
                 self.log(
@@ -774,12 +799,53 @@ impl Engine {
                         hit.rule_id, msg.channel, msg.author.id
                     ),
                 );
-                let job_id = job.id.clone();
-                self.emit(&job_id, ev_state(JobState::Queued));
+                self.emit(&job.id, ev_state(JobState::Queued));
                 self.dispatch(job, msg);
             }
             None => self.log("debug", &format!("message ignored · {}", msg.channel)),
         }
+        true
+    }
+
+    /// Poll every enabled chat source once. Returns how many new messages landed.
+    pub fn poll_chat_sources(self: &Arc<Self>) -> usize {
+        let cfg = self.config.read().unwrap().clone();
+        if cfg.chat_source != ChatSourceKind::Folder {
+            return 0;
+        }
+
+        let src = source::FolderSource::new(&self.workspace, &cfg.chat_inbox);
+        let ctx = source::SourceCtx {
+            workspace: self.workspace.clone(),
+        };
+        let incoming = src.poll(&ctx);
+        if incoming.is_empty() {
+            return 0;
+        }
+
+        let mut cursor = SourceCursor::load(&self.db, src.name());
+        let mut accepted = 0usize;
+        for m in incoming {
+            let key = source::idempotency_key(&m);
+            if self.ingest(m) {
+                cursor.last_key = Some(key);
+                cursor.at = now_ms();
+                cursor.seen += 1;
+                accepted += 1;
+            }
+        }
+        if accepted > 0 {
+            cursor.save(&self.db);
+            self.log(
+                "info",
+                &format!("chat source {} · {accepted} new", src.name()),
+            );
+        }
+        accepted
+    }
+
+    pub fn source_cursor(&self, name: &str) -> SourceCursor {
+        SourceCursor::load(&self.db, name)
     }
 }
 

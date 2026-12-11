@@ -90,6 +90,11 @@ impl Db {
                 k           TEXT PRIMARY KEY,
                 v           TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS processed_keys (
+                k           TEXT PRIMARY KEY,
+                at          INTEGER NOT NULL
+            );
             "#,
         )
         .map_err(str_err)?;
@@ -367,5 +372,27 @@ impl Db {
             "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)",
             params![k, v],
         );
+    }
+
+    /// Claim an idempotency key. Returns true only the first time.
+    ///
+    /// This is what makes "drop the same message file twice" harmless — the
+    /// engine must never spend two agent turns on one chat message.
+    pub fn claim_key(&self, key: &str) -> bool {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO processed_keys (k, at) VALUES (?1, ?2)",
+            params![key, super::model::now_ms()],
+        )
+        .map(|n| n == 1)
+        .unwrap_or(false)
+    }
+
+    pub fn processed_count(&self) -> u64 {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT COUNT(*) FROM processed_keys", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap_or(0) as u64
     }
 }

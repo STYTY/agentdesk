@@ -1,24 +1,20 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
-import { JobsPage } from '@/features/jobs/JobsPage';
-import { JobDetailPage } from '@/features/job-detail/JobDetailPage';
-import { PolicyPage } from '@/features/policy/PolicyPage';
-import { RulesPage } from '@/features/rules/RulesPage';
-import { MetricsPage } from '@/features/metrics/MetricsPage';
-import { SystemPage } from '@/features/system/SystemPage';
+import { HOME_PATH, PAGES } from './pages';
 
+/**
+ * Routes are derived from the page manifest — adding a screen never touches this
+ * file.
+ */
 export function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/jobs" replace />} />
-        <Route path="/jobs" element={<JobsPage />} />
-        <Route path="/jobs/:id" element={<JobDetailPage />} />
-        <Route path="/policy" element={<PolicyPage />} />
-        <Route path="/rules" element={<RulesPage />} />
-        <Route path="/metrics" element={<MetricsPage />} />
-        <Route path="/system" element={<SystemPage />} />
-        <Route path="*" element={<Navigate to="/jobs" replace />} />
+        <Route index element={<Navigate to={HOME_PATH} replace />} />
+        {PAGES.map((p) => (
+          <Route key={p.id} path={p.path} element={<p.Component />} />
+        ))}
+        <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
       </Route>
     </Routes>
   );

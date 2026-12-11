@@ -1,15 +1,12 @@
 import { NavLink } from 'react-router-dom';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cn';
+import { NAV_GROUPS, NAV_PAGES, type BadgeContext } from '@/app/pages';
 
-interface NavEntry {
-  to: string;
-  label: string;
-  icon: IconName;
-  badge?: number;
-  badgeAlert?: boolean;
-}
-
+/**
+ * Rendered entirely from the page manifest — there is no second list to keep in
+ * sync when a page is added.
+ */
 export function Sidebar({
   blockedCount,
   poolBusy,
@@ -19,50 +16,38 @@ export function Sidebar({
   poolBusy: number;
   poolCapacity: number;
 }) {
-  const primary: NavEntry[] = [
-    { to: '/jobs', label: '诊断任务', icon: 'list' },
-    {
-      to: '/policy',
-      label: '策略执行',
-      icon: 'shield',
-      badge: blockedCount || undefined,
-      badgeAlert: blockedCount > 0,
-    },
-    { to: '/rules', label: '触发规则', icon: 'sliders' },
-  ];
-
-  const secondary: NavEntry[] = [
-    { to: '/metrics', label: '指标看板', icon: 'chart' },
-    { to: '/system', label: '系统状态', icon: 'cpu' },
-  ];
-
-  const renderItem = (item: NavEntry) => (
-    <NavLink
-      key={item.to}
-      to={item.to}
-      className={({ isActive }) => cx('nav-item', isActive && 'nav-item--active')}
-    >
-      <Icon name={item.icon} size={15} />
-      <span className="nav-item__txt">{item.label}</span>
-      {item.badge != null && (
-        <span
-          className={cx(
-            'nav-item__badge',
-            item.badgeAlert && 'nav-item__badge--alert',
-          )}
-        >
-          {item.badge}
-        </span>
-      )}
-    </NavLink>
-  );
+  const ctx: BadgeContext = { blockedCount };
 
   return (
     <nav className="sidebar">
-      <div className="nav-label">工作台</div>
-      {primary.map(renderItem)}
-      <div className="nav-label">观测</div>
-      {secondary.map(renderItem)}
+      {NAV_GROUPS.map((group) => (
+        <div key={group}>
+          <div className="nav-label">{group}</div>
+          {NAV_PAGES.filter((p) => p.group === group).map((p) => {
+            const badge = p.badge?.(ctx);
+            return (
+              <NavLink
+                key={p.id}
+                to={p.path}
+                className={({ isActive }) => cx('nav-item', isActive && 'nav-item--active')}
+              >
+                <Icon name={p.icon} size={15} />
+                <span className="nav-item__txt">{p.label}</span>
+                {badge != null && (
+                  <span
+                    className={cx(
+                      'nav-item__badge',
+                      p.badgeAlert && 'nav-item__badge--alert',
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
 
       <div className="sidebar__foot">
         <div className="engine-card">

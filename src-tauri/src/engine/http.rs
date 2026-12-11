@@ -18,6 +18,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
+use super::error::{ApiResult, AppError};
 use super::model::*;
 use super::{AgentMode, Engine};
 
@@ -32,6 +33,20 @@ pub async fn serve() {
     println!("[engine] skills loaded: {n_skills}");
 
     bootstrap_demo(&engine);
+
+    // Chat source poll loop. Sources are polled, not pushed, so a crashed
+    // adapter cannot take the engine with it.
+    {
+        let e = Arc::clone(&engine);
+        tokio::spawn(async move {
+            loop {
+                let interval = { e.config.read().unwrap().chat_poll_ms.clamp(500, 60_000) };
+                tokio::time::sleep(std::time::Duration::from_millis(interval)).await;
+                let handle = Arc::clone(&e);
+                let _ = tokio::task::spawn_blocking(move || handle.poll_chat_sources()).await;
+            }
+        });
+    }
 
     let app = router(engine);
     let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
@@ -68,6 +83,8 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/chat/messages", get(chat_messages))
         .route("/api/chat/send", post(chat_send))
         .route("/api/chat/demo", post(chat_demo))
+        .route("/api/chat/poll", post(chat_poll))
+        .route("/api/chat/sources", get(chat_sources))
         .route("/api/stream", get(global_stream))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(engine)
@@ -404,17 +421,49 @@ async fn agent_info(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     }))
 }
 
-async fn set_agent_mode(State(e): State<Arc<Engine>>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn set_agent_mode(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let mode = body
         .get("mode")
         .and_then(|v| v.as_str())
         .map(AgentMode::parse)
         .unwrap_or(AgentMode::Skill);
+
     if mode == AgentMode::Opencode && e.opencode_path.is_none() {
-        return err(StatusCode::BAD_REQUEST, "未找到 opencode 可执行文件").into_response();
+        return Err(AppError::bad_request("未找到 opencode 可执行文件"));
     }
     e.set_mode(mode);
-    json_ok(json!({ "ok": true, "mode": mode.as_str() })).into_response()
+    Ok(Json(json!({ "ok": true, "mode": mode.as_str() })))
+}
+
+/// Force a poll of every enabled chat source (useful from the UI "拉取" button
+/// and from tests that do not want to wait for the interval).
+async fn chat_poll(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let handle = Arc::clone(&e);
+    let accepted = tokio::task::spawn_blocking(move || handle.poll_chat_sources())
+        .await
+        .unwrap_or(0);
+    json_ok(json!({ "ok": true, "accepted": accepted }))
+}
+
+async fn chat_sources(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let cfg = e.config();
+    let cursor = e.source_cursor("folder");
+    json_ok(json!({
+        "configured": cfg.chat_source.as_str(),
+        "inbox": cfg.chat_inbox,
+        "outbox": cfg.chat_outbox,
+        "pollMs": cfg.chat_poll_ms,
+        "cursor": cursor,
+        "processedKeys": e.db.processed_count(),
+        "sinks": if cfg.webhook_url.is_some() {
+            vec!["outbox", "webhook"]
+        } else {
+            vec!["outbox"]
+        },
+    }))
 }
 
 async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {

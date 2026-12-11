@@ -1,0 +1,106 @@
+/**
+ * Page manifest — the single place a page is declared.
+ *
+ * Adding a screen used to mean editing `routes.tsx` AND `Sidebar.tsx` and hoping
+ * the two lists stayed in sync. Now it is one entry here: the router and the
+ * sidebar are both derived from this array.
+ */
+import type { ComponentType } from 'react';
+import type { IconName } from '@/components/ui/Icon';
+
+import { JobsPage } from '@/features/jobs/JobsPage';
+import { JobDetailPage } from '@/features/job-detail/JobDetailPage';
+import { PolicyPage } from '@/features/policy/PolicyPage';
+import { RulesPage } from '@/features/rules/RulesPage';
+import { MetricsPage } from '@/features/metrics/MetricsPage';
+import { SystemPage } from '@/features/system/SystemPage';
+
+/** Data the shell already has, so a page can ask for a nav badge without its own query. */
+export interface BadgeContext {
+  blockedCount: number;
+}
+
+export interface PageDef {
+  id: string;
+  /** react-router path */
+  path: string;
+  label: string;
+  icon: IconName;
+  /** sidebar section; pages with the same group render together */
+  group: string;
+  Component: ComponentType;
+  /** show in the sidebar (detail/drill-down routes set false) */
+  nav: boolean;
+  badge?: (ctx: BadgeContext) => number | undefined;
+  /** red badge when the count is actionable */
+  badgeAlert?: boolean;
+}
+
+export const PAGES: PageDef[] = [
+  {
+    id: 'jobs',
+    path: '/jobs',
+    label: '诊断任务',
+    icon: 'list',
+    group: '工作台',
+    Component: JobsPage,
+    nav: true,
+  },
+  {
+    id: 'job-detail',
+    path: '/jobs/:id',
+    label: '任务详情',
+    icon: 'file',
+    group: '工作台',
+    Component: JobDetailPage,
+    nav: false,
+  },
+  {
+    id: 'policy',
+    path: '/policy',
+    label: '策略执行',
+    icon: 'shield',
+    group: '工作台',
+    Component: PolicyPage,
+    nav: true,
+    badge: (ctx) => ctx.blockedCount || undefined,
+    badgeAlert: true,
+  },
+  {
+    id: 'rules',
+    path: '/rules',
+    label: '触发规则',
+    icon: 'sliders',
+    group: '工作台',
+    Component: RulesPage,
+    nav: true,
+  },
+  {
+    id: 'metrics',
+    path: '/metrics',
+    label: '指标看板',
+    icon: 'chart',
+    group: '观测',
+    Component: MetricsPage,
+    nav: true,
+  },
+  {
+    id: 'system',
+    path: '/system',
+    label: '系统状态',
+    icon: 'cpu',
+    group: '观测',
+    Component: SystemPage,
+    nav: true,
+  },
+];
+
+export const NAV_PAGES = PAGES.filter((p) => p.nav);
+
+export const NAV_GROUPS: string[] = NAV_PAGES.reduce<string[]>((acc, p) => {
+  if (!acc.includes(p.group)) acc.push(p.group);
+  return acc;
+}, []);
+
+/** Landing route — first navigable page. */
+export const HOME_PATH = NAV_PAGES[0]?.path ?? '/jobs';
