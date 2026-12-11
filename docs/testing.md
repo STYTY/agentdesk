@@ -155,8 +155,33 @@ fn status_reports_without_deadlocking() {
 
 ---
 
-## 5. 加到 CI 里
+## 4.5 一个必须记住的坑：临时目录要防撞
 
+用例是并行跑的，临时目录名如果只用时间戳，Windows 的时钟粒度足够粗，
+两个线程会在同一 tick 里拿到**同一个目录**。表现是：
+
+```
+test result: FAILED. 1 passed; 5 failed
+```
+
+隔几分钟重跑又全绿 —— 最难查的那种失败。
+
+所以临时目录名 = `tag + 纳秒 + 进程内自增计数器`：
+
+```rust
+static SEQ: AtomicU64 = AtomicU64::new(0);
+let n = SEQ.fetch_add(1, Ordering::Relaxed);
+std::env::temp_dir().join(format!("agentdesk-test-{tag}-{nanos}-{n}"))
+```
+
+修完后连跑 8 轮，8×60 全绿。
+
+**顺带一条纪律**：偶发失败必须当场定性，不能「重跑过了就交付」。
+这次就是靠立刻复跑发现「过 / 不过」交替，才定位到目录撞车而不是业务逻辑问题。
+
+---
+
+## 5. 加到 CI 里
 ```yaml
 - run: npm ci
 - run: npm run typecheck      # 前端类型

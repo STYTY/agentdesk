@@ -17,14 +17,22 @@ use agentdesk_lib::engine::{
 
 /* ───────────────────────── test helpers ──────────────────────────── */
 
+/// Unique per call, even when two test threads hit the clock in the same tick.
+///
+/// A nanosecond timestamp alone is not unique on Windows: the clock is coarse
+/// enough that parallel tests can collide, and then one test's file rotation
+/// deletes another test's data. The process-wide counter removes that class of
+/// intermittent failure entirely.
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let p = std::env::temp_dir().join(format!(
-        "agentdesk-test-{tag}-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let p = std::env::temp_dir().join(format!("agentdesk-test-{tag}-{nanos}-{n}"));
     std::fs::create_dir_all(&p).unwrap();
     p
 }

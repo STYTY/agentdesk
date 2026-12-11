@@ -392,13 +392,17 @@ mod tests {
     use super::*;
 
     fn temp_logger(tag: &str) -> Arc<Logger> {
-        let dir = std::env::temp_dir().join(format!(
-            "agentdesk-log-{tag}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+
+        // counter + timestamp: parallel tests must never share a directory, or
+        // one test's rotation deletes another's file
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("agentdesk-log-{tag}-{nanos}-{n}"));
         Logger::new(dir, Level::Debug, 1, 3)
     }
 
