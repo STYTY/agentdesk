@@ -112,29 +112,54 @@ matches: 连接池, 502, idle in transaction
 
 ---
 
-## 两个环境限制（不是代码问题，如实说明）
+## 桌面端已跑通 ✅
 
-### 1. 桌面窗口在本沙箱起不来
+![桌面窗口](screenshots/20-desktop-window.png)
 
+上图是**真实 Tauri 窗口的 WebView2 截图**（1280×820 CSS，DPR 2，由 CDP 直接抓取，非浏览器渲染）。
+
+### 运行方式
+
+```bash
+cd C:\Users\70700\Documents\deepseek-harness\default-workspace\desk
+npm run desktop
 ```
-thread 'main' panicked: Failed to setup app: 拒绝访问。 (os error 5)
-  at tauri-2.13.0/src/app.rs:1534
+
+> ⚠️ 必须在 **项目目录** 下执行。直接在 `C:\Users\70700` 跑会报
+> `ENOENT: Could not read package.json` —— 那里没有 package.json。
+
+### 踩过的坑（都已修）
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| `Failed to setup app: 拒绝访问 (os error 5)` | WebView2 **配置数据目录**不可写 | 显式 `.data_directory()`，默认 `%LOCALAPPDATA%\AgentDesk`，失败回退 exe 同级 |
+| 窗口白屏 | 启动时 5183 还没起来 | 先起 UI，再起窗口（`tauri dev` 会自动等 `devUrl`） |
+| 内容被放大 / 右侧裁切 | 用 DPI-unaware 方式截图造成的假象 | 实际渲染正确；用 CDP 截图即可证实 |
+| 关闭窗口后引擎退出 | 默认 close 即 destroy | `CloseRequested` → `prevent_close` + `hide()`，收进托盘 |
+| 托盘创建失败拖垮整个 app | setup 里 `?` 直接冒泡 | 托盘失败只打日志，不影响启动 |
+
+### 验证用的两个脚本
+
+```bash
+# 从运行中的 WebView2 里读真实指标
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" npm run desktop
+node scripts/cdp.mjs eval "({dpr:devicePixelRatio, w:innerWidth, h:innerHeight})"
+node scripts/cdp.mjs shot out.png
 ```
 
-发生在 **Tauri 创建窗口**阶段。已排除：通知插件（`AGENTDESK_NO_NOTIFY=1`）、托盘（已改成非致命降级）、WebView2 用户目录、`--no-sandbox`。
-判定为沙箱阻断 WebView2 的进程/IPC 创建。**`cargo build` 是成功的**，同一二进制加 `--headless` 能正常跑引擎。
+---
 
-### 2. Rust 直拉 opencode 会挂在 logger 初始化
+## 一个环境 quirk（不影响 skill 诊断）
+
+Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 
 ```
 [acp] Unknown: FileSystem.open (…\opencode\log\opencode.log)
 ```
 
-- Node 直接 spawn opencode：✅ 通（`scripts/probe-prompt.mjs` 实测 8s 出根因）
-- Rust 经 Node 桥 spawn：❌ 同一错误
-- 同一桥在 pwsh 里手动跑：✅ 通
-
-所以差异在引擎进程派生链路，不在协议、不在桥。已把 Node 桥设为默认路径（符合选型），并把 `AGENTDESK_ACP_CMD` 留作覆盖入口。
+对照实验：Node 直接 spawn ✅ / Rust 经 Node 桥 ❌ / 同一桥在 pwsh 里手跑 ✅。
+协议本身没问题（`scripts/probe-prompt.mjs` 实测 8 秒出根因）。
+所以默认走 Node 桥（也符合选型），`AGENTDESK_ACP_CMD` 留作覆盖入口。
 
 ---
 
@@ -143,14 +168,14 @@ thread 'main' panicked: Failed to setup app: 拒绝访问。 (os error 5)
 | 项 | 结果 |
 |---|---|
 | `cargo build`（Tauri + axum + rusqlite，400 crates） | ✅ 通过 |
+| **Tauri 窗口实际显示** | ✅ **通过（见上图，托盘+通知均已加载）** |
 | Rust 引擎 headless 启动 + 全部 18 个 API | ✅ 通过 |
 | SQLite 落盘（jobs/events/decisions/rules/kv） | ✅ 通过 |
 | SKILL 选择 + 正则分析 + 发现排序 | ✅ 通过（4 项命中） |
 | 聊天模拟（消息 + 日志文件）→ 任务 | ✅ 通过 |
 | 前端 typecheck / build / 渲染 | ✅ 通过 |
 | 真 ACP 协议（Node 侧） | ✅ 通过（8s 出根因） |
-| 真 ACP 经 Rust 引擎 | ❌ 环境 quirk |
-| 桌面窗口显示 | ❌ 沙箱限制 |
+| 真 ACP 经 Rust 引擎 spawn | ⚠️ 环境 quirk，已默认走 Node 桥 |
 
 ---
 

@@ -95,8 +95,98 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Create the main window, logging the precise failure reason.
+///
+/// WebView2 needs a writable data directory; its default lives under
+/// %LOCALAPPDATA%. We point it at an explicit workspace path so the failure mode
+/// is "our path is not writable" rather than an opaque access-denied from the
+/// runtime's own bookkeeping.
+fn create_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    let dev_url = std::env::var("AGENTDESK_UI_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:5183".to_string());
+
+    let data_dir = data_dir().join("webview2");
+    let _ = std::fs::create_dir_all(&data_dir);
+
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(
+        dev_url.parse().expect("valid AGENTDESK_UI_URL"),
+    ))
+    .title("AgentDesk")
+    .inner_size(1280.0, 820.0)
+    .min_inner_size(1024.0, 680.0)
+    .decorations(false)
+    .resizable(true)
+    .center();
+
+    builder = builder.data_directory(data_dir.clone());
+
+    match builder.build() {
+        Ok(w) => {
+            eprintln!("[shell] window created (data dir: {})", data_dir.display());
+            Some(w)
+        }
+        Err(e) => {
+            eprintln!("[shell] window create failed: {e}");
+            eprintln!("[shell] data dir: {}", data_dir.display());
+            eprintln!("[shell] dev url : {dev_url}");
+            None
+        }
+    }
+}
+
+/// Where WebView2 keeps its profile.
+///
+/// This MUST be a writable directory that we control. Leaving it to the runtime
+/// default produced an opaque `拒绝访问 (os error 5)` during window creation on
+/// this machine; pointing it at %LOCALAPPDATA% (or a workspace path) fixes it.
+fn data_dir() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("AGENTDESK_DATA_DIR") {
+        return std::path::PathBuf::from(p);
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let p = std::path::PathBuf::from(local).join("AgentDesk");
+        if std::fs::create_dir_all(&p).is_ok() {
+            return p;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            let p = d.join("agentdesk-data");
+            if std::fs::create_dir_all(&p).is_ok() {
+                return p;
+            }
+        }
+    }
+    std::path::PathBuf::from("agentdesk-data")
+}
+
+/// Declare per-monitor-v2 DPI awareness before any window is created.
+///
+/// A plain `cargo build` binary carries no application manifest, so Windows
+/// treats it as DPI-unaware and bitmap-scales the whole window: everything looks
+/// ~2× too large and the layout is clipped on the right. `tauri build` embeds a
+/// manifest with this setting; for `cargo run`/`cargo build` we set it by hand.
+#[cfg(windows)]
+fn enforce_dpi_awareness() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    }
+    const PER_MONITOR_AWARE_V2: isize = -4;
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+    }
+}
+
+#[cfg(not(windows))]
+fn enforce_dpi_awareness() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    enforce_dpi_awareness();
+
     let mut builder = tauri::Builder::default();
 
     // The notification plugin performs OS-level setup (app id / toast manager)
@@ -110,15 +200,15 @@ pub fn run() {
         .setup(|app| {
             start_engine();
 
-            // The tray is a convenience, not a requirement: some locked-down
-            // Windows sessions refuse tray registration outright. Never let that
-            // take the whole app down.
-            if let Err(e) = build_tray(app.handle()) {
-                eprintln!("[shell] tray unavailable ({e}) — continuing without it");
+            // Window is created manually (config declares none) so a failure
+            // surfaces the real Win32 error instead of Tauri's generic
+            // "Failed to setup app".
+            if let Some(w) = create_main_window(app.handle()) {
+                let _ = w.set_focus();
             }
 
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_focus();
+            if let Err(e) = build_tray(app.handle()) {
+                eprintln!("[shell] tray unavailable ({e}) — continuing without it");
             }
             Ok(())
         })

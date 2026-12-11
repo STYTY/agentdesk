@@ -4,28 +4,13 @@
   "version": "0.1.0",
   "identifier": "com.agentdesk.console",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run dev:ui",
     "devUrl": "http://127.0.0.1:5183",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../apps/ui/dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "AgentDesk",
-        "width": 1280,
-        "height": 820,
-        "minWidth": 1024,
-        "minHeight": 680,
-        "center": true,
-        "resizable": true,
-        "decorations": false,
-        "transparent": false,
-        "visible": true,
-        "dragDropEnabled": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
@@ -43,3 +28,5 @@
     "longDescription": "Watches chat messages, routes diagnostic questions to an ACP agent, and audits every automatic permission decision under a never-ask policy."
   }
 }
+
+

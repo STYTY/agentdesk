@@ -1,23 +1,22 @@
 {
   "name": "agentdesk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "AgentDesk — chat → ACP agent diagnosis console. Never-ask policy model.",
+  "description": "AgentDesk — chat → ACP agent diagnosis console. Rust engine + Tauri 2 desktop shell.",
   "type": "module",
   "workspaces": [
-    "apps/ui",
-    "apps/engine"
+    "apps/ui"
   ],
   "scripts": {
-    "dev": "node scripts/dev.mjs",
+    "dev": "npm run dev:ui",
     "dev:ui": "npm run dev --workspace ui",
-    "dev:engine": "node apps/engine/src/server.mjs",
     "build": "npm run build --workspace ui",
     "typecheck": "npm run typecheck --workspace ui",
     "preview": "npm run preview --workspace ui",
-    "tauri": "tauri",
+    "engine": "cargo run --manifest-path src-tauri/Cargo.toml -- --headless",
     "desktop": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.0"
