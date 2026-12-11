@@ -44,6 +44,7 @@
 | [api.md](api.md) | 28 个端点的请求/响应、错误信封、SSE 契约、数据模型、curl 速查 | 对接方 |
 | [frontend.md](frontend.md) | 脚手架来源、目录职责、数据层、**每个界面元素的出处**、样式分层、可访问性 | 前端 |
 | [build.md](build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、产物、环境变量、故障排查 | 要跑起来的人 |
+| [packaging.md](packaging.md) | NSIS 打包、安装后目录布局、**schema 迁移/校验/回滚** | 要发版的人 |
 | [extending.md](extending.md) | 9 个扩展点的具体操作 + 3 条不变量 + 目录职责速查 | 二次开发 |
 | [framework-research.md](framework-research.md) | 为什么不用现成模板 / 现成 ACP 客户端调研 | 做技术决策的人 |
 

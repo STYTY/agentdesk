@@ -132,6 +132,64 @@ impl Config {
             .unwrap_or_default()
     }
 
+    /// Clamp and repair values that would otherwise blow up at runtime.
+    ///
+    /// Returns human-readable notes; the engine logs them and exposes them via
+    /// `/api/schema` so a bad config is visible instead of mysterious.
+    pub fn validate_and_repair(&mut self) -> Vec<String> {
+        let mut notes = Vec::new();
+
+        if self.debounce_ms < 500 || self.debounce_ms > 120_000 {
+            let old = self.debounce_ms;
+            self.debounce_ms = self.debounce_ms.clamp(500, 120_000);
+            notes.push(format!("debounceMs {old} 越界，已修正为 {}", self.debounce_ms));
+        }
+        if self.chat_poll_ms < 500 || self.chat_poll_ms > 60_000 {
+            let old = self.chat_poll_ms;
+            self.chat_poll_ms = self.chat_poll_ms.clamp(500, 60_000);
+            notes.push(format!("chatPollMs {old} 越界，已修正为 {}", self.chat_poll_ms));
+        }
+        if !matches!(
+            self.result_visibility.as_str(),
+            "channel" | "private" | "restricted"
+        ) {
+            notes.push(format!(
+                "resultVisibility «{}» 非法，已回退为 channel",
+                self.result_visibility
+            ));
+            self.result_visibility = "channel".into();
+        }
+        if self.command_prefix.trim().is_empty() {
+            notes.push("commandPrefix 为空，已回退为 \"/\"".into());
+            self.command_prefix = "/".into();
+        }
+        if self.chat_inbox.trim().is_empty() {
+            notes.push("chatInbox 为空，已回退为 chat/inbox".into());
+            self.chat_inbox = "chat/inbox".into();
+        }
+        if self.chat_outbox.trim().is_empty() {
+            notes.push("chatOutbox 为空，已回退为 chat/outbox".into());
+            self.chat_outbox = "chat/outbox".into();
+        }
+        if self.knowledge_max_files == 0 {
+            notes.push("knowledgeMaxFiles 为 0，已回退为 400".into());
+            self.knowledge_max_files = 400;
+        }
+
+        // duplicate repo names would collide in workspace/repos/<name>
+        let mut seen = std::collections::HashSet::new();
+        let before = self.repos.len();
+        self.repos.retain(|r| !r.name.trim().is_empty() && seen.insert(r.name.clone()));
+        if self.repos.len() != before {
+            notes.push(format!(
+                "repos 中有 {} 个空名或重名条目，已移除",
+                before - self.repos.len()
+            ));
+        }
+
+        notes
+    }
+
     pub fn save(&self, db: &Db) {
         if let Ok(s) = serde_json::to_string(self) {
             db.kv_set("config", &s);

@@ -5,12 +5,15 @@ import { Pill } from '@/components/ui/Badge';
 import { Empty, SkeletonRows } from '@/components/ui/Empty';
 import { useSystemQuery } from './useSystem';
 import { useAgentQuery, useSetAgentMode } from '@/features/agent/useAgent';
+import { useQuery } from '@tanstack/react-query';
+import { fetchSchema } from '@/lib/api';
 import { formatClock, formatElapsed, formatNumber, relativeTime } from '@/lib/format';
 
 export function SystemPage() {
   const { data, isLoading, isError, refetch, isFetching } = useSystemQuery();
   const agent = useAgentQuery();
   const setMode = useSetAgentMode();
+  const schema = useQuery({ queryKey: ['schema'], queryFn: fetchSchema, refetchInterval: 15_000 });
 
   if (isLoading) {
     return (
@@ -308,6 +311,63 @@ export function SystemPage() {
                 </div>
               ))
             )}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="数据版本"
+            sub="启动时备份 → 迁移 → 校验"
+            right={
+              <Pill tone={schema.data?.healthy ? 'ok' : 'warn'}>
+                v{schema.data?.version ?? '—'} / v{schema.data?.target ?? '—'}
+              </Pill>
+            }
+          />
+          <div className="health">
+            <div className="h-row">
+              <span className="h-row__k">Schema</span>
+              <span className="h-row__v">
+                v{schema.data?.version ?? '-'} → 目标 v{schema.data?.target ?? '-'}
+              </span>
+              <span className="h-row__ok">
+                {schema.data?.healthy ? '一致' : '待检查'}
+              </span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">上次迁移</span>
+              <span className="h-row__v" title={schema.data?.migration?.applied?.join('; ') ?? ''}>
+                {schema.data?.migration
+                  ? `v${schema.data.migration.from} → v${schema.data.migration.to} · ${
+                      schema.data.migration.applied.length
+                    } 步`
+                  : '本次启动无需迁移'}
+              </span>
+              <span className="h-row__ok">
+                {schema.data?.migration?.restored ? '已回滚' : 'ok'}
+              </span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">备份</span>
+              <span className="h-row__v">
+                {schema.data?.backups.length ?? 0} 份
+                {schema.data?.backups[0] ? ` · 最新 ${schema.data.backups[0].name}` : ''}
+              </span>
+              <span className="h-row__ok">可 --rollback</span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">配置修复</span>
+              <span
+                className="h-row__v"
+                style={{ color: schema.data?.configNotes.length ? 'var(--warn)' : 'var(--text-4)' }}
+                title={schema.data?.configNotes.join('; ') ?? ''}
+              >
+                {schema.data?.configNotes.length
+                  ? `${schema.data.configNotes.length} 项被自动修正`
+                  : '无'}
+              </span>
+              <span className="h-row__ok">—</span>
+            </div>
           </div>
         </Card>
 

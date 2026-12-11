@@ -95,6 +95,41 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Decide what the window should load.
+///
+/// 1. `AGENTDESK_UI_URL` — explicit override
+/// 2. a live Vite server on 5183 — dev
+/// 3. embedded `index.html` — packaged build
+///
+/// Without step 3 the NSIS installer produces an app that white-screens, because
+/// a packaged install has no dev server to point at.
+fn ui_target() -> tauri::WebviewUrl {
+    use tauri::WebviewUrl;
+
+    if let Ok(raw) = std::env::var("AGENTDESK_UI_URL") {
+        if let Ok(url) = raw.parse() {
+            return WebviewUrl::External(url);
+        }
+    }
+    if port_open("127.0.0.1:5183") {
+        if let Ok(url) = "http://127.0.0.1:5183".parse() {
+            return WebviewUrl::External(url);
+        }
+    }
+    WebviewUrl::App("index.html".into())
+}
+
+fn port_open(addr: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let Ok(mut addrs) = addr.to_socket_addrs() else {
+        return false;
+    };
+    let Some(sa) = addrs.next() else {
+        return false;
+    };
+    std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(120)).is_ok()
+}
+
 /// Create the main window, logging the precise failure reason.
 ///
 /// WebView2 needs a writable data directory; its default lives under
@@ -102,23 +137,19 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 /// is "our path is not writable" rather than an opaque access-denied from the
 /// runtime's own bookkeeping.
 fn create_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    use tauri::WebviewWindowBuilder;
 
-    let dev_url = std::env::var("AGENTDESK_UI_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:5183".to_string());
-
+    let target = ui_target();
     let data_dir = data_dir().join("webview2");
     let _ = std::fs::create_dir_all(&data_dir);
 
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(
-        dev_url.parse().expect("valid AGENTDESK_UI_URL"),
-    ))
-    .title("AgentDesk")
-    .inner_size(1280.0, 820.0)
-    .min_inner_size(1024.0, 680.0)
-    .decorations(false)
-    .resizable(true)
-    .center();
+    let mut builder = WebviewWindowBuilder::new(app, "main", target)
+        .title("AgentDesk")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(1024.0, 680.0)
+        .decorations(false)
+        .resizable(true)
+        .center();
 
     builder = builder.data_directory(data_dir.clone());
 
@@ -130,7 +161,6 @@ fn create_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
         Err(e) => {
             eprintln!("[shell] window create failed: {e}");
             eprintln!("[shell] data dir: {}", data_dir.display());
-            eprintln!("[shell] dev url : {dev_url}");
             None
         }
     }
@@ -198,6 +228,22 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Point the engine at bundled resources before it starts, so a
+            // packaged install uses the shipped bridge script and skills instead
+            // of looking next to a dev checkout.
+            if let Ok(dir) = app.path().resource_dir() {
+                let bridge = dir.join("scripts").join("acp-bridge.mjs");
+                if bridge.is_file() && std::env::var("AGENTDESK_BRIDGE").is_err() {
+                    std::env::set_var("AGENTDESK_BRIDGE", &bridge);
+                    eprintln!("[shell] bridge: {}", bridge.display());
+                }
+                let skills = dir.join("skills");
+                if skills.is_dir() && std::env::var("AGENTDESK_SKILLS_DIR").is_err() {
+                    std::env::set_var("AGENTDESK_SKILLS_DIR", &skills);
+                    eprintln!("[shell] skills: {}", skills.display());
+                }
+            }
+
             start_engine();
 
             // Window is created manually (config declares none) so a failure

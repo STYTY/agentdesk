@@ -102,6 +102,9 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/knowledge/search", get(knowledge_search))
         .route("/api/knowledge/health", get(knowledge_health))
         .route("/api/commands", post(run_command))
+        .route("/api/schema", get(schema_info))
+        .route("/api/schema/validate", post(schema_validate))
+        .route("/api/schema/backup", post(schema_backup))
         .route("/api/stream", get(global_stream))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(engine)
@@ -109,16 +112,39 @@ pub fn router(engine: Arc<Engine>) -> Router {
 
 /* ───────────────────────────── helpers ───────────────────────────── */
 
-fn workspace_dir() -> std::path::PathBuf {
+fn workspace_dir_inner() -> std::path::PathBuf {
     if let Ok(p) = std::env::var("AGENTDESK_WORKSPACE") {
         return std::path::PathBuf::from(p);
     }
+
+    // Prefer next to the binary (dev, portable installs), but only if writable:
+    // an installed app lives under Program Files where creating files fails.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            return dir.join("workspace");
+            let candidate = dir.join("workspace");
+            if std::fs::create_dir_all(&candidate).is_ok() {
+                let probe = candidate.join(".write-probe");
+                if std::fs::write(&probe, b"1").is_ok() {
+                    let _ = std::fs::remove_file(&probe);
+                    return candidate;
+                }
+            }
         }
     }
+
+    // Installed / read-only location → per-user data dir.
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let p = std::path::PathBuf::from(local).join("AgentDesk").join("workspace");
+        if std::fs::create_dir_all(&p).is_ok() {
+            return p;
+        }
+    }
+
     std::path::PathBuf::from("workspace")
+}
+
+pub(crate) fn workspace_dir() -> std::path::PathBuf {
+    workspace_dir_inner()
 }
 
 fn json_ok(v: Value) -> impl IntoResponse {
@@ -524,6 +550,42 @@ async fn knowledge_search(
 
 async fn knowledge_health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     json_ok(json!({ "roots": super::knowledge::health(&e) }))
+}
+
+/* ── schema / migration ───────────────────────────────────────────── */
+
+async fn schema_info(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let report = e.db.migration_report();
+    json_ok(json!({
+        "version": e.db.schema_version(),
+        "target": super::migrate::SCHEMA_VERSION,
+        "healthy": report.as_ref().map(|r| r.errors.is_empty()).unwrap_or(true),
+        "migration": report,
+        "backups": e.db.backups(),
+        "configNotes": e.config_notes.lock().unwrap().clone(),
+        "dbPath": e.db.path().to_string_lossy(),
+    }))
+}
+
+async fn schema_validate(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let v = e.db.validate();
+    json_ok(json!({
+        "ok": v.errors.is_empty(),
+        "errors": v.errors,
+        "warnings": v.warnings,
+    }))
+}
+
+/// Take a manual backup — the thing to do before a risky config change.
+async fn schema_backup(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+    let version = e.db.schema_version();
+    match super::migrate::backup(e.db.path(), version) {
+        Ok(dir) => {
+            e.log("info", &format!("manual backup → {}", dir.display()));
+            Ok(Json(json!({ "ok": true, "path": dir.to_string_lossy() })))
+        }
+        Err(err) => Err(AppError::internal(err)),
+    }
 }
 
 /// Run an operator command out of band (used by tests and the UI's command box).

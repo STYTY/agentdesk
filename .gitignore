@@ -18,3 +18,8 @@ workspace/
 .vscode/
 .idea/
 .DS_Store
+
+dist-portable/
+dist/
+agentdesk-data/
+

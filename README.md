@@ -189,6 +189,7 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 | [api.md](docs/api.md) | 28 个端点、错误信封、SSE 事件契约、数据模型、curl 速查 |
 | [frontend.md](docs/frontend.md) | **脚手架是怎么搭的**、**每个界面元素的出处**、数据层、样式分层 |
 | [build.md](docs/build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、故障排查 |
+| [packaging.md](docs/packaging.md) | NSIS 打包、安装布局、schema 迁移与回滚 |
 | [extending.md](docs/extending.md) | 9 个扩展点的具体操作 |
 | [framework-research.md](docs/framework-research.md) | 为什么不用现成模板 |
 

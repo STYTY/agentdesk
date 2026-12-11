@@ -6,6 +6,7 @@
  * stopped — no gaps, no duplicates. We also dedupe by seq defensively because
  * a manual `?from=` re-subscribe is used after a job retry.
  */
+import { apiUrl } from './runtime';
 import type { JobEvent } from './types';
 
 export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'error';
@@ -22,9 +23,9 @@ export function subscribeJobStream(
     onStatus?: (status: StreamStatus) => void;
   },
 ): JobStreamHandle {
-  const url = `/api/jobs/${encodeURIComponent(jobId)}/events${
-    opts.from ? `?from=${opts.from}` : ''
-  }`;
+  const url = apiUrl(
+    `/api/jobs/${encodeURIComponent(jobId)}/events${opts.from ? `?from=${opts.from}` : ''}`,
+  );
 
   const es = new EventSource(url);
   let closed = false;
@@ -79,3 +80,4 @@ export function subscribeJobStream(
     },
   };
 }
+

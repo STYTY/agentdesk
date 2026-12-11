@@ -5,6 +5,7 @@
  * Tauri webview the engine sidecar is reached through the same path via the
  * custom protocol handler. The UI never knows the engine's port.
  */
+import { apiUrl } from './runtime';
 import type {
   AgentInfo,
   AgentMode,
@@ -21,8 +22,7 @@ import type {
   TriggerRulesResponse,
 } from './types';
 
-export class ApiError extends Error {
-  constructor(
+export class ApiError extends Error {  constructor(
     message: string,
     readonly status: number,
     readonly path: string,
@@ -33,7 +33,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -187,3 +187,37 @@ export interface ChatMessage {
 export function fetchChatMessages(): Promise<{ messages: ChatMessage[] }> {
   return request('/api/chat/messages');
 }
+
+/* ── schema / migration ───────────────────────────────────────── */
+
+export interface SchemaInfo {
+  version: number;
+  target: number;
+  healthy: boolean;
+  migration: {
+    from: number;
+    to: number;
+    applied: string[];
+    backup: string | null;
+    warnings: string[];
+    errors: string[];
+    restored: boolean;
+    at: number;
+  } | null;
+  backups: { name: string; path: string; bytes: number }[];
+  configNotes: string[];
+  dbPath: string;
+}
+
+export function fetchSchema(): Promise<SchemaInfo> {
+  return request<SchemaInfo>('/api/schema');
+}
+
+export function validateSchema(): Promise<{
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+}> {
+  return request('/api/schema/validate', { method: 'POST', body: '{}' });
+}
+

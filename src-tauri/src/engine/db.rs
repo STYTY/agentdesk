@@ -14,6 +14,9 @@ use super::model::{Job, PolicyDecision, PolicyRule, TriggerRule};
 
 pub struct Db {
     conn: Mutex<Connection>,
+    path: std::path::PathBuf,
+    /// Result of the schema migration run at startup.
+    report: Mutex<Option<super::migrate::Report>>,
 }
 
 fn str_err(e: rusqlite::Error) -> String {
@@ -25,20 +28,48 @@ impl Db {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let conn = Connection::open(path).map_err(str_err)?;
+        let mut conn = Connection::open(path).map_err(str_err)?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(str_err)?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(str_err)?;
-        let db = Self {
+
+        // Base tables must exist before the version lookup can read `kv`.
+        Self::create_tables(&conn)?;
+
+        // Then bring the data itself up to date (backup → migrate → validate).
+        let report = super::migrate::run(&mut conn, path)?;
+
+        Ok(Self {
             conn: Mutex::new(conn),
-        };
-        db.migrate()?;
-        Ok(db)
+            path: path.to_path_buf(),
+            report: Mutex::new(Some(report)),
+        })
     }
 
-    fn migrate(&self) -> Result<(), String> {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn migration_report(&self) -> Option<super::migrate::Report> {
+        self.report.lock().unwrap().clone()
+    }
+
+    pub fn schema_version(&self) -> u32 {
         let conn = self.conn.lock().unwrap();
+        super::migrate::version_of(&conn)
+    }
+
+    pub fn validate(&self) -> super::migrate::Validation {
+        let conn = self.conn.lock().unwrap();
+        super::migrate::validate(&conn)
+    }
+
+    pub fn backups(&self) -> Vec<serde_json::Value> {
+        super::migrate::backups(&self.path)
+    }
+
+    fn create_tables(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS jobs (

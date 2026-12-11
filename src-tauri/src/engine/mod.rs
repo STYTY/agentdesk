@@ -10,6 +10,7 @@ pub mod db;
 pub mod error;
 pub mod http;
 pub mod knowledge;
+pub mod migrate;
 pub mod model;
 pub mod policy;
 pub mod rules;
@@ -81,6 +82,8 @@ pub struct Engine {
     pub conversations: Mutex<ConversationBook>,
     /// `/pause` switch — when set, messages are recorded but no job is created.
     pub paused: AtomicFlag,
+    /// Config values auto-corrected at startup (surfaced by `/api/schema`).
+    pub config_notes: Mutex<Vec<String>>,
 }
 
 impl Engine {
@@ -106,7 +109,14 @@ impl Engine {
         let opencode_path = resolve_agent_bin();
 
         // restore persisted config (typed; unknown/old blobs fall back to defaults)
-        let config = Config::load(&db);
+        let mut config = Config::load(&db);
+        let config_notes = config.validate_and_repair();
+        if !config_notes.is_empty() {
+            config.save(&db);
+            for n in &config_notes {
+                db.log_system(now_ms(), "warn", &format!("config repaired: {n}"));
+            }
+        }
 
         let mode = config
             .agent_mode
@@ -133,6 +143,7 @@ impl Engine {
             config: RwLock::new(config),
             conversations: Mutex::new(ConversationBook::default()),
             paused: AtomicFlag::new(false),
+            config_notes: Mutex::new(config_notes),
         })
     }
 
@@ -1195,4 +1206,28 @@ pub fn run_blocking() {
         .build()
         .expect("tokio runtime");
     rt.block_on(async move { http::serve().await });
+}
+
+/// `--rollback`: restore the newest database backup and exit.
+pub fn run_rollback() {
+    let ws = http::workspace_dir();
+    let db = ws.join("agentdesk.db");
+    println!("[agentdesk] workspace: {}", ws.display());
+    match migrate::restore_latest(&db) {
+        Ok(dir) => {
+            println!("[agentdesk] 已从备份恢复: {}", dir.display());
+            println!("[agentdesk] 现有备份:");
+            for b in migrate::backups(&db) {
+                println!(
+                    "  {} · {} KB",
+                    b["name"].as_str().unwrap_or("-"),
+                    b["bytes"].as_u64().unwrap_or(0) / 1024
+                );
+            }
+        }
+        Err(e) => {
+            eprintln!("[agentdesk] 回滚失败: {e}");
+            std::process::exit(1);
+        }
+    }
 }
