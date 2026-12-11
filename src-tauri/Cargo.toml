@@ -10,32 +10,35 @@ rust-version = "1.77.2"
 name = "agentdesk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Versions are pinned exactly on purpose: a `2` or `0.8` range lets `cargo update`
+# silently pull a new minor, which is how a working install turns into a broken one
+# on someone else's machine. Transitives stay locked by Cargo.lock + `--locked`.
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
 # desktop shell
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
-tauri-plugin-notification = "2"
+tauri = { version = "=2.13.0", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "=2.8.1"
 
 # engine: http + sse
-axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
-tower-http = { version = "0.6", features = ["cors"] }
-futures = "0.3"
+axum = "=0.8.9"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tower-http = { version = "=0.6.11", features = ["cors"] }
+futures = "=0.3.34"
 
 # engine: storage
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "=0.32.1", features = ["bundled"] }
 
 # misc
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-rand = "0.8"
-regex = "1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+rand = "=0.8.8"
+regex = "=1.13.2"
 
 [dev-dependencies]
 # `oneshot` lets the API tests drive the router without binding a port.
-tower = { version = "0.5", features = ["util"] }
+tower = { version = "=0.5.3", features = ["util"] }
 
 [profile.release]
 codegen-units = 1

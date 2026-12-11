@@ -191,8 +191,10 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 | [build.md](docs/build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、故障排查 |
 | [packaging.md](docs/packaging.md) | NSIS 打包、安装布局、schema 迁移与回滚 |
 | [testing.md](docs/testing.md) | 48 个用例、抓出的 5 个真 bug |
+| [versions.md](docs/versions.md) | 版本锁定策略、固定版本表、有意升级流程 |
 | [extending.md](docs/extending.md) | 9 个扩展点的具体操作 |
 | [framework-research.md](docs/framework-research.md) | 为什么不用现成模板 |
 
-> `apps/engine/` 是上一版 Node 原型的存档，已被 `src-tauri/src/engine/` 取代，保留仅作对照。
+> `apps/engine/`（上一版 Node 原型）已移除，需要时从 commit `28a25ee` 取回。
+
 

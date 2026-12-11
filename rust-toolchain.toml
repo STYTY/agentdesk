@@ -1,0 +1,9 @@
+# Pin the compiler. `stable` moves; a build that worked last month must keep
+# working after a rustup update.
+#
+# 1.97.1 is already installed on the dev machine, so this does not trigger a
+# download. If your machine has a different toolchain, `rustup toolchain install
+# 1.97.1` once and everything matches.
+[toolchain]
+channel = "1.97.1"
+profile = "minimal"

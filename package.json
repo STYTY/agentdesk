@@ -7,6 +7,10 @@
   "workspaces": [
     "apps/ui"
   ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "packageManager": "npm@11.19.1",
   "scripts": {
     "dev": "npm run dev:ui",
     "dev:ui": "npm run dev --workspace ui",
@@ -16,12 +20,13 @@
     "engine": "cargo run --manifest-path src-tauri/Cargo.toml -- --headless",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:verbose": "cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture",
-    "check": "npm run typecheck && npm run test",
+    "verify:lock": "node scripts/verify-lock.mjs",
+    "check": "npm run verify:lock && npm run typecheck && npm run test",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.9.0"
+    "@tauri-apps/cli": "2.13.0"
   }
 }
