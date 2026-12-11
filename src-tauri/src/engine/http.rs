@@ -105,6 +105,11 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/schema", get(schema_info))
         .route("/api/schema/validate", post(schema_validate))
         .route("/api/schema/backup", post(schema_backup))
+        .route("/api/logs", get(logs_query))
+        .route("/api/logs/tail", get(logs_tail))
+        .route("/api/logs/files", get(logs_files))
+        .route("/api/logs/file/{name}", get(logs_file))
+        .route("/api/logs/level", post(logs_set_level))
         .route("/api/stream", get(global_stream))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(engine)
@@ -560,6 +565,92 @@ async fn knowledge_search(
 
 async fn knowledge_health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     json_ok(json!({ "roots": super::knowledge::health(&e) }))
+}
+
+/* ── logs ─────────────────────────────────────────────────────────── */
+
+/// Structured records from SQLite (filterable, survives restarts).
+async fn logs_query(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(200)
+        .clamp(1, 2000);
+    let level = q.get("level").map(|s| s.as_str()).filter(|s| *s != "all");
+    let needle = q.get("q").map(|s| s.as_str()).filter(|s| !s.trim().is_empty());
+
+    let items = e.db.system_events_where(limit, level, needle);
+    json_ok(json!({
+        "items": items,
+        "count": items.len(),
+        "level": e.logger.level().as_str(),
+        "file": e.logger.current_path().to_string_lossy(),
+    }))
+}
+
+/// Raw tail of the current JSONL file — fastest possible "what just happened".
+async fn logs_tail(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let lines = q
+        .get("lines")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(200)
+        .clamp(1, 5000);
+    let tail = e.logger.tail(lines);
+    json_ok(json!({
+        "lines": tail,
+        "count": tail.len(),
+        "file": e.logger.current_path().to_string_lossy(),
+    }))
+}
+
+async fn logs_files(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({
+        "dir": e.logger.dir().to_string_lossy(),
+        "level": e.logger.level().as_str(),
+        "files": e.logger.files(),
+    }))
+}
+
+async fn logs_file(
+    State(e): State<Arc<Engine>>,
+    Path(name): Path<String>,
+) -> axum::response::Response {
+    match e.logger.read_file(&name) {
+        Some(body) => (
+            StatusCode::OK,
+            [("content-type", "application/x-ndjson; charset=utf-8")],
+            body,
+        )
+            .into_response(),
+        None => err(StatusCode::NOT_FOUND, "log file not found").into_response(),
+    }
+}
+
+async fn logs_set_level(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let raw = body
+        .get("level")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::bad_request("level required"))?;
+    let level = super::logging::Level::parse(raw);
+    e.logger.set_level(level);
+    e.log_ctx(
+        super::logging::Level::Info,
+        "engine",
+        format!("log level changed to {}", level.as_str()),
+        None,
+        None,
+        json!({ "level": level.as_str() }),
+    );
+    Ok(Json(json!({ "ok": true, "level": level.as_str() })))
 }
 
 /* ── schema / migration ───────────────────────────────────────────── */

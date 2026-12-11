@@ -364,25 +364,82 @@ impl Db {
         );
     }
 
-    pub fn system_events(&self, limit: usize) -> Vec<serde_json::Value> {
+    /// Persist a structured log record (target / jobId / sessionId / fields).
+    pub fn log_record(&self, rec: &super::logging::Record) {
+        let data = serde_json::to_string(rec).unwrap_or_default();
         let conn = self.conn.lock().unwrap();
-        let Ok(mut stmt) = conn
-            .prepare("SELECT at, level, msg FROM system_events ORDER BY at DESC LIMIT ?1")
-        else {
+        let _ = conn.execute(
+            "INSERT INTO system_events (at, level, msg, data) VALUES (?1, ?2, ?3, ?4)",
+            params![rec.at, rec.level.as_str(), rec.msg, data],
+        );
+
+        // keep the table bounded; the full history lives in the JSONL files
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM system_events", [], |r| r.get(0))
+            .unwrap_or(0);
+        if count > 8000 {
+            let _ = conn.execute(
+                "DELETE FROM system_events WHERE rowid NOT IN (
+                     SELECT rowid FROM system_events ORDER BY at DESC LIMIT 5000
+                 )",
+                [],
+            );
+        }
+    }
+
+    /// Structured log records, newest first, optionally filtered.
+    pub fn system_events_where(
+        &self,
+        limit: usize,
+        level: Option<&str>,
+        q: Option<&str>,
+    ) -> Vec<serde_json::Value> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT at, level, msg, data FROM system_events ORDER BY at DESC LIMIT ?1",
+        ) else {
             return vec![];
         };
-        let Ok(rows) = stmt.query_map(params![limit as i64], |r| {
+        let Ok(rows) = stmt.query_map(params![(limit * 4) as i64], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
             ))
         }) else {
             return vec![];
         };
-        rows.filter_map(|r| r.ok())
-            .map(|(at, level, msg)| serde_json::json!({ "at": at, "level": level, "msg": msg }))
-            .collect()
+
+        let want_level = level.map(|l| l.to_ascii_lowercase());
+        let needle = q.map(|s| s.to_ascii_lowercase());
+
+        let mut out: Vec<serde_json::Value> = Vec::new();
+        for (at, level, msg, data) in rows.filter_map(|r| r.ok()) {
+            if let Some(w) = &want_level {
+                if &level.to_ascii_lowercase() != w {
+                    continue;
+                }
+            }
+            if let Some(n) = &needle {
+                let hay = format!("{msg} {}", data.clone().unwrap_or_default()).to_ascii_lowercase();
+                if !hay.contains(n.as_str()) {
+                    continue;
+                }
+            }
+            let value = data
+                .and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
+                .unwrap_or_else(|| serde_json::json!({ "at": at, "level": level, "msg": msg }));
+            out.push(value);
+            if out.len() >= limit {
+                break;
+            }
+        }
+        out
+    }
+
+    pub fn system_events(&self, limit: usize) -> Vec<serde_json::Value> {
+        self.system_events_where(limit, None, None)
     }
 
     /* ── kv ── */

@@ -95,6 +95,14 @@ pub struct Config {
     pub restricted_channels: Vec<String>,
     /// Mask paths / tokens / emails before write-back.
     pub redact_output: bool,
+
+    /* ── logging ── */
+    /// debug | info | warn | error
+    pub log_level: String,
+    /// rotate the JSONL file at this size
+    pub log_max_mb: u64,
+    /// how many rotated files to keep
+    pub log_keep: usize,
 }
 
 impl Default for Config {
@@ -120,6 +128,9 @@ impl Default for Config {
             result_visibility: "channel".into(),
             restricted_channels: vec![],
             redact_output: true,
+            log_level: "info".into(),
+            log_max_mb: 8,
+            log_keep: 5,
         }
     }
 }
@@ -158,6 +169,13 @@ impl Config {
                 self.result_visibility
             ));
             self.result_visibility = "channel".into();
+        }
+        if !matches!(
+            self.log_level.as_str(),
+            "debug" | "info" | "warn" | "error"
+        ) {
+            notes.push(format!("logLevel «{}» 非法，已回退为 info", self.log_level));
+            self.log_level = "info".into();
         }
         if self.command_prefix.trim().is_empty() {
             notes.push("commandPrefix 为空，已回退为 \"/\"".into());
@@ -274,6 +292,16 @@ impl Config {
         }
         if let Some(v) = patch.get("redactOutput").and_then(|v| v.as_bool()) {
             self.redact_output = v;
+        }
+
+        if let Some(v) = patch.get("logLevel").and_then(|v| v.as_str()) {
+            self.log_level = v.to_ascii_lowercase();
+        }
+        if let Some(v) = patch.get("logMaxMb").and_then(|v| v.as_u64()) {
+            self.log_max_mb = v.clamp(1, 512);
+        }
+        if let Some(v) = patch.get("logKeep").and_then(|v| v.as_u64()) {
+            self.log_keep = (v as usize).clamp(1, 50);
         }
     }
 

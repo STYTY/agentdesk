@@ -10,6 +10,7 @@ pub mod db;
 pub mod error;
 pub mod http;
 pub mod knowledge;
+pub mod logging;
 pub mod migrate;
 pub mod model;
 pub mod policy;
@@ -84,6 +85,8 @@ pub struct Engine {
     pub paused: AtomicFlag,
     /// Config values auto-corrected at startup (surfaced by `/api/schema`).
     pub config_notes: Mutex<Vec<String>>,
+    /// Appends every record to `workspace/logs/agentdesk.jsonl` with rotation.
+    pub logger: Arc<logging::Logger>,
 }
 
 impl Engine {
@@ -128,6 +131,33 @@ impl Engine {
                 AgentMode::Skill
             });
 
+        // Logging comes up before anything else so failures during boot are
+        // recorded too.
+        let logger = logging::install(logging::Logger::new(
+            workspace.join("logs"),
+            logging::Level::parse(&config.log_level),
+            config.log_max_mb,
+            config.log_keep,
+        ));
+        logger.write(
+            &logging::Record::new(
+                logging::Level::Info,
+                "engine",
+                format!(
+                    "engine boot · mode={} skills={} configNotes={} db={}",
+                    mode.as_str(),
+                    0,
+                    config_notes.len(),
+                    db.schema_version()
+                ),
+            )
+            .fields(serde_json::json!({
+                "workspace": workspace.to_string_lossy(),
+                "opencode": opencode_path,
+                "schemaVersion": db.schema_version(),
+            })),
+        );
+
         Arc::new(Self {
             db,
             workspace,
@@ -144,6 +174,7 @@ impl Engine {
             conversations: Mutex::new(ConversationBook::default()),
             paused: AtomicFlag::new(false),
             config_notes: Mutex::new(config_notes),
+            logger,
         })
     }
 
@@ -207,15 +238,24 @@ impl Engine {
         };
 
         let job = self.create_job(&conv, &hit);
-        self.log(
-            "info",
-            &format!(
-                "trigger {} · {} · {} · {} 条消息合并",
-                hit.rule_id,
-                conv.channel,
-                conv.author.id,
-                conv.len()
+        self.log_ctx(
+            logging::Level::Info,
+            "engine",
+            format!(
+                "trigger {} · {} · {}",
+                hit.rule_id, conv.channel, conv.author.id
             ),
+            Some(&job.id),
+            None,
+            json!({
+                "rule": hit.rule_id,
+                "kind": hit.kind,
+                "score": hit.score,
+                "messages": conv.len(),
+                "attachments": conv.attachments().len(),
+                "channel": conv.channel,
+                "requester": conv.author.id,
+            }),
         );
         self.emit(&job.id, ev_state(JobState::Queued));
         self.dispatch(job, conv);
@@ -336,9 +376,44 @@ impl Engine {
     }
 
     pub fn log(&self, level: &str, msg: &str) {
-        self.db.log_system(now_ms(), level, msg);
+        self.log_ctx(
+            logging::Level::parse(level),
+            "engine",
+            msg,
+            None,
+            None,
+            serde_json::Value::Null,
+        );
+    }
+
+    /// Structured log: file + SQLite + live SSE, in that order.
+    pub fn log_ctx(
+        &self,
+        level: logging::Level,
+        target: &str,
+        msg: impl Into<String>,
+        job_id: Option<&str>,
+        session_id: Option<&str>,
+        fields: Value,
+    ) {
+        let mut rec = logging::Record::new(level, target, msg.into());
+        rec.job_id = job_id.map(String::from);
+        rec.session_id = session_id.map(String::from);
+        rec.fields = fields;
+        let rec = rec.redacted();
+
+        self.logger.write(&rec);
+        self.db.log_record(&rec);
+
         self.emit_global(json!({
-            "type": "system_event", "level": level, "msg": msg, "at": now_ms()
+            "type": "system_event",
+            "at": rec.at,
+            "level": rec.level.as_str(),
+            "target": rec.target,
+            "msg": rec.msg,
+            "jobId": rec.job_id,
+            "sessionId": rec.session_id,
+            "fields": rec.fields,
         }));
     }
 
@@ -453,6 +528,27 @@ impl Engine {
         };
         self.db.settle_decisions(&job_id, settle);
         self.emit(&job_id, ev_state(final_state));
+
+        self.log_ctx(
+            if final_state == JobState::Done {
+                logging::Level::Info
+            } else {
+                logging::Level::Warn
+            },
+            "job",
+            format!("job finished · {}", final_state.as_str()),
+            Some(&job_id),
+            Some(&job.acp_session_id),
+            json!({
+                "state": final_state.as_str(),
+                "severity": job.severity,
+                "durationMs": job.duration_ms,
+                "kind": job.kind,
+                "visibility": job.visibility,
+                "skill": job.skill_id,
+                "policy": { "allow": job.policy.allow, "deny": job.policy.deny, "redirect": job.policy.redirect },
+            }),
+        );
 
         // hand the conclusion back to chat — a diagnosis nobody sees is useless
         sink::deliver_all(&self, &job);
@@ -777,17 +873,34 @@ impl Engine {
             Arc::new(move |name: &str, arg: &str| engine.on_acp_permission(&jid, name, arg))
         };
 
-        let mut args = base_args;
+        let args = base_args;
+        let mut args = args;
         args.push("--cwd".to_string());
         args.push(cwd.clone());
 
-        let mut session = match acp::AcpSession::start_with_mcp(
+        let on_stderr: acp::StderrHandler = {
+            let engine = Arc::clone(self);
+            let jid = job_id.to_string();
+            Arc::new(move |line: &str| {
+                engine.log_ctx(
+                    logging::Level::Warn,
+                    "acp.stderr",
+                    line,
+                    Some(&jid),
+                    None,
+                    serde_json::Value::Null,
+                );
+            })
+        };
+
+        let mut session = match acp::AcpSession::start_full(
             &program,
             &args,
             &cwd,
             self.mcp_servers(),
             on_update,
             on_permission,
+            Some(on_stderr),
         ) {
             Ok(s) => s,
             Err(e) => {
@@ -812,9 +925,13 @@ impl Engine {
                 ),
             ),
         );
-        self.log(
-            "info",
-            &format!("acp session/new → {} (real)", session.session_id),
+        self.log_ctx(
+            logging::Level::Info,
+            "acp",
+            format!("session/new · {} {}", session.agent_name, session.agent_version),
+            Some(job_id),
+            Some(&session.session_id),
+            json!({ "program": program, "args": args, "cwd": cwd }),
         );
 
         if cancel.load(Ordering::SeqCst) {
@@ -964,6 +1081,22 @@ impl Engine {
                 "redirectHint": decision.redirect_hint,
                 "toolName": name,
                 "arg": arg,
+            }),
+        );
+
+        self.log_ctx(
+            logging::Level::Info,
+            "policy",
+            format!("decision · {}", decision.verdict.as_str()),
+            Some(job_id),
+            None,
+            json!({
+                "verdict": decision.verdict.as_str(),
+                "rule": decision.rule_id,
+                "risk": decision.risk,
+                "tool": name,
+                "arg": arg,
+                "decidedUs": decision.decided_us,
             }),
         );
 

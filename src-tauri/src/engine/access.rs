@@ -73,6 +73,31 @@ pub fn redact(text: &str) -> (String, bool) {
     (out, changed)
 }
 
+/// Mask credentials only.
+///
+/// For logs we deliberately keep filesystem paths: the path *is* the diagnostic
+/// signal ("which file did the agent fail to open"). Tokens and emails must still
+/// never reach disk.
+pub fn redact_secrets(text: &str) -> (String, bool) {
+    let patterns = [
+        r"\b(?:ghp_|gho_|ghs_|sk-|xox[baprs]-)[A-Za-z0-9_\-]{8,}",
+        r"[\w.+-]+@[\w-]+\.[\w.]{2,}",
+        r"(?i)\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{6,}",
+    ];
+
+    let mut out = text.to_string();
+    let mut changed = false;
+    for p in patterns {
+        if let Ok(re) = Regex::new(p) {
+            if re.is_match(&out) {
+                out = re.replace_all(&out, "«已脱敏»").to_string();
+                changed = true;
+            }
+        }
+    }
+    (out, changed)
+}
+
 /// Apply redaction only when the config asks for it.
 pub fn maybe_redact(cfg: &Config, text: &str) -> (String, bool) {
     if cfg.redact_output {

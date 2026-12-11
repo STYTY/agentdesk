@@ -221,3 +221,72 @@ export function validateSchema(): Promise<{
   return request('/api/schema/validate', { method: 'POST', body: '{}' });
 }
 
+/* ── logs ─────────────────────────────────────────────────────── */
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export interface LogRecord {
+  at: number;
+  level: LogLevel;
+  target: string;
+  msg: string;
+  jobId?: string;
+  sessionId?: string;
+  fields?: unknown;
+}
+
+export interface LogQueryResult {
+  items: LogRecord[];
+  count: number;
+  level: LogLevel;
+  file: string;
+}
+
+export function fetchLogs(params: {
+  level?: string;
+  q?: string;
+  limit?: number;
+}): Promise<LogQueryResult> {
+  const sp = new URLSearchParams();
+  if (params.level && params.level !== 'all') sp.set('level', params.level);
+  if (params.q) sp.set('q', params.q);
+  sp.set('limit', String(params.limit ?? 300));
+  return request<LogQueryResult>(`/api/logs?${sp.toString()}`);
+}
+
+export function fetchLogTail(lines = 400): Promise<{
+  lines: string[];
+  count: number;
+  file: string;
+}> {
+  return request(`/api/logs/tail?lines=${lines}`);
+}
+
+export interface LogFile {
+  name: string;
+  bytes: number;
+  modifiedAt: number;
+  current: boolean;
+}
+
+export function fetchLogFiles(): Promise<{
+  dir: string;
+  level: LogLevel;
+  files: LogFile[];
+}> {
+  return request('/api/logs/files');
+}
+
+export async function fetchLogFile(name: string): Promise<string> {
+  const res = await fetch(apiUrl(`/api/logs/file/${encodeURIComponent(name)}`));
+  if (!res.ok) throw new ApiError('log file not found', res.status, name);
+  return res.text();
+}
+
+export function setLogLevel(level: LogLevel): Promise<{ ok: boolean; level: LogLevel }> {
+  return request('/api/logs/level', {
+    method: 'POST',
+    body: JSON.stringify({ level }),
+  });
+}
+

@@ -46,6 +46,7 @@
 | [build.md](build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、产物、环境变量、故障排查 | 要跑起来的人 |
 | [packaging.md](packaging.md) | NSIS 打包、安装后目录布局、**schema 迁移/校验/回滚** | 要发版的人 |
 | [testing.md](testing.md) | 48 个用例、测试分区、这轮抓出的 5 个真 bug、CI 配置 | 改完代码要验证的人 |
+| [logging.md](logging.md) | 日志三处落点、结构化字段、快速查看、轮转保留、排查路径 | 出问题要定位的人 |
 | [versions.md](versions.md) | 版本锁定四层、固定版本表、
 pm ci / --locked、有意升级流程 | 要保证装出同样东西的人 |
 | [extending.md](extending.md) | 9 个扩展点的具体操作 + 3 条不变量 + 目录职责速查 | 二次开发 |
@@ -58,6 +59,7 @@ pm ci / --locked、有意升级流程 | 要保证装出同样东西的人 |
 1. **只有 `Engine::ingest` 是消息入口**。任何新渠道都必须经过它，否则幂等失效、重复消耗 agent 轮次。
 2. **`policy::evaluate` 必须同步且必然返回**。它是 `session/request_permission` 的实现，任何阻塞都会把 agent 挂到超时。
 3. **前端不许自己推断裁决**。`policy_decision` 事件是唯一数据源。
+
 
 
 

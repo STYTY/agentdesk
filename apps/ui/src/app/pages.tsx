@@ -14,6 +14,7 @@ import { PolicyPage } from '@/features/policy/PolicyPage';
 import { RulesPage } from '@/features/rules/RulesPage';
 import { MetricsPage } from '@/features/metrics/MetricsPage';
 import { SystemPage } from '@/features/system/SystemPage';
+import { LogsPage } from '@/features/logs/LogsPage';
 
 /** Data the shell already has, so a page can ask for a nav badge without its own query. */
 export interface BadgeContext {
@@ -82,6 +83,15 @@ export const PAGES: PageDef[] = [
     icon: 'chart',
     group: '观测',
     Component: MetricsPage,
+    nav: true,
+  },
+  {
+    id: 'logs',
+    path: '/logs',
+    label: '运行日志',
+    icon: 'terminal',
+    group: '观测',
+    Component: LogsPage,
     nav: true,
   },
   {

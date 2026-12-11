@@ -37,6 +37,8 @@ pub struct PermissionAnswer {
 
 pub type UpdateHandler = Arc<dyn Fn(Value) + Send + Sync>;
 pub type PermissionHandler = Arc<dyn Fn(&str, &str) -> PermissionAnswer + Send + Sync>;
+/// Receives every line the agent writes to stderr.
+pub type StderrHandler = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct AcpSession {
     child: Mutex<Child>,
@@ -82,6 +84,23 @@ impl AcpSession {
         on_update: UpdateHandler,
         on_permission: PermissionHandler,
     ) -> Result<Self, String> {
+        Self::start_full(program, args, cwd, mcp_servers, on_update, on_permission, None)
+    }
+
+    /// Full control, including where agent stderr goes.
+    ///
+    /// The engine passes a handler so those lines land in the same structured log
+    /// as everything else; without it they would only reach a console that a
+    /// packaged app does not have.
+    pub fn start_full(
+        program: &str,
+        args: &[String],
+        cwd: &str,
+        mcp_servers: Value,
+        on_update: UpdateHandler,
+        on_permission: PermissionHandler,
+        on_stderr: Option<StderrHandler>,
+    ) -> Result<Self, String> {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(cwd)
@@ -105,13 +124,28 @@ impl AcpSession {
         let pending: Arc<Mutex<HashMap<i64, Sender<Value>>>> =
             Arc::new(Mutex::new(HashMap::new()));
 
-        // stderr → engine log, keeps agent diagnostics visible
+        // stderr → the engine log. Agent diagnostics are the first thing you
+        // want when a session fails, and they used to go to a console nobody
+        // looks at in a packaged app.
         if let Some(err) = child.stderr.take() {
             std::thread::spawn(move || {
                 let reader = BufReader::new(err);
                 for line in reader.lines().map_while(Result::ok) {
-                    if !line.trim().is_empty() {
-                        eprintln!("[acp] {line}");
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    eprintln!("[acp] {line}");
+                    match &on_stderr {
+                        Some(handler) => handler(line),
+                        None => super::logging::emit(
+                            super::logging::Record::new(
+                                super::logging::Level::Warn,
+                                "acp.stderr",
+                                line,
+                            )
+                            .redacted(),
+                        ),
                     }
                 }
             });

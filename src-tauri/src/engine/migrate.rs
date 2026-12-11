@@ -21,7 +21,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 /// Bump this and append a step in `steps()`. Never edit a shipped step.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub const BACKUP_DIR: &str = "backups";
 
@@ -118,6 +118,31 @@ fn steps() -> Vec<Step> {
                 // index that the job list leans on
                 let _ = conn.execute(
                     "CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state)",
+                    [],
+                );
+                Ok(())
+            },
+        },
+        Step {
+            to: 3,
+            name: "system_events.data — store the structured log record",
+            apply: |conn| {
+                // Logs became structured (target / jobId / sessionId / fields).
+                // The old table only had (at, level, msg); keep those columns for
+                // readability and add the JSON payload alongside.
+                let has_column: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM pragma_table_info('system_events') WHERE name='data'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                if has_column == 0 {
+                    conn.execute("ALTER TABLE system_events ADD COLUMN data TEXT", [])
+                        .map_err(|e| e.to_string())?;
+                }
+                let _ = conn.execute(
+                    "CREATE INDEX IF NOT EXISTS system_events_at ON system_events(at DESC)",
                     [],
                 );
                 Ok(())
@@ -378,8 +403,9 @@ pub fn run(conn: &mut Connection, db_path: &Path) -> Result<Report, String> {
         return Ok(report);
     }
 
-    // A brand-new database has nothing to lose: stamp the version instead of
-    // creating a pointless backup that clutters the rollback list on first run.
+    // A brand-new database has nothing to lose, so skip the backup. The steps
+    // still have to run: skipping them would leave fresh installs with a
+    // different schema than migrated ones (this bit me with the v3 column).
     let is_fresh = conn
         .query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get::<_, i64>(0))
         .unwrap_or(0)
@@ -389,17 +415,12 @@ pub fn run(conn: &mut Connection, db_path: &Path) -> Result<Report, String> {
             .unwrap_or(0)
             == 0;
 
-    if is_fresh {
-        set_version(conn, SCHEMA_VERSION);
-        report.to = SCHEMA_VERSION;
-        report.applied.push("v2 · new database, stamped".to_string());
-        let v = validate(conn);
-        report.warnings = v.warnings;
-        return Ok(report);
-    }
-
-    let backup_dir = backup(db_path, from)?;
-    report.backup = Some(backup_dir.to_string_lossy().to_string());
+    let backup_dir = if is_fresh {
+        None
+    } else {
+        Some(backup(db_path, from)?)
+    };
+    report.backup = backup_dir.as_ref().map(|d| d.to_string_lossy().to_string());
 
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     for step in &todo {
@@ -411,7 +432,9 @@ pub fn run(conn: &mut Connection, db_path: &Path) -> Result<Report, String> {
             Err(e) => {
                 drop(tx);
                 // restore before returning: a half-migrated db is worse than an old one
-                let _ = restore(&backup_dir, db_path);
+                if let Some(dir) = &backup_dir {
+                    let _ = restore(dir, db_path);
+                }
                 return Err(format!("迁移失败并已回滚：v{} {e}", step.to));
             }
         }
@@ -420,8 +443,10 @@ pub fn run(conn: &mut Connection, db_path: &Path) -> Result<Report, String> {
     let v = validate(&tx);
     if !v.errors.is_empty() {
         drop(tx);
-        let _ = restore(&backup_dir, db_path);
-        report.restored = true;
+        if let Some(dir) = &backup_dir {
+            let _ = restore(dir, db_path);
+        }
+        report.restored = backup_dir.is_some();
         return Err(format!(
             "迁移后校验失败，已回滚：{}",
             v.errors.join("; ")
