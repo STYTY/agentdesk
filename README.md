@@ -181,8 +181,15 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 
 ## 文档
 
-- [`docs/architecture.md`](docs/architecture.md) — 状态机、事件契约、ACP 落地
-- [`docs/extension-points.md`](docs/extension-points.md) — 已预埋的扩展点 + 后续路线
-- [`docs/framework-research.md`](docs/framework-research.md) — 现成框架调研
+入口：[`docs/README.md`](docs/README.md)（按「你想干什么」选路径）
+
+| 文档 | 内容 |
+|---|---|
+| [architecture.md](docs/architecture.md) | 分层、依赖方向、状态机、一次诊断的完整时序、不变量、存储模型 |
+| [api.md](docs/api.md) | 28 个端点、错误信封、SSE 事件契约、数据模型、curl 速查 |
+| [frontend.md](docs/frontend.md) | **脚手架是怎么搭的**、**每个界面元素的出处**、数据层、样式分层 |
+| [build.md](docs/build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、故障排查 |
+| [extending.md](docs/extending.md) | 9 个扩展点的具体操作 |
+| [framework-research.md](docs/framework-research.md) | 为什么不用现成模板 |
 
 > `apps/engine/` 是上一版 Node 原型的存档，已被 `src-tauri/src/engine/` 取代，保留仅作对照。

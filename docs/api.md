@@ -1,0 +1,660 @@
+# 后端接口文档
+
+引擎是一个本地 HTTP 服务：`http://127.0.0.1:8021`，端口固定在 `http.rs::PORT`。
+所有响应 `application/json`（审计导出与 SSE 除外），CORS 放开（本地工具）。
+
+---
+
+## 约定
+
+### 错误信封
+
+所有失败响应形状固定：
+
+```json
+{ "error": "job not found", "code": "not_found" }
+```
+
+| HTTP | code | 触发场景 |
+|---|---|---|
+| 400 | `bad_request` | 参数缺失 / 不允许的操作 |
+| 404 | `not_found` | 任务、规则、裁决不存在 |
+| 500 | `internal` | 引擎内部错误 |
+| 503 | `unavailable` | 依赖不可用 |
+
+### 时间与命名
+
+- 所有时间戳是 **Unix 毫秒**（`i64`）。
+- JSON 字段 **camelCase**（`createdAt` / `toolCallId` / `decidedInMs`）。
+- 枚举值 **snake_case**（`deny_redirect` / `idle_in_transaction`）。
+
+### 任务状态枚举
+
+```
+received · matched · queued · running · done · failed · blocked · canceled
+```
+
+终态：`done` / `failed` / `blocked` / `canceled`。
+
+---
+
+## 端点总表
+
+| # | 方法 | 路径 | 用途 |
+|---|---|---|---|
+| 1 | GET | `/api/health` | 健康检查 |
+| 2 | GET | `/api/jobs` | 任务列表 |
+| 3 | GET | `/api/jobs/{id}` | 任务详情（含事件与裁决） |
+| 4 | GET | `/api/jobs/{id}/events` | **SSE** 单任务事件流 |
+| 5 | POST | `/api/jobs/{id}/cancel` | 取消 |
+| 6 | POST | `/api/jobs/{id}/retry` | 清空事件并重新排队 |
+| 7 | GET | `/api/policy/rules` | 策略规则（有序） |
+| 8 | POST | `/api/policy/rules/{id}/toggle` | 启停策略规则 |
+| 9 | GET | `/api/policy/decisions` | 裁决审计日志 |
+| 10 | POST | `/api/policy/decisions/{id}/flag` | 标记误判 |
+| 11 | GET | `/api/rules` | 触发规则 |
+| 12 | PATCH | `/api/rules/{id}` | 修改触发规则 |
+| 13 | POST | `/api/rules/dryrun` | 规则试跑 |
+| 14 | GET | `/api/metrics` | 指标聚合 |
+| 15 | GET | `/api/system` | 系统状态 |
+| 16 | GET | `/api/skills` | 已装载 skill |
+| 17 | POST | `/api/skills/reload` | 热加载 skill |
+| 18 | GET | `/api/config` | 配置 + 生效命令 + 环境变量 |
+| 19 | POST | `/api/config` | 部分更新配置 |
+| 20 | GET | `/api/audit/export` | 审计导出（NDJSON） |
+| 21 | GET | `/api/agent` | Agent 后端状态 |
+| 22 | POST | `/api/agent/mode` | 切换 skill / opencode |
+| 23 | GET | `/api/chat/messages` | 入站消息 |
+| 24 | POST | `/api/chat/send` | 模拟发一条消息 |
+| 25 | POST | `/api/chat/demo` | 发送内置事故场景 |
+| 26 | POST | `/api/chat/poll` | 立即拉取聊天源 |
+| 27 | GET | `/api/chat/sources` | 聊天源与游标状态 |
+| 28 | GET | `/api/stream` | **SSE** 全局事件流 |
+
+---
+
+## 1. 健康检查
+
+`GET /api/health`
+
+```json
+{
+  "ok": true,
+  "policy": "never_ask",
+  "mode": "opencode",
+  "opencode": "C:/Users/…/opencode.exe",
+  "uptimeMs": 4049
+}
+```
+
+---
+
+## 2-6. 任务
+
+### `GET /api/jobs`
+
+| query | 说明 |
+|---|---|
+| （无） | 取全部，按 `createdAt` 倒序 |
+
+```json
+{ "jobs": [ { /* Job */ } ], "total": 5 }
+```
+
+> 筛选与搜索在前端做（一次拉全量，量级小）。要支持大数据量再加 `?state=&q=`。
+
+### `GET /api/jobs/{id}`
+
+```json
+{
+  "job": { /* Job */ },
+  "events": [ { "seq": 1, "at": 1765000011000, "type": "state", "state": "running" } ],
+  "decisions": [ { /* PolicyDecision */ } ]
+}
+```
+
+404 → `{ "error": "job not found", "code": "not_found" }`
+
+### `GET /api/jobs/{id}/events` （SSE）
+
+| query | 说明 |
+|---|---|
+| `from` | 只推 `seq > from` 的事件；缺省 0 表示全量重放 |
+
+响应 `text/event-stream`，**先补历史，再接实时**：
+
+```
+data: {"seq":1,"at":1765000011000,"type":"state","state":"running"}
+
+data: {"seq":2,"at":…,"type":"trigger","message":{…}}
+
+: keep-alive
+```
+
+事件形状见 [SSE 事件契约](#sse-事件契约)。
+
+### `POST /api/jobs/{id}/cancel`
+
+```json
+{ "ok": true }
+```
+
+置状态 `canceled`，并给正在跑的 turn 置取消标记。
+
+### `POST /api/jobs/{id}/retry`
+
+清空该任务的事件流与策略计数，状态回到 `queued`。**不会**自动重新执行——调用方需要重新投递消息或由调度器接着跑。
+
+---
+
+## 7-10. 策略
+
+### `GET /api/policy/rules`
+
+```json
+{
+  "mode": "never_ask",
+  "rules": [
+    {
+      "id": "pr-read-fs",
+      "label": "文件只读访问",
+      "enabled": true,
+      "order": 10,
+      "kind": "tool_name",
+      "values": ["read", "fs/read_text_file", "glob", "grep", "list"],
+      "verdict": "allow",
+      "risk": "low",
+      "note": "只读工具，无副作用",
+      "hits": 3
+    }
+  ]
+}
+```
+
+- `order` 升序，**首个命中生效**。
+- `kind` ∈ `tool_name` | `cmd_allowlist` | `cmd_regex` | `always`。
+- `verdict` ∈ `allow` | `deny` | `deny_redirect`。
+
+### `POST /api/policy/rules/{id}/toggle`
+
+```json
+{ "ok": true, "label": "写操作 / 重启 / 变更", "enabled": false }
+```
+
+`pr-default` 兜底规则不可关闭 → 400 `{ "error": "兜底规则不可关闭" }`。
+
+### `GET /api/policy/decisions`
+
+| query | 说明 |
+|---|---|
+| `verdict` | `all`（默认）\| `allow` \| `deny` \| `deny_redirect` |
+| `jobId` | 只看某个任务 |
+
+```json
+{
+  "mode": "never_ask",
+  "decisions": [ { /* PolicyDecision */ } ],
+  "total": 12,
+  "stats": {
+    "mode": "never_ask",
+    "allow": 7, "deny": 1, "redirect": 4, "total": 12,
+    "medianDecidedMs": 0.31,
+    "recoveryRate": 42.9
+  }
+}
+```
+
+### `POST /api/policy/decisions/{id}/flag`
+
+把一条裁决标记为误判（`flagged: true`），用于回头调整规则。
+
+```json
+{ "ok": true, "flagged": true }
+```
+
+---
+
+## 11-13. 触发规则
+
+### `GET /api/rules`
+
+```json
+{
+  "rules": [
+    {
+      "id": "tr-error",
+      "label": "报错类关键词",
+      "kind": "keyword",
+      "enabled": true,
+      "hits7d": 41,
+      "detail": "关键词累计权重 ≥ 2 且含问句特征才触发…",
+      "keywords": ["报错", "异常", "失败", "502", "超时", "OOM"],
+      "negative": ["已解决", "不是报错"],
+      "channels": [],
+      "weight": 2,
+      "cooldownSec": 120
+    }
+  ]
+}
+```
+
+### `PATCH /api/rules/{id}`
+
+只需传要改的字段：
+
+```json
+{ "enabled": false, "weight": 3, "cooldownSec": 300 }
+```
+
+`{ "ok": true }`
+
+### `POST /api/rules/dryrun`
+
+```json
+{ "ruleIds": ["tr-mention", "tr-error"] }
+```
+
+```json
+{
+  "ruleIds": ["tr-mention", "tr-error"],
+  "windowDays": 14,
+  "wouldTrigger": 45,
+  "suspectedFalsePositives": 3,
+  "precision": 93.3,
+  "series": [ { "day": 1, "count": 6, "bad": 0 } ],
+  "samples": [
+    { "text": "订单库连接池打满，接口 502", "channel": "#ops-db", "hit": true, "rule": "tr-error" },
+    { "text": "这个报错昨天已解决了", "channel": "#ops-db", "hit": false, "rule": "" }
+  ],
+  "evaluatedAt": 1765000000000
+}
+```
+
+---
+
+## 14. 指标
+
+`GET /api/metrics?range=14d`
+
+```json
+{
+  "range": "14d",
+  "totals": {
+    "triggers": 1374,
+    "successRate": 95.3,
+    "blockRate": 9.1,
+    "recoveryRate": 42.9,
+    "costUsd": 128.4,
+    "costPerRun": 0.093,
+    "avgDurationMs": 97000,
+    "p50": 98000,
+    "p95": 300000
+  },
+  "series": [ { "date": "12/11", "total": 128, "failed": 7 } ],
+  "states": [ { "key": "done", "label": "完成", "count": 8 } ],
+  "durationBuckets": [ { "label": "0–1m", "count": 2 } ],
+  "costByChannel": [ { "channel": "#ops-db", "jobs": 5, "tokens": 92000, "cost": 0.43 } ],
+  "policy": { /* 同 /api/policy/decisions 的 stats */ },
+  "decisionsTotal": 12
+}
+```
+
+> `totals.triggers` 来自合成序列（含归档），`states` 来自在库任务——两者口径不同，UI 分别标注「近 14d」与「在库任务」。
+
+---
+
+## 15. 系统状态
+
+`GET /api/system`
+
+```json
+{
+  "pool": [
+    { "slot": 0, "state": "busy", "pid": 18422,
+      "jobId": "JOB-2401", "sessionId": "ses_7f3a…", "uptimeMs": 41200 }
+  ],
+  "queue": { "depth": 0, "running": 1, "capacity": 4,
+             "high": 0, "normal": 0, "low": 0, "rejectedToday": 0 },
+  "cli": { "status": "connected", "version": "builtin-sim", "mode": "pull",
+           "intervalMs": 2000, "lastPollMsAgo": 1200, "latencyMs": 31,
+           "cursor": 88005, "fetchedToday": 5, "duplicates": 0, "lastError": null },
+  "policy": { "mode": "never_ask", "rulesActive": 8, "rulesTotal": 8,
+              "decisionsTotal": 12, "decisionsPerMin": 0.4,
+              "p99DecidedMs": 0.9, "humanInterventions": 0 },
+  "agent": { "mode": "opencode", "opencodePath": "C:/…/opencode.exe", "skills": 2 },
+  "events": [ { "at": 1765000011000, "level": "info", "msg": "acp session/new → …" } ],
+  "uptimeMs": 61000,
+  "dbPath": "…/workspace/agentdesk.db"
+}
+```
+
+---
+
+## 16-17. Skills
+
+### `GET /api/skills`
+
+```json
+{
+  "skills": [
+    {
+      "id": "db-connection-pool",
+      "name": "数据库连接池耗尽诊断",
+      "description": "依据 HikariCP / PostgreSQL 日志特征定位根因",
+      "matches": ["连接池", "502", "idle in transaction"],
+      "steps": [
+        { "id": "pool-saturation", "title": "连接池饱和度告警",
+          "pattern": "hikari pool saturation (\\d+)%",
+          "severity": "high", "message": "连接池饱和度达到 {1}%" }
+      ],
+      "prompt": "先确认连接池耗尽是因为并发超限…"
+    }
+  ]
+}
+```
+
+### `POST /api/skills/reload`
+
+重扫 skills 目录，不重启引擎。
+
+```json
+{ "ok": true, "count": 2, "skills": [ /* … */ ] }
+```
+
+---
+
+## 18-19. 配置
+
+### `GET /api/config`
+
+```json
+{
+  "config": {
+    "agentMode": "opencode",
+    "agentCommand": null,
+    "mcpServers": [],
+    "chatSource": "folder",
+    "chatInbox": "chat/inbox",
+    "chatOutbox": "chat/outbox",
+    "chatPollMs": 3000,
+    "webhookUrl": null,
+    "sandboxAgent": true,
+    "notifyOnBlocked": true
+  },
+  "acpCommand": "C:/…/node.exe C:/…/scripts/acp-bridge.mjs",
+  "env": {
+    "AGENTDESK_WORKSPACE": null,
+    "AGENTDESK_SKILLS_DIR": null,
+    "AGENTDESK_ACP_CMD": null,
+    "OPENCODE_BIN": null
+  },
+  "skillsDir": "C:/…/desk/skills",
+  "workspace": "C:/…/desk/workspace"
+}
+```
+
+### `POST /api/config`
+
+部分更新，未知字段忽略：
+
+```json
+{ "webhookUrl": "https://example.com/hook", "sandboxAgent": true, "chatPollMs": 5000 }
+```
+
+`{ "ok": true, "config": { /* 合并后 */ } }`
+
+支持字段：`agentMode` `agentCommand` `mcpServers` `chatSource` `chatInbox` `chatOutbox`
+`chatPollMs` `webhookUrl` `sandboxAgent` `notifyOnBlocked`。
+
+---
+
+## 20. 审计导出
+
+`GET /api/audit/export` → `application/x-ndjson`，每行一条 `PolicyDecision`：
+
+```
+{"id":"pd_1765000011","jobId":"JOB-2401","at":1765000011000,"toolName":"terminal",…}
+{"id":"pd_1765000012",…}
+```
+
+---
+
+## 21-22. Agent 后端
+
+### `GET /api/agent`
+
+```json
+{
+  "mode": "opencode",
+  "modes": ["skill", "opencode"],
+  "opencodePath": "C:/…/opencode.exe",
+  "available": true,
+  "lastError": null,
+  "skills": 2
+}
+```
+
+### `POST /api/agent/mode`
+
+```json
+{ "mode": "skill" }
+```
+
+```json
+{ "ok": true, "mode": "skill" }
+```
+
+`opencode` 模式在找不到可执行文件时返回 400。
+
+---
+
+## 23-27. 聊天
+
+### `GET /api/chat/messages`
+
+最近 50 条入站消息。
+
+```json
+{
+  "messages": [
+    {
+      "id": "msg_88231",
+      "channel": "#ops-db",
+      "author": { "id": "U102", "name": "李维" },
+      "text": "@AgentDesk 订单库连接池打满…",
+      "mentions": true,
+      "attachments": [ { "name": "order-api.log", "path": "logs/order-api.log",
+                         "sizeBytes": 1579, "mime": "text/plain" } ],
+      "at": 1765000000000
+    }
+  ]
+}
+```
+
+### `POST /api/chat/send`
+
+```json
+{
+  "text": "网关 5xx 突增，上游连接超时",
+  "channel": "#ops-infra",
+  "author": "赵敏",
+  "withLog": false,
+  "attach": "order-api.log"
+}
+```
+
+- `withLog: true` 会生成内置事故日志并附上。
+- `attach` 引用 `workspace/logs/` 下已存在的文件。
+
+`{ "ok": true }` — 是否真的建了任务取决于触发规则是否命中。
+
+### `POST /api/chat/demo`
+
+投递内置事故场景（消息 + `order-api.log`）。
+
+```json
+{ "ok": true, "attached": true }
+```
+
+### `POST /api/chat/poll`
+
+立即拉一次所有启用的聊天源（不等轮询间隔）。
+
+```json
+{ "ok": true, "accepted": 1 }
+```
+
+### `GET /api/chat/sources`
+
+```json
+{
+  "configured": "folder",
+  "inbox": "chat/inbox",
+  "outbox": "chat/outbox",
+  "pollMs": 3000,
+  "cursor": { "source": "folder", "lastKey": "#ops-db:msg_88231", "at": 1765000019, "seen": 1 },
+  "processedKeys": 1,
+  "sinks": ["outbox"]
+}
+```
+
+> `processedKeys` 是幂等键表行数。重复投递同一个 `(channel, messageId)` 不会让它增长，也不会新建任务。
+
+---
+
+## 28. 全局事件流
+
+`GET /api/stream` （SSE）
+
+除单任务事件外，还会推：
+
+| type | 何时 | 关键字段 |
+|---|---|---|
+| `job_updated` | 任务快照变化 | `job` |
+| `chat_message` | 新消息入站 | `message` |
+| `system_event` | 引擎日志 | `level` `msg` `at` |
+
+前端用它做列表失效（`invalidateQueries(['jobs'])`）。
+
+---
+
+## SSE 事件契约
+
+每个事件都是 JSON，至少含 `seq` 和 `at`。
+
+| type | 说明 | 字段 |
+|---|---|---|
+| `state` | 状态迁移 | `state` |
+| `trigger` | 触发消息原文 | `message.{author,channel,text,mentions,attachments}` |
+| `context` | 上下文装配 | `items[].{kind,label,count}` |
+| `file` | 附件解析结果 | `file.{name,path,sizeBytes,lines,errorLines,warnLines,firstTs,lastTs,topSignatures}` |
+| `agent_thought` | **agent 判定要诊断的理由** | `text` |
+| `skill` | SKILL 命中 | `skillId,name,description,reason,steps,findings[]` |
+| `tool_call` | 工具调用 | `callId,name,toolClass,arg` |
+| `tool_result` | 调用结果 | `callId,exitCode,durationMs,output` |
+| `policy_decision` | **策略裁决** | `decisionId,verdict,ruleId,ruleLabel,risk,reason,decidedInMs,redirectHint,toolName,arg` |
+| `notice` | 过程说明 | `level,text` |
+| `result` | 诊断结论 | `severity,title,rootCause,actions[],attachments[],policyNote` |
+
+`findings[]` 结构：
+
+```json
+{
+  "stepId": "slot-exhausted",
+  "title": "连接槽位耗尽",
+  "severity": "critical",
+  "message": "PostgreSQL 报 remaining connection slots are reserved…",
+  "hits": 3,
+  "samples": ["2026-12-11T13:58:12.004Z ERROR jdbc: PostgreSQL: FATAL: …"]
+}
+```
+
+---
+
+## 数据模型
+
+### Job
+
+```json
+{
+  "id": "JOB-2401",
+  "channel": "#ops-db",
+  "requester": { "id": "U102", "name": "李维" },
+  "trigger": { "kind": "mention", "label": "@提及即触发", "ruleId": "tr-mention" },
+  "question": "@AgentDesk 订单库连接池打满…",
+  "state": "done",
+  "createdAt": 1765000000000,
+  "startedAt": 1765000001200,
+  "finishedAt": 1765000021200,
+  "durationMs": 20000,
+  "agent": "opencode",
+  "acpSessionId": "ses_7f3a9c2e4b1d",
+  "slot": 0,
+  "tokens": { "in": 610, "out": 155 },
+  "costUsd": 0.0,
+  "policy": { "allow": 0, "deny": 0, "redirect": 0 },
+  "verdict": "PostgreSQL 报 remaining connection slots are reserved…",
+  "severity": "critical",
+  "progress": 1.0,
+  "skillId": "db-connection-pool"
+}
+```
+
+### PolicyDecision
+
+```json
+{
+  "id": "pd_1765000011",
+  "jobId": "JOB-2401",
+  "at": 1765000011000,
+  "toolName": "terminal",
+  "arg": "kubectl rollout restart deploy/order-api -n prod",
+  "verdict": "deny_redirect",
+  "ruleId": "pr-write-cmd",
+  "ruleLabel": "写操作 / 重启 / 变更",
+  "risk": "high",
+  "reason": "命中「写操作 / 重启 / 变更」…",
+  "decidedUs": 310,
+  "outcome": "recovered",
+  "flagged": false
+}
+```
+
+- `verdict` ∈ `allow` | `deny` | `deny_redirect`
+- `risk` ∈ `low` | `medium` | `high` | `critical`
+- `outcome` ∈ `recovered` | `blocked` | `pending`
+
+---
+
+## curl 速查
+
+```bash
+# 触发内置事故场景，跑完整条链路
+curl -X POST localhost:8021/api/chat/demo
+
+# 看最近任务
+curl localhost:8021/api/jobs | jq '.jobs[] | {id,state,skillId}'
+
+# 实时跟一个任务的事件
+curl -N localhost:8021/api/jobs/JOB-2401/events
+
+# 只读一份裁决审计
+curl localhost:8021/api/policy/decisions | jq '.decisions[] | {verdict,ruleLabel,arg}'
+
+# 切到确定性 skill 模式（不依赖 LLM）
+curl -X POST localhost:8021/api/agent/mode -d '{"mode":"skill"}'
+
+# 接 webhook
+curl -X POST localhost:8021/api/config -d '{"webhookUrl":"https://example.com/hook"}'
+
+# 导出审计
+curl localhost:8021/api/audit/export > decisions.ndjson
+
+# 模拟聊天 CLI 投递一条（不经过 HTTP）
+cat > workspace/chat/inbox/msg-1.json <<'EOF'
+{"id":"msg_1","channel":"#ops-db","author":{"id":"U102","name":"李维"},
+ "text":"@AgentDesk 连接池打满了","mentions":true,
+ "attachments":[{"name":"order-api.log","path":"logs/order-api.log","sizeBytes":0,"mime":""}],"at":0}
+EOF
+curl -X POST localhost:8021/api/chat/poll
+```

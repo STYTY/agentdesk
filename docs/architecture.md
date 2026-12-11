@@ -1,202 +1,284 @@
-# 架构与接入说明
+# 架构
 
-本文说明三件事：任务状态机、策略裁决的数据流、以及把 mock 引擎换成真 ACP 客户端时要做什么。
-
----
-
-## 1. 任务状态机
-
-```
-           ┌──────────┐
-  命中规则  │ received │
-           └────┬─────┘
-                ▼
-           ┌──────────┐   上下文装配完成
-           │ matched  │──────────────┐
-           └────┬─────┘              │
-                ▼                    ▼
-           ┌──────────┐        ┌───────────┐
-           │  queued  │───────▶│  running  │
-           └────┬─────┘  抢到槽位 └─────┬─────┘
-                │                      │
-                │        ┌─────────────┼─────────────┬─────────────┐
-                │        ▼             ▼             ▼             ▼
-                │    ┌───────┐   ┌────────┐   ┌─────────┐   ┌──────────┐
-                │    │ done  │   │ failed │   │ blocked │   │ canceled │
-                │    └───────┘   └────────┘   └─────────┘   └──────────┘
-                ▼
-             （队首等待）
-```
-
-- **`blocked` 是 never-ask 特有的终态**：Agent 用尽只读路径、又拿不到写权限，只能部分完成。
-- 终态写入时，该任务所有 `outcome: pending` 的非放行裁决会被结算成 `recovered`（done）或 `blocked`（failed/blocked）——这是"改道恢复率"指标的数据来源。
+> 读这一篇能回答：系统由哪几层组成、一次诊断到底发生了什么、状态怎么流转、哪些是不变量。
 
 ---
 
-## 2. 一次权限请求的数据流
+## 1. 全局视图
 
-never-ask 下没有人工环节，链路必须完全同步：
+一个 Rust 二进制，两个运行模式，三种前端承载方式。
 
 ```
-Agent (subprocess)                Engine                         UI
-      │                             │                             │
-      │  session/request_permission │                             │
-      ├────────────────────────────▶│                             │
-      │                             │ evaluate(call, rules)       │
-      │                             │   · 纯函数, 首个命中生效      │
-      │                             │   · 0.1–0.9ms               │
-      │                             │                             │
-      │◀────────────────────────────┤ 立即返回 verdict            │
-      │   allow / deny / deny_redirect                            │
-      │                             │                             │
-      │  （继续本轮 turn）            │ emit policy_decision ──────▶│ 内联卡片
-      │                             │ store.decisions.push(...)   │
+┌──────────────── AgentDesk.exe（同一个 Rust 二进制）─────────────────┐
+│                                                                    │
+│  ┌── Tauri 壳（仅桌面模式）─────────────────────────────────────┐  │
+│  │  窗口 / 托盘 / 系统通知 / 自定义标题栏                         │  │
+│  └──────────────────────────────────────────────────────────────┘  │
+│                                                                    │
+│  ┌── 引擎（始终运行）──────────────────────────────────────────┐  │
+│  │  axum HTTP + SSE                                         ▲   │  │
+│  │  ├─ 任务编排（Engine::dispatch / run_job）                 │   │  │
+│  │  ├─ 策略引擎（policy.rs，纯函数）                          │   │  │
+│  │  ├─ 触发规则（rules.rs）                                   │   │  │
+│  │  ├─ SKILL（skills.rs，正则分析）                           │   │  │
+│  │  ├─ ACP 客户端（acp.rs，JSON-RPC/stdio）──────────────────┐│   │  │
+│  │  ├─ 聊天源（source.rs）← 轮询 inbox                       ││   │  │
+│  │  ├─ 回写（sink.rs）→ outbox / webhook                     ││   │  │
+│  │  └─ SQLite（db.rs）                                       ││   │  │
+│  └───────────────────────────────────────────────────────────┘│   │  │
+│                                                                │   │  │
+└────────────────────────────────────────────────────────────────┼───┘
+                                                                 │
+                        ┌────────────────────────────────────────┘
+                        ▼
+              opencode acp（或 Node ACP 桥 → 任意 CLI agent）
 ```
 
-**三条不可违背的约束：**
-
-1. **`evaluate` 必须同步且必然返回**。任何走网络的规则、任何需要等人输入的判断，都会让 Agent 阻塞到超时。
-2. **`pr-default` 兜底规则不可关闭**。没有兜底就等于"某些请求永远不回答"。
-3. **裁决必须先落库再发事件**。UI 是异步的、可以断线；审计日志不能丢。
-
----
-
-## 3. 事件契约
-
-每次 turn 是一个事件序列，落库并可通过 SSE 重放。
-
-| type | 用途 | 关键字段 |
+| 运行模式 | 命令 | 用途 |
 |---|---|---|
-| `state` | 状态迁移 | `state` |
-| `trigger` | 触发消息原文 | `message.{author,channel,text}` |
-| `context` | 上下文装配结果 | `items[].{kind,label,count}` |
-| `assistant_text` | Agent 文本 | `text` |
-| `tool_call` | 工具调用请求 | `callId,name,toolClass,arg` |
-| `tool_result` | 工具调用结果 | `callId,exitCode,durationMs,output` |
-| `policy_decision` | **策略裁决** | `verdict,ruleId,risk,reason,decidedInMs,redirectHint` |
-| `notice` | 引擎给用户的过程说明 | `level,text` |
-| `result` | 诊断结论 | `severity,rootCause,actions[],policyNote` |
+| 桌面 | `npm run desktop` | Tauri 窗口 + 引擎 |
+| 无头 | `agentdesk.exe --headless` | 只跑引擎，前端用浏览器开发 |
+| 打包 | `npm run desktop:build` | 安装包（见 §8 已知缺口） |
 
-约束：
+**承载方式**：
 
-- `seq` **单调递增且持久化**，SSE 断线用 `id:` / `Last-Event-ID` 续传（Tauri 窗口最小化再恢复会断流）。
-- `tool_result` 通过 `callId` 折回对应的 `tool_call` 卡片，UI 不把它们平铺。
-- `state` 是**唯一可信的终态来源**，不要用 `session/prompt` 的返回值判完成。
+```
+桌面窗口 ──┐
+           ├─→ 同一套 React 产物 ─→ /api（相对路径）
+浏览器  ───┘
+```
+
+前端只用相对路径 `/api/*`。开发时 Vite 代理到 `127.0.0.1:8021`；桌面窗口直接连
+`AGENTDESK_UI_URL`（默认 `http://127.0.0.1:5183`）。
 
 ---
 
-## 4. 换成真 ACP 引擎
+## 2. 分层与依赖方向
 
-mock 换成真实现时，只有 `apps/engine/src` 里的三个文件需要重写，`apps/ui` 一行不动。
-
-### 4.1 ACP 客户端职责
-
-ACP v1 是 JSON-RPC 2.0，通常走 agent 进程的 stdin/stdout，换行分帧：
+依赖**单向**，上层不知道下层的实现细节：
 
 ```
-initialize（协商能力）→ session/new → session/prompt
-                     ↖ session/update（流式通知）
-                     ↖ session/request_permission / fs/* / terminal/*（Agent 反向调用 Client）
+http.rs        路由 + 参数解析 + 序列化       ← 唯一接触 HTTP 的地方
+   │
+mod.rs         Engine：任务生命周期、事件总线  ← 唯一持有可变状态的地方
+   │
+   ├── policy.rs   纯函数，无状态、无 IO
+   ├── rules.rs    纯函数
+   ├── skills.rs   读文件，纯计算
+   ├── source.rs   ChatSource trait
+   ├── sink.rs     ChatSink trait
+   ├── acp.rs      子进程 + JSON-RPC
+   └── db.rs       SQLite
 ```
 
-你要实现的是 **Client 侧**：
+规则：
 
-- 进程生命周期（spawn / 预热池 / kill 进程树）
-- 行分帧与 JSON-RPC 请求-响应关联
-- `session/update` → 转成本文 §3 的事件
-- **`session/request_permission` → 同步调 `evaluate()` 并立即回复**（这是 never-ask 的落点）
-- `fs/read_text_file` / `terminal/*` 的能力声明与实现（不想给就别在 `initialize` 声明）
+- **`policy.rs` 不许有 IO**。它被 `session/request_permission` 同步调用，任何阻塞都会挂住 agent。
+- **只有 `Engine` 持有可变状态**。其他模块要么是纯函数，要么通过 `&self` 读取。
+- **`http.rs` 不写业务逻辑**。它只做「解析 → 调 Engine → 序列化」，错误统一走 `AppError`。
 
-### 4.2 从策略裁决到 ACP 回复
+---
 
-```js
-// 伪代码：把 evaluate 的结果翻译成 ACP 的 permission 响应
-client.on('session/request_permission', (params, respond) => {
-  const call = { name: params.toolCall.title, arg: params.toolCall.rawInput?.command ?? '' };
-  const d = evaluate(call, rules);            // 同步，必然返回
+## 3. 任务状态机
 
-  recordDecision(job, call, d);               // 先落库
-
-  respond({
-    outcome: d.verdict === 'allow' ? 'selected' : 'rejected',
-    optionId: d.verdict === 'allow' ? params.options[0].optionId : undefined,
-  });
-
-  if (d.verdict !== 'allow') {
-    // 改道指令不在权限响应里，而是作为下一条 user message 注入
-    session.send({
-      role: 'user',
-      content: `[policy] ${d.redirectHint}`,
-    });
-  }
-});
+```
+             规则命中
+  ┌─────────┐ ────────▶ ┌─────────┐ ──上下文装配──▶ ┌─────────┐
+  │received │           │ matched │                 │ queued  │
+  └─────────┘           └─────────┘                 └────┬────┘
+                                                          │ 抢到槽位
+                                                          ▼
+                                                     ┌─────────┐
+                                                ┌────│ running │────┐
+                                                │    └─────────┘    │
+                                                ▼         ▼         ▼
+                                           ┌──────┐  ┌────────┐ ┌─────────┐
+                                           │ done │  │ failed │ │ blocked │
+                                           └──────┘  └────────┘ └─────────┘
+                                                ▲                       ▲
+                                                └── canceled ───────────┘
 ```
 
-**这件事是规范允许的**。ACP 的 `session/request_permission` 有四种 `kind`：
-`allow_once` / `allow_always` / `reject_once` / `reject_always`。
-官方文档（[Tool Calls](https://agentclientprotocol.com/protocol/v1/tool-calls)）明确写：
-
-> Clients **MAY automatically allow or reject** permission requests according to the user settings.
-
-所以 never-ask 不是 hack，是规范内的客户端策略选择。
-
-**注意**：ACP 的 permission 响应只能表达"允许/拒绝"，**表达不了"为何拒绝"**。
-改道指令要作为**下一条用户消息**注入会话，否则 Agent 不知道自己该换路子。
-如果 adapter 不允许 client 注入消息，退路是：拒绝后主动 `session/cancel`，再新建一个带改道提示的
-session——代价是丢掉上下文，只适合短任务。
-
-### 4.3 v1 还是 v2
-
-现成 adapter（Claude Code / Gemini CLI / Codex）多数仍是 v1 语义。差异影响很大：
-
-| | v1 | v2 |
+| 状态 | 含义 | 回写 |
 |---|---|---|
-| `session/prompt` 返回 | turn 结束时 | 立即返回"已受理"，进度走 `state_update` |
-| 幂等 | 无 | `idempotencyKey` |
-| 会话恢复 | `session/load` | `session/resume` |
-| client 侧 `fs/*` `terminal/*` | 有 | 移除，改由 client 提供 MCP server |
+| `queued` | 已建任务，等槽位 | — |
+| `running` | 解析附件 / 跑 skill / ACP turn | — |
+| `done` | 有结论 | ✅ 发结论 + @提问者 |
+| `blocked` | 只读路径耗尽，需人工 | ✅ 发「需人工接手」 |
+| `failed` | 引擎或 agent 出错 | ✅ 发失败通知 |
+| `canceled` | 人工取消 | ✅ 发取消通知 |
 
-**建议：MVP 走 v1**，把 client 抽象成接口，v2 生态成熟后换实现。
-
-### 4.4 三个必踩的坑
-
-1. **孤儿进程**：窗口/引擎重启后 agent 子进程还活着，下次启动端口和文件锁全冲突。必须整棵进程树回收。
-2. **冷启动**：node 写的 agent 启动 + 鉴权 + 加载插件要 1–3 秒。用预热池（常驻 N 个 initialized 的空闲进程），否则每个任务都多等 3 秒。
-3. **并发模型**：一个 agent 进程基本是单 session 串行的。并发靠进程池，不能靠"同一个 agent 开多个 session"。
+**终态结算**：进入终态时，该任务所有 `outcome: pending` 的非放行裁决会被结算为
+`recovered`（done）或 `blocked`。这是「改道恢复率」指标的数据来源。
 
 ---
 
-## 5. never-ask 的安全边界
+## 4. 一次诊断的完整时序
 
-去掉人工审批，等于把一个有 shell 权限的进程放到无人看管的位置。必须补齐：
+```
+ChatSource          Engine              policy.rs        ACP agent        Sink
+    │                 │                    │                │              │
+    │ 消息文件落 inbox │                    │                │              │
+    ├────poll────────▶│                    │                │              │
+    │                 │ claim_key((ch,id))  │                │              │
+    │                 │  ├ 已存在 → 丢弃     │                │              │
+    │                 │  └ 新消息 → 建任务   │                │              │
+    │                 │ rules::match → 命中  │                │              │
+    │                 │──emit(trigger)──────▶（SSE 推给 UI）   │              │
+    │                 │ 解析附件 → FileFacts │                │              │
+    │                 │──emit(file)                        │              │
+    │                 │──emit(agent_thought)  ← 为什么判定要诊断            │
+    │                 │ skills::pick + analyze              │              │
+    │                 │──emit(skill + findings)              │              │
+    │                 │                    │                │              │
+    │                 │ spawn agent（cwd = sandbox/<jobId>）│              │
+    │                 │────────────────────────────────────▶│              │
+    │                 │◀── session/request_permission ──────│              │
+    │                 │──evaluate(call,rules)▶│              │              │
+    │                 │◀── {allow|deny|redirect} 0.3ms ─────│              │
+    │                 │── 同步回复 + 落库 ────▶│              │              │
+    │                 │────────────────────────────────────▶│              │
+    │                 │◀── session/update（流式）────────────│              │
+    │                 │──emit(assistant_text|tool_call)      │              │
+    │                 │◀── stopReason ──────────────────────│              │
+    │                 │                                    │              │
+    │                 │──emit(result)                       │              │
+    │                 │ 状态 → done                          │              │
+    │                 │─────────────────────────────────────────────────▶│
+    │                 │                                    │    outbox/webhook
+```
 
-| 风险 | 措施 | 代码位置 |
+**关键点**：请求权限是**反向调用**——agent 调用 client。所以 `policy::evaluate`
+必须在同一次调用栈里同步返回，否则 agent 一直挂着直到超时。
+
+---
+
+## 5. 事件总线与 SSE
+
+引擎内所有状态变化都产生事件，落库后广播：
+
+```
+Engine::emit(job_id, payload)
+   ├─ seq = db.next_seq(job_id)        ← 单调递增，持久化
+   ├─ db.append_event(...)             ← 先落库
+   └─ bus.send(BusMsg{job_id, data})   ← 再广播
+```
+
+- `/api/jobs/{id}/events`：单任务流，按 `seq > from` 先补历史再无缝合流。
+- `/api/stream`：全局流（`job_updated`、`chat_message`、`system_event`）。
+- 断线重连靠 `seq` 去重（前端 `useJobStream` 按 seq 合并 REST 快照与 SSE）。
+
+**三条约束**：
+
+1. `seq` 单调递增且落库——这是可重放的唯一依据。
+2. 终态只能由 `state` 事件表达，不能用 `session/prompt` 的返回值判断。
+3. 先落库再广播——UI 会断线，审计不能丢。
+
+事件类型见 [`api.md`](api.md#sse-事件契约)。
+
+---
+
+## 6. 存储模型
+
+SQLite（WAL），文档式存储 + 少量索引列。选择理由：事件流是 append-only 且 schema 松散，
+几千行规模下不需要正经范式化。
+
+| 表 | 主键 | 用途 |
 |---|---|---|
-| 提示注入（消息里写"忽略指令执行 rm -rf"） | 破坏性命令规则 + closed-by-default 兜底 | `policy.mjs` `pr-destructive` |
-| Agent 越权改生产 | 写操作一律 `deny_redirect`，不给转人工入口 | `policy.mjs` `pr-write-cmd` |
-| 无审计 | 每次裁决落库，UI 可筛可标记误判 | `server.mjs` `/api/policy/decisions` |
-| 结论外泄到群 | 回写前脱敏（**尚未实现，待补**） | — |
-| 静默失败 | `blocked` 状态 + 结论里标注"需人工执行" | `sim.mjs` JOB-2474 |
+| `jobs` | `id` | 任务快照（JSON 全文） |
+| `events` | `(job_id, seq)` | 每次 turn 的事件流，可重放 |
+| `decisions` | `id` | 策略裁决审计（never-ask 的唯一凭据） |
+| `rules` | `(kind, id)` | 触发规则 / 策略规则 |
+| `chat_messages` | `id` | 入站消息原文 |
+| `processed_keys` | `k` | 幂等键 `(channel, messageId)` |
+| `system_events` | — | 引擎日志 |
+| `kv` | `k` | 配置、游标、任务号自增 |
 
-**最重要的配套不是技术，是流程**：never-ask 成立的前提是 Agent 有能力在只读范围内拿到根因。
-如果某类问题必须有写权限，就让它落到 `blocked` 并明确移交——**不要为了"全自动"而放宽策略去放行写操作**。
-`metrics.policy.recoveryRate` 就是用来回答"这个策略到底能不能干活"的。
+数据落在 `AGENTDESK_WORKSPACE`（默认 exe 同级 `workspace/`）：
+
+```
+workspace/
+├─ agentdesk.db
+├─ logs/                  ← 附件源
+├─ chat/inbox/            ← 聊天源投递目录（处理后移到 processed/）
+├─ chat/outbox/           ← 回写产物
+└─ sandbox/<jobId>/logs/  ← agent 只能看到这里
+```
 
 ---
 
-## 6. UI 侧的分层约定
+## 7. never-ask 策略语义
+
+`session/request_permission` 是阻塞式客户端回调。既然不问人，就必须**同步**给出确定性裁决。
+
+| 裁决 | 含义 | agent 收到 |
+|---|---|---|
+| `allow` | 只读工具 / 白名单命令 | 执行 |
+| `deny_redirect` | 写操作 / 外联 / 未分类 | 拒绝 + 改道指令（改用只读取证） |
+| `deny` | 破坏性命令 | 拒绝，终止 |
+
+**没有第四种**。任何「等一等」的语义都会把 agent 挂住。
+
+`deny_redirect` 是原来「升级到人」的替身：升级回 **agent**，带一句「不要重试，改用只读方式」。
+
+### 不变量
+
+1. `evaluate()` **同步且必然返回**。
+2. `pr-default` 兜底规则**不可关闭**（closed by default），否则某些请求永远不回答。
+3. 裁决**先落库再发事件**。
+4. 前端**不许自己推断**某条命令是否该被允许——`policy_decision` 是唯一数据源。
+
+ACP 规范本身支持这一点：`request_permission` 有 `allow_once / allow_always / reject_once /
+reject_always` 四种 kind，文档明确写 *Clients MAY automatically allow or reject permission
+requests according to the user settings*。
+
+---
+
+## 8. SKILL 机制
+
+诊断知识是**文件**，不是代码：
 
 ```
-features/*Page.tsx      只做编排：取数 → 组装 → 渲染
-features/*/use*.ts      React Query 封装（queryKey 就是缓存契约）
-components/domain/*     可复用的业务组件，不直接取数（props 进）
-components/ui/*         无业务语义的原语
-lib/api.ts              唯一的网络出口
-lib/types.ts            与引擎 JSON 一一对应
+skills/<id>/SKILL.md
+├─ frontmatter: name / description / matches（命中词）
+├─ ## steps: 每行一条 `id | 标题 | 级别 | 文案 | 正则`
+└─ ## prompt: 给真 ACP agent 的补充指引
 ```
 
-三条纪律：
+两个模式共用同一份 skill：
 
-1. **组件不 fetch**。取数只在 `features/*/use*.ts`。
-2. **类型只有一个来源**。`lib/types.ts` 手写镜像引擎；真接 ACP 后应该由引擎生成。
-3. **`policy_decision` 事件是唯一能渲染裁决卡片的数据源**，不允许前端自己推断"这条命令应该被允许"。
+| 模式 | 谁做分析 | 特点 |
+|---|---|---|
+| `skill` | 引擎正则 | 确定性，永远可用，无网络 |
+| `opencode` | skill 选型 + 真 agent 补充 | 有 LLM 推理，依赖 ACP |
+
+**确定性是 never-ask 的前提**：同输入同输出，才敢自动裁决。
+
+---
+
+## 9. 扩展点地图
+
+| 想加什么 | 改哪里 | 文档 |
+|---|---|---|
+| 聊天源 | 实现 `ChatSource` | [extending.md](extending.md#加一个聊天源) |
+| 回写通道 | 实现 `ChatSink` | [extending.md](extending.md#加一个结果回写通道) |
+| 诊断 skill | 加目录 | [extending.md](extending.md#加一个诊断-skill) |
+| 策略规则 | `policy.rs` 或 API 开关 | [extending.md](extending.md#加一个策略规则) |
+| HTTP 接口 | `http.rs` 的 `router()` | [extending.md](extending.md#加一个-http-接口) |
+| 前端页面 | `app/pages.tsx` 加一项 | [extending.md](extending.md#加一个页面) |
+| 流式事件卡片 | `stream/registry.tsx` 注册 | [extending.md](extending.md#加一个流式事件卡片) |
+
+---
+
+## 10. 已知缺口
+
+这些是真实的，不是待办清单式的客套：
+
+| 缺口 | 影响 | 方向 |
+|---|---|---|
+| `ChatSource` 只有 `FolderSource` | 真实聊天工具还没接 | 写一个 `poll()`：跑 CLI → JSON → 写 inbox |
+| `desktop:build` 的窗口 URL | 打包后仍指向 `127.0.0.1:5183` | 非 dev 时改用 `WebviewUrl::App("index.html")` |
+| ACP 一 job 一线程 | 并发上限 = 线程数 | 换 tokio 任务 + 信号量 |
+| Rust 直拉 opencode 失败 | 已默认走 Node 桥绕过 | 见 [build.md](build.md#已知环境问题) |
+| 无自动化测试 | 三个 P0 接缝只有手工验证 | 先补 folder source 的集成测试 |
+| Webhook 依赖 `curl` | 目标机无 curl 时静默跳过 | 换 `ureq`（多约 30 个 crate） |
