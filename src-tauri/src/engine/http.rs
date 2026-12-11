@@ -152,7 +152,17 @@ fn json_ok(v: Value) -> impl IntoResponse {
 }
 
 fn err(status: StatusCode, msg: &str) -> impl IntoResponse {
-    (status, Json(json!({ "error": msg })))
+    // One envelope for the whole API. Two shapes (`{error}` vs `{error,code}`)
+    // is the kind of inconsistency that only shows up when a client tries to
+    // branch on the failure kind.
+    let code = match status {
+        StatusCode::BAD_REQUEST => "bad_request",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::CONFLICT => "conflict",
+        StatusCode::SERVICE_UNAVAILABLE => "unavailable",
+        _ => "internal",
+    };
+    (status, Json(json!({ "error": msg, "code": code })))
 }
 
 /* ───────────────────────────── handlers ──────────────────────────── */

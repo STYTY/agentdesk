@@ -185,22 +185,44 @@ pub fn restore_latest(db_path: &Path) -> Result<PathBuf, String> {
 }
 
 fn restore(from: &Path, db_path: &Path) -> Result<(), String> {
+    // The backup keeps the original file names, which are not guaranteed to be
+    // `agentdesk.db` (tests and portable copies use other names). Locate the
+    // single `.db` payload instead of assuming.
+    let entries = std::fs::read_dir(from).map_err(|e| format!("backup unreadable: {e}"))?;
+    let mut payload: Option<PathBuf> = None;
+    let mut sidecars: Vec<(String, PathBuf)> = Vec::new();
+
+    for e in entries.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name.ends_with("-wal") || name.ends_with("-shm") {
+            sidecars.push((name, p));
+        } else if p.extension().and_then(|s| s.to_str()) == Some("db") {
+            payload = Some(p);
+        }
+    }
+
+    let src_db = payload.ok_or_else(|| format!("backup has no .db payload: {}", from.display()))?;
+
     for suffix in ["-wal", "-shm"] {
         let stale = PathBuf::from(format!("{}{suffix}", db_path.display()));
         if stale.is_file() {
             let _ = std::fs::remove_file(stale);
         }
     }
-    let db = from.join("agentdesk.db");
-    if !db.is_file() {
-        return Err(format!("backup missing agentdesk.db: {}", from.display()));
-    }
-    std::fs::copy(&db, db_path).map_err(|e| e.to_string())?;
+
+    std::fs::copy(&src_db, db_path).map_err(|e| e.to_string())?;
+
     for suffix in ["-wal", "-shm"] {
-        let src = from.join(format!("agentdesk.db{suffix}"));
-        if src.is_file() {
-            let dst = PathBuf::from(format!("{}{suffix}", db_path.display()));
-            std::fs::copy(&src, dst).map_err(|e| e.to_string())?;
+        let dst = PathBuf::from(format!("{}{suffix}", db_path.display()));
+        if let Some((_, src)) = sidecars.iter().find(|(n, _)| n.ends_with(suffix)) {
+            std::fs::copy(src, dst).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -353,6 +375,26 @@ pub fn run(conn: &mut Connection, db_path: &Path) -> Result<Report, String> {
         let v = validate(conn);
         report.warnings = v.warnings;
         report.errors = v.errors;
+        return Ok(report);
+    }
+
+    // A brand-new database has nothing to lose: stamp the version instead of
+    // creating a pointless backup that clutters the rollback list on first run.
+    let is_fresh = conn
+        .query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get::<_, i64>(0))
+        .unwrap_or(0)
+        == 0
+        && conn
+            .query_row("SELECT COUNT(*) FROM events", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0)
+            == 0;
+
+    if is_fresh {
+        set_version(conn, SCHEMA_VERSION);
+        report.to = SCHEMA_VERSION;
+        report.applied.push("v2 · new database, stamped".to_string());
+        let v = validate(conn);
+        report.warnings = v.warnings;
         return Ok(report);
     }
 

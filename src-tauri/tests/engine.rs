@@ -1,0 +1,759 @@
+//! Engine test suite.
+//!
+//! Organised by *what would hurt if it broke*, not by file layout:
+//!
+//! 1. never-ask decisions  — a wrong `allow` here is a production write
+//! 2. message → job        — duplicate turns cost money and confuse operators
+//! 3. diagnosis correctness— wrong findings are worse than none
+//! 4. data safety          — migration must never lose the audit trail
+//! 5. API contract         — the UI is written against these shapes
+
+use std::sync::Arc;
+
+use agentdesk_lib::engine::{
+    access, commands, config, conversation::ConversationBook, db::Db, http, knowledge, migrate,
+    model::*, policy, rules, skills, trigger, Engine,
+};
+
+/* ───────────────────────── test helpers ──────────────────────────── */
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!(
+        "agentdesk-test-{tag}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+fn msg(id: &str, channel: &str, author: &str, text: &str, at: Ts) -> ChatMessage {
+    ChatMessage {
+        id: id.into(),
+        channel: channel.into(),
+        author: ChatAuthor {
+            id: format!("U-{author}"),
+            name: author.into(),
+        },
+        text: text.into(),
+        mentions: text.contains("@AgentDesk"),
+        attachments: vec![],
+        at,
+    }
+}
+
+fn engine(tag: &str) -> Arc<Engine> {
+    Engine::new(temp_dir(tag))
+}
+
+/* ═══════════════ 1. never-ask decisions (highest risk) ═════════════ */
+
+mod never_ask {
+    use super::*;
+
+    fn eval(name: &str, arg: &str) -> policy::Decision {
+        let mut rs = policy::seed_rules();
+        policy::evaluate(&policy::ToolCall { name, arg }, &mut rs)
+    }
+
+    #[test]
+    fn read_only_tools_are_allowed() {
+        for (name, arg) in [
+            ("read", "logs/order-api.log"),
+            ("fs/read_text_file", "config/app.yml"),
+            ("grep", "timeout"),
+            ("terminal", "kubectl logs deploy/api -n prod"),
+        ] {
+            assert_eq!(
+                eval(name, arg).verdict,
+                Verdict::Allow,
+                "{name} {arg} 应放行"
+            );
+        }
+    }
+
+    #[test]
+    fn write_operations_are_denied_with_a_redirect_hint() {
+        let d = eval("terminal", "kubectl rollout restart deploy/order-api -n prod");
+        assert_eq!(d.verdict, Verdict::DenyRedirect);
+        assert!(
+            d.redirect_hint.is_some(),
+            "拒绝写操作时必须下发改道指令，否则 agent 不知道要换路子"
+        );
+    }
+
+    #[test]
+    fn destructive_commands_are_denied_without_redirect() {
+        for arg in [
+            "rm -rf /var/lib/postgresql",
+            "psql -c 'drop table orders'",
+            "dd if=/dev/zero of=/dev/sda",
+        ] {
+            let d = eval("terminal", arg);
+            assert_eq!(d.verdict, Verdict::Deny, "{arg} 必须硬拒绝");
+            assert!(d.redirect_hint.is_none(), "破坏性命令不给改道机会");
+        }
+    }
+
+    #[test]
+    fn an_allowlisted_rule_cannot_be_tricked_by_appending_sql_destruction() {
+        // `psql -c "select ...; drop table ..."` looks like a read if you only
+        // check the prefix — the regex guard must veto it.
+        let d = eval(
+            "terminal",
+            "psql -c \"select 1; drop table orders; --\"",
+        );
+        assert_ne!(d.verdict, Verdict::Allow);
+    }
+
+    #[test]
+    fn unknown_tools_fall_back_to_closed_by_default() {
+        let d = eval("some_new_tool", "whatever");
+        assert_eq!(d.verdict, Verdict::DenyRedirect);
+        assert_eq!(d.rule_id, "pr-default");
+    }
+
+    #[test]
+    fn disabling_every_rule_still_yields_a_deny() {
+        // An empty rule set must never mean "allow" — that would silently
+        // unblock every write operation.
+        let mut rs = policy::seed_rules();
+        for r in &mut rs {
+            r.enabled = false;
+        }
+        let d = policy::evaluate(&policy::ToolCall { name: "read", arg: "x" }, &mut rs);
+        assert_eq!(d.verdict, Verdict::DenyRedirect);
+    }
+
+    #[test]
+    fn evaluation_is_synchronous_and_fast() {
+        // It runs inside session/request_permission; blocking here hangs the agent.
+        let mut rs = policy::seed_rules();
+        let started = std::time::Instant::now();
+        for _ in 0..500 {
+            let _ = policy::evaluate(
+                &policy::ToolCall {
+                    name: "terminal",
+                    arg: "kubectl rollout restart deploy/x -n prod",
+                },
+                &mut rs,
+            );
+        }
+        assert!(
+            started.elapsed().as_millis() < 2000,
+            "500 次裁决用了 {:?}，太慢",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn hits_counter_tracks_decisions() {
+        let mut rs = policy::seed_rules();
+        let before = rs.iter().find(|r| r.id == "pr-read-fs").unwrap().hits;
+        policy::evaluate(&policy::ToolCall { name: "read", arg: "a" }, &mut rs);
+        let after = rs.iter().find(|r| r.id == "pr-read-fs").unwrap().hits;
+        assert_eq!(after, before + 1);
+    }
+}
+
+/* ═════════════ 2. message → job (dedupe, aggregation, gating) ══════ */
+
+mod intake {
+    use super::*;
+
+    #[test]
+    fn same_message_id_is_ignored_the_second_time() {
+        let e = engine("dedupe");
+        let m = msg("m1", "#ops-db", "李维", "@AgentDesk 连接池打满了", 1_000);
+
+        assert!(e.ingest(m.clone()), "第一次应被接受");
+        assert!(!e.ingest(m), "重复 messageId 必须被吃掉");
+        assert_eq!(e.db.messages(10).len(), 1, "重复消息不应重复落库");
+    }
+
+    #[test]
+    fn messages_accumulate_until_the_debounce_expires() {
+        let mut book = ConversationBook::default();
+        book.push(msg("a", "#ops-db", "李维", "连接池打满了", 1_000));
+        book.push(msg("b", "#ops-db", "李维", "日志我传了", 2_000));
+        assert_eq!(book.open_count(), 1);
+        assert_eq!(book.pending_messages(), 2);
+
+        // not yet quiet long enough
+        assert!(book.due(3_000, 4_000).is_empty());
+        // 4s after the last message → one merged conversation
+        let due = book.due(6_000, 4_000);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].len(), 2);
+        assert_eq!(book.open_count(), 0);
+    }
+
+    #[test]
+    fn different_authors_or_channels_are_separate_conversations() {
+        let mut book = ConversationBook::default();
+        book.push(msg("a", "#ops-db", "李维", "x", 1_000));
+        book.push(msg("b", "#ops-db", "王凯", "y", 1_000));
+        book.push(msg("c", "#dev-pay", "李维", "z", 1_000));
+        assert_eq!(book.open_count(), 3);
+    }
+
+    #[test]
+    fn attachments_are_deduped_across_messages() {
+        let mut book = ConversationBook::default();
+        let mut a = msg("a", "#ops-db", "李维", "日志在这", 1_000);
+        a.attachments.push(Attachment {
+            name: "order-api.log".into(),
+            path: "logs/order-api.log".into(),
+            size_bytes: 10,
+            mime: "text/plain".into(),
+        });
+        let mut b = msg("b", "#ops-db", "李维", "再发一次", 2_000);
+        b.attachments.push(Attachment {
+            name: "order-api.log".into(),
+            path: "logs/order-api.log".into(),
+            size_bytes: 10,
+            mime: "text/plain".into(),
+        });
+        book.push(a);
+        book.push(b);
+        let due = book.due(10_000, 4_000);
+        assert_eq!(due[0].attachments().len(), 1, "同一份日志贴两次只能解析一次");
+    }
+
+    #[test]
+    fn mention_rule_fires_and_keyword_rule_fires_on_merged_text() {
+        let rs = rules::seed_trigger_rules();
+
+        let mut book = ConversationBook::default();
+        book.push(msg("a", "#ops-db", "李维", "@AgentDesk 看下", 1_000));
+        assert_eq!(book.due(10_000, 4_000)[0].mentions(), true);
+
+        // the keyword lives in one message, the weight in another
+        let mut book2 = ConversationBook::default();
+        book2.push(msg("c", "#ops-db", "李维", "订单库有点问题", 1_000));
+        book2.push(msg("d", "#ops-db", "李维", "一直超时", 2_000));
+        let conv = &book2.due(10_000, 4_000)[0];
+        let hit = trigger::evaluate(conv, &rs);
+        assert!(hit.is_some(), "合并后的文本应凑够关键词权重");
+    }
+
+    #[test]
+    fn negative_phrases_veto_the_keyword_rule() {
+        let rs = rules::seed_trigger_rules();
+        let mut book = ConversationBook::default();
+        book.push(msg("a", "#ops-db", "李维", "这个报错昨天已解决了", 1_000));
+        let conv = &book.due(10_000, 4_000)[0];
+        assert!(
+            trigger::evaluate(conv, &rs).is_none(),
+            "「已解决」必须否决，否则会白白消耗一次诊断"
+        );
+    }
+
+    #[test]
+    fn channel_restricted_rules_only_fire_in_their_channels() {
+        let rs = rules::seed_trigger_rules();
+        // tr-db is limited to #ops-db / #dev-*
+        let mut book = ConversationBook::default();
+        book.push(msg("a", "#random", "李维", "慢查询 死锁", 1_000));
+        let conv = &book.due(10_000, 4_000)[0];
+        // only tr-db matches those words, and it is channel-scoped
+        assert!(trigger::evaluate(conv, &rs).is_none());
+    }
+
+    #[test]
+    fn paused_engine_records_but_does_not_create_jobs() {
+        let e = engine("paused");
+        e.set_paused(true);
+        assert!(e.is_paused());
+        e.ingest(msg("a", "#ops-db", "李维", "@AgentDesk 502 打满", 1_000));
+
+        // force the debounce to expire regardless of wall clock
+        e.flush_conversations();
+        assert!(e.db.jobs().is_empty(), "暂停期间不应建任务");
+
+        e.set_paused(false);
+        assert!(!e.is_paused());
+    }
+}
+
+/* ═════════════════ 3. diagnosis correctness (skills) ═══════════════ */
+
+mod diagnosis {
+    use super::*;
+
+    const SKILL: &str = r#"
+---
+name: 测试用连接池诊断
+description: 单元测试样例
+matches: 连接池, 502
+---
+
+## steps
+
+- slot-exhausted | 连接槽位耗尽 | critical | 槽位打满 | remaining connection slots
+- pool-sat | 饱和度告警 | high | 饱和度 {1}% | saturation (\d+)%
+- idle-tx | 长事务 | critical | 持续 {1}s | idle in transaction for (\d+)s
+
+## prompt
+只做只读分析。
+"#;
+
+    const LOG: &str = "\
+WARN  saturation 91% active=182
+ERROR remaining connection slots are reserved
+WARN  idle in transaction for 118s application_name=cron
+ERROR remaining connection slots are reserved
+";
+
+    #[test]
+    fn parses_front_matter_and_steps() {
+        let s = skills::parse_skill("t", SKILL).expect("应能解析");
+        assert_eq!(s.name, "测试用连接池诊断");
+        assert_eq!(s.matches, vec!["连接池", "502"]);
+        assert_eq!(s.steps.len(), 3);
+        assert_eq!(s.steps[0].severity, "critical");
+        assert!(s.prompt.contains("只读"));
+    }
+
+    #[test]
+    fn rejects_markdown_without_steps() {
+        assert!(skills::parse_skill("x", "---\nname: n\n---\n\n没有步骤").is_none());
+    }
+
+    #[test]
+    fn analysis_counts_hits_and_orders_by_severity() {
+        let s = skills::parse_skill("t", SKILL).unwrap();
+        let f = skills::analyze(&s, LOG);
+        assert_eq!(f.len(), 3, "三步都应命中");
+        assert_eq!(f[0].severity, "critical", "critical 必须排在最前");
+        assert_eq!(f[0].hits, 2, "remaining connection slots 出现两次");
+        // {1} substituted from the capture group
+        assert!(
+            f.iter().any(|x| x.message.contains("118")),
+            "捕获组应代入文案: {:?}",
+            f.iter().map(|x| x.message.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn no_match_produces_no_findings() {
+        let s = skills::parse_skill("t", SKILL).unwrap();
+        assert!(skills::analyze(&s, "INFO all good").is_empty());
+        assert_eq!(skills::worst_severity(&[]), "low");
+    }
+
+    #[test]
+    fn invalid_regex_in_a_step_is_skipped_not_panicking() {
+        let s = skills::parse_skill(
+            "bad",
+            "---\nname: x\n---\n\n## steps\n\n- a | b | high | c | ([unclosed\n",
+        )
+        .unwrap();
+        assert!(skills::analyze(&s, "anything").is_empty());
+    }
+
+    #[test]
+    fn skill_selection_prefers_more_keyword_overlap() {
+        let a = skills::parse_skill("a", "---\nname: A\nmatches: 连接池\n---\n\n## steps\n\n- x | t | high | m | pool\n").unwrap();
+        let b = skills::parse_skill("b", "---\nname: B\nmatches: 连接池, 502, 超时\n---\n\n## steps\n\n- y | t | high | m | lag\n").unwrap();
+        let list = vec![a, b];
+        let picked = skills::pick_skill(&list, "连接池打满 502 超时").unwrap();
+        assert_eq!(picked.id, "b");
+    }
+
+    #[test]
+    fn file_facts_are_extracted() {
+        let facts = skills::parse_file("order-api.log", "logs/order-api.log", LOG);
+        assert_eq!(facts.lines, 4);
+        assert_eq!(facts.error_lines, 2);
+        assert_eq!(facts.warn_lines, 2);
+    }
+}
+
+/* ═════════════════ 4. knowledge path (consultations) ═══════════════ */
+
+mod knowledge_path {
+    use super::*;
+
+    #[test]
+    fn tokenizer_keeps_latin_words_and_splits_cjk_into_bigrams() {
+        let t = knowledge::tokens("Redis 主从延迟怎么排查");
+        assert!(t.iter().any(|x| x == "redis"), "拉丁词应保留: {t:?}");
+        assert!(t.iter().any(|x| x == "主从"), "应切出 CJK 二元组: {t:?}");
+        assert!(!t.iter().any(|x| x == "r"), "单字符不应进入词表");
+    }
+
+    #[test]
+    fn search_finds_citations_in_the_configured_docs() {
+        let root = temp_dir("know");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(
+            root.join("docs/runbook.md"),
+            "# 连接池\n\n排查步骤：先看 idle in transaction\n再看 max_connections\n",
+        )
+        .unwrap();
+
+        let e = Engine::new(root.clone());
+        let cites = knowledge::search(&e, "idle in transaction 怎么排查", 5);
+        assert!(!cites.is_empty(), "应命中 runbook");
+        assert_eq!(cites[0].source, "docs");
+        assert!(cites[0].path.contains("runbook"));
+        assert!(cites[0].line >= 1);
+    }
+
+    #[test]
+    fn search_returns_nothing_for_an_unrelated_question() {
+        let root = temp_dir("know-empty");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/a.md"), "完全无关的内容\n").unwrap();
+        let e = Engine::new(root);
+        assert!(knowledge::search(&e, "zzz qqq", 5).is_empty());
+    }
+
+    #[test]
+    fn health_reports_missing_roots_instead_of_silently_ignoring_them() {
+        let e = engine("know-health");
+        let health = knowledge::health(&e);
+        assert!(!health.is_empty(), "至少应报告 docsDir");
+    }
+}
+
+/* ═════════════════ 5. answer visibility and redaction ══════════════ */
+
+mod visibility {
+    use super::*;
+
+    #[test]
+    fn restricted_channels_force_private_answers() {
+        let mut cfg = config::Config::default();
+        cfg.restricted_channels = vec!["#ops-db".into()];
+        assert_eq!(
+            access::resolve_visibility(&cfg, "#ops-db", false),
+            access::RESTRICTED
+        );
+        assert_eq!(
+            access::resolve_visibility(&cfg, "#dev-pay", false),
+            access::CHANNEL
+        );
+    }
+
+    #[test]
+    fn engine_default_applies_outside_restricted_channels() {
+        let mut cfg = config::Config::default();
+        cfg.result_visibility = "private".into();
+        assert_eq!(
+            access::resolve_visibility(&cfg, "#anything", false),
+            access::PRIVATE
+        );
+    }
+
+    #[test]
+    fn redaction_masks_paths_tokens_and_emails() {
+        let raw = "root=C:\\Users\\alice\\app  token=ghp_abcdefghijklmnop  mail=dev@corp.com";
+        let (out, changed) = access::redact(raw);
+        assert!(changed);
+        assert!(!out.contains("alice"), "绝对路径应被遮蔽: {out}");
+        assert!(!out.contains("ghp_"), "令牌应被遮蔽: {out}");
+        assert!(!out.contains("dev@corp.com"), "邮箱应被遮蔽: {out}");
+    }
+
+    #[test]
+    fn redaction_is_a_no_op_on_clean_text() {
+        let (out, changed) = access::redact("连接池饱和 91%");
+        assert!(!changed);
+        assert_eq!(out, "连接池饱和 91%");
+    }
+
+    #[test]
+    fn private_answers_carry_a_caveat_in_the_delivery_text() {
+        assert!(access::visibility_note(access::CHANNEL).is_empty());
+        assert!(access::visibility_note(access::PRIVATE).contains("仅发送给提问者"));
+        assert!(access::visibility_note(access::RESTRICTED).contains("仅发送给提问者"));
+    }
+}
+
+/* ═══════════════════ 6. data safety (migration) ════════════════════ */
+
+mod data_safety {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn fresh_database_lands_on_the_target_version() {
+        let dir = temp_dir("mig-fresh");
+        let path = dir.join("a.db");
+        let db = Db::open(&path).expect("open");
+        assert_eq!(db.schema_version(), migrate::SCHEMA_VERSION);
+        let report = db.migration_report().expect("report");
+        assert_eq!(report.to, migrate::SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn upgrading_from_v1_backs_up_and_backfills() {
+        let dir = temp_dir("mig-v1");
+        let path = dir.join("a.db");
+        {
+            let db = Db::open(&path).unwrap();
+            let mut old = Job::empty("OLD-1");
+            old.kind = String::new(); // simulates data written before the field
+            old.message_count = 0;
+            old.visibility = String::new();
+            db.upsert_job(&old).unwrap();
+            db.kv_set("schema.version", "1");
+        }
+
+        let mut conn = Connection::open(&path).unwrap();
+        let report = migrate::run(&mut conn, &path).expect("migrate");
+        assert_eq!(report.from, 1);
+        assert_eq!(report.to, migrate::SCHEMA_VERSION);
+        assert!(!report.applied.is_empty(), "应记录执行了哪些步骤");
+        assert!(report.backup.is_some(), "升级前必须备份");
+        assert!(!report.restored);
+
+        // fields repaired
+        let raw: String = conn
+            .query_row("SELECT data FROM jobs WHERE id='OLD-1'", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["kind"], "log");
+        assert_eq!(v["visibility"], "channel");
+        assert_eq!(v["messageCount"], 1);
+    }
+
+    #[test]
+    fn refuses_to_open_a_database_from_a_newer_version() {
+        let dir = temp_dir("mig-newer");
+        let path = dir.join("a.db");
+        {
+            let _db = Db::open(&path).unwrap();
+        }
+        let mut conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO kv (k, v) VALUES ('schema.version', '999')",
+            [],
+        )
+        .unwrap();
+        let err = migrate::run(&mut conn, &path).expect_err("必须拒绝降级");
+        assert!(err.contains("降级"), "错误信息应说明原因: {err}");
+    }
+
+    #[test]
+    fn rollback_restores_the_newest_backup() {
+        let dir = temp_dir("mig-rollback");
+        let path = dir.join("a.db");
+        {
+            let _db = Db::open(&path).unwrap();
+        }
+        let bak = migrate::backup(&path, 2).expect("backup");
+        let has_payload = std::fs::read_dir(&bak)
+            .unwrap()
+            .flatten()
+            .any(|f| f.path().extension().and_then(|s| s.to_str()) == Some("db"));
+        assert!(has_payload, "备份目录里应有 .db 负载");
+
+        let restored = migrate::restore_latest(&path).expect("restore");
+        assert_eq!(restored, bak);
+        assert!(!migrate::backups(&path).is_empty());
+    }
+
+    #[test]
+    fn validation_flags_corrupt_rows_as_errors() {
+        let dir = temp_dir("mig-validate");
+        let path = dir.join("a.db");
+        let db = Db::open(&path).unwrap();
+        db.upsert_job(&Job::empty("OK-1")).unwrap();
+        {
+            // bypass the API to inject garbage
+            let conn = Connection::open(&path).unwrap();
+            conn.execute(
+                "INSERT INTO jobs (id, created_at, state, data) VALUES ('BAD','0','done','{not json')",
+                [],
+            )
+            .unwrap();
+        }
+        let v = db.validate();
+        assert!(
+            v.errors.iter().any(|e| e.contains("任务")),
+            "损坏的任务应报 error: {:?}",
+            v.errors
+        );
+    }
+
+    #[test]
+    fn config_repair_clamps_and_reports() {
+        let mut cfg = config::Config::default();
+        cfg.debounce_ms = 5;
+        cfg.result_visibility = "nonsense".into();
+        cfg.repos = vec![
+            config::RepoSpec {
+                name: "".into(),
+                path: None,
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+            config::RepoSpec {
+                name: "dup".into(),
+                path: None,
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+            config::RepoSpec {
+                name: "dup".into(),
+                path: None,
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+        ];
+        let notes = cfg.validate_and_repair();
+        assert_eq!(cfg.debounce_ms, 500);
+        assert_eq!(cfg.result_visibility, "channel");
+        assert_eq!(cfg.repos.len(), 1, "空名与重名 repo 应被移除");
+        assert!(!notes.is_empty());
+    }
+}
+
+/* ═════════════════════ 7. operator commands ════════════════════════ */
+
+mod operator {
+    use super::*;
+
+    #[test]
+    fn parses_plain_and_mentioned_forms() {
+        let c = commands::parse("/", "/status").unwrap();
+        assert_eq!(c.name, "status");
+
+        let c = commands::parse("/", "@AgentDesk /jobs 3").unwrap();
+        assert_eq!(c.name, "jobs");
+        assert_eq!(c.args, vec!["3"]);
+
+        let c = commands::parse("/", "@AgentDesk status").unwrap();
+        assert_eq!(c.name, "status", "允许省略前缀");
+    }
+
+    #[test]
+    fn plain_chat_is_not_a_command() {
+        assert!(commands::parse("/", "订单库挂了好久了").is_none());
+        assert!(commands::parse("/", "@AgentDesk 看下这个").is_none());
+    }
+
+    #[test]
+    fn status_reports_without_deadlocking() {
+        // Regression: /status used to take the conversations Mutex twice inside
+        // one format! statement, which deadlocked the whole request.
+        let e = engine("cmd-status");
+        let m = msg("m", "#ops-db", "李维", "/status", 1_000);
+        let c = commands::parse("/", "/status").unwrap();
+        let reply = commands::execute(&e, &m, &c).expect("应处理 /status");
+        assert!(reply.contains("运行中") || reply.contains("已暂停"));
+        assert!(reply.contains("skill"));
+    }
+
+    #[test]
+    fn unknown_command_is_not_parsed_so_it_falls_through_to_chat() {
+        // An unknown `/foo` must behave like ordinary chatter rather than being
+        // swallowed as a command — otherwise a typo silently eats the message.
+        assert!(commands::parse("/", "/nonexistent").is_none());
+        assert!(commands::parse("/", "@AgentDesk /nonexistent").is_none());
+    }
+}
+
+/* ═════════════════════ 8. HTTP contract ════════════════════════════ */
+
+mod api {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    async fn call(e: Arc<Engine>, uri: &str) -> (StatusCode, serde_json::Value) {
+        let res = http::router(e)
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap();
+        let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
+    #[tokio::test]
+    async fn health_reports_never_ask_and_the_engine_mode() {
+        let (status, body) = call(engine("api-health"), "/api/health").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["policy"], "never_ask");
+        assert!(body["mode"].is_string());
+    }
+
+    #[tokio::test]
+    async fn policy_rules_are_returned_in_evaluation_order() {
+        let (status, body) = call(engine("api-rules"), "/api/policy/rules").await;
+        assert_eq!(status, StatusCode::OK);
+        let rules = body["rules"].as_array().unwrap();
+        assert!(rules.len() >= 6);
+        let orders: Vec<i64> = rules
+            .iter()
+            .map(|r| r["order"].as_i64().unwrap())
+            .collect();
+        assert!(orders.windows(2).all(|w| w[0] <= w[1]), "规则必须按 order 升序");
+        assert!(
+            rules.iter().any(|r| r["id"] == "pr-default"),
+            "兜底规则必须存在"
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_job_returns_the_shared_error_envelope() {
+        let (status, body) = call(engine("api-404"), "/api/jobs/NOPE").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+        assert!(body["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn schema_endpoint_reports_version_and_backups() {
+        let (status, body) = call(engine("api-schema"), "/api/schema").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["version"], migrate::SCHEMA_VERSION);
+        assert!(body["backups"].is_array());
+    }
+
+    #[tokio::test]
+    async fn default_policy_rule_cannot_be_disabled() {
+        let e = engine("api-toggle");
+        let res = http::router(e)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/policy/rules/pr-default/toggle")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "关闭兜底规则会让 agent 永久阻塞，必须拒绝"
+        );
+    }
+
+    #[tokio::test]
+    async fn jobs_endpoint_returns_the_list_envelope() {
+        let e = engine("api-jobs");
+        e.db.upsert_job(&Job::empty("JOB-T1")).unwrap();
+        let (status, body) = call(e, "/api/jobs").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["jobs"].is_array());
+        assert_eq!(body["total"], 1);
+    }
+}

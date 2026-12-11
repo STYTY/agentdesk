@@ -23,6 +23,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-notification",
  "tokio",
+ "tower",
  "tower-http",
 ]
 

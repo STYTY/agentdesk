@@ -45,6 +45,7 @@
 | [frontend.md](frontend.md) | 脚手架来源、目录职责、数据层、**每个界面元素的出处**、样式分层、可访问性 | 前端 |
 | [build.md](build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、产物、环境变量、故障排查 | 要跑起来的人 |
 | [packaging.md](packaging.md) | NSIS 打包、安装后目录布局、**schema 迁移/校验/回滚** | 要发版的人 |
+| [testing.md](testing.md) | 48 个用例、测试分区、这轮抓出的 5 个真 bug、CI 配置 | 改完代码要验证的人 |
 | [extending.md](extending.md) | 9 个扩展点的具体操作 + 3 条不变量 + 目录职责速查 | 二次开发 |
 | [framework-research.md](framework-research.md) | 为什么不用现成模板 / 现成 ACP 客户端调研 | 做技术决策的人 |
 
@@ -55,4 +56,5 @@
 1. **只有 `Engine::ingest` 是消息入口**。任何新渠道都必须经过它，否则幂等失效、重复消耗 agent 轮次。
 2. **`policy::evaluate` 必须同步且必然返回**。它是 `session/request_permission` 的实现，任何阻塞都会把 agent 挂到超时。
 3. **前端不许自己推断裁决**。`policy_decision` 事件是唯一数据源。
+
 

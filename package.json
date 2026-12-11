@@ -14,6 +14,9 @@
     "typecheck": "npm run typecheck --workspace ui",
     "preview": "npm run preview --workspace ui",
     "engine": "cargo run --manifest-path src-tauri/Cargo.toml -- --headless",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:verbose": "cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture",
+    "check": "npm run typecheck && npm run test",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri"

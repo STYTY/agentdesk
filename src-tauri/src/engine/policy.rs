@@ -7,6 +7,8 @@
 //! disabled.
 
 use regex::Regex;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use super::model::{PolicyRule, Verdict};
@@ -14,6 +16,43 @@ use super::model::{PolicyRule, Verdict};
 pub struct ToolCall<'a> {
     pub name: &'a str,
     pub arg: &'a str,
+}
+
+/// Compile once per pattern.
+///
+/// `evaluate` runs inside `session/request_permission`, so it has to return in
+/// well under a millisecond. Recompiling regexes per call made it ~5ms — enough
+/// to matter when an agent is waiting.
+fn cached(pattern: &str) -> Option<Regex> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().unwrap().get(pattern) {
+        return Some(hit.clone());
+    }
+    let re = Regex::new(pattern).ok()?;
+    cache.lock().unwrap().insert(pattern.to_string(), re.clone());
+    Some(re)
+}
+
+fn destructive_hit(arg: &str) -> bool {
+    cached(r"(?i)(rm\s+-rf|drop\s+table|truncate\s+table)")
+        .map(|re| re.is_match(arg))
+        .unwrap_or(false)
+}
+
+/// Prefix match on a command, requiring a word boundary.
+///
+/// Without it the allowlist entry `ps` would also allow `psql`, and `cat` would
+/// allow `catastrophic`.
+fn prefix_matches(cmd: &str, prefix: &str) -> bool {
+    let Some(rest) = cmd.strip_prefix(prefix) else {
+        return false;
+    };
+    rest.is_empty()
+        || rest.starts_with(char::is_whitespace)
+        || rest.starts_with('-')
+        || rest.starts_with('"')
+        || rest.starts_with('\'')
 }
 
 pub struct Decision {
@@ -151,18 +190,20 @@ fn matches(rule: &PolicyRule, call: &ToolCall) -> bool {
             .any(|v| v.eq_ignore_ascii_case(call.name)),
         "cmd_allowlist" => {
             let cmd = call.arg.trim();
-            rule.values.iter().any(|p| cmd.starts_with(p.as_str()))
+            rule.values.iter().any(|p| prefix_matches(cmd, p))
         }
         "cmd_regex" => {
-            // Never auto-allow something that also carries a destructive token.
-            if Regex::new(r"(?i)(rm\s+-rf|drop\s+table|truncate)").unwrap().is_match(call.arg) {
+            // Only *allow* rules need protection from being tricked by a
+            // destructive fragment appended to something harmless. Applying this
+            // guard to every regex rule made `pr-destructive` unable to match
+            // `rm -rf` at all, which silently downgraded a hard deny to a
+            // redirect.
+            if rule.verdict == Verdict::Allow && destructive_hit(call.arg) {
                 return false;
             }
-            rule.values.iter().any(|p| {
-                Regex::new(p)
-                    .map(|re| re.is_match(call.arg))
-                    .unwrap_or(false)
-            })
+            rule.values
+                .iter()
+                .any(|p| cached(p).map(|re| re.is_match(call.arg)).unwrap_or(false))
         }
         _ => false,
     }
@@ -188,14 +229,6 @@ fn reason_for(rule: &PolicyRule, call: &ToolCall) -> String {
 /// Evaluate a permission request. Always returns a verdict, never blocks.
 pub fn evaluate(call: &ToolCall, rules: &mut [PolicyRule]) -> Decision {
     let started = Instant::now();
-
-    let idx = rules
-        .iter()
-        .filter(|r| r.enabled)
-        .enumerate()
-        .min_by_key(|(_, r)| r.order)
-        .map(|(i, _)| i);
-    let _ = idx;
 
     // ordered scan, first match wins
     let mut ordered: Vec<usize> = (0..rules.len()).filter(|&i| rules[i].enabled).collect();

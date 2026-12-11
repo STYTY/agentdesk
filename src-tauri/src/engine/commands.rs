@@ -28,11 +28,22 @@ fn strip_mention(text: &str) -> &str {
 }
 
 pub fn parse(prefix: &str, text: &str) -> Option<Command> {
-    let body = strip_mention(text);
-    let rest = body.strip_prefix(prefix)?;
+    let trimmed = text.trim();
+    let had_mention = trimmed.starts_with('@');
+    let body = strip_mention(trimmed);
+
+    // `/status` always works; `@AgentDesk status` works too, because people type
+    // it that way. Plain chatter still must not be mistaken for a command, so an
+    // unprefixed form is only accepted if it names a real command.
+    let rest = match body.strip_prefix(prefix) {
+        Some(r) => r,
+        None if had_mention => body,
+        None => return None,
+    };
+
     let mut it = rest.split_whitespace();
     let name = it.next()?.to_ascii_lowercase();
-    if name.is_empty() {
+    if !names().contains(&name.as_str()) {
         return None;
     }
     Some(Command {
