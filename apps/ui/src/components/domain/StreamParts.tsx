@@ -8,7 +8,78 @@
 import { Icon } from '@/components/ui/Icon';
 import { RichText } from './RichText';
 import { formatBytes } from '@/lib/format';
-import type { FileFacts, Finding } from '@/lib/types';
+import type { Citation, FileFacts, Finding } from '@/lib/types';
+
+/* ── conversation aggregation ───────────────────────────────────── */
+
+export function ConversationCard({
+  messages,
+  windowMs,
+}: {
+  messages: string[];
+  windowMs: number;
+}) {
+  return (
+    <div className="ctx">
+      <span className="ctx__label">对话聚合</span>
+      <span className="ctx__item">
+        <Icon name="layers" size={11} />
+        合并 <b>{messages.length}</b> 条
+      </span>
+      <span className="ctx__item">
+        <Icon name="clock" size={11} />
+        静默 {Math.round(windowMs / 1000)}s 后结算
+      </span>
+      {messages.slice(0, 3).map((m, i) => (
+        <span className="ctx__item" key={i} title={m}>
+          {m.slice(0, 18)}
+          {m.length > 18 ? '…' : ''}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/* ── knowledge citations (no log attachment) ─────────────────────── */
+
+export function KnowledgeCard({
+  reason,
+  citations,
+}: {
+  reason: string;
+  citations: Citation[];
+}) {
+  return (
+    <div className="fcard">
+      <div className="fcard__h">
+        <span className="fcard__ic">
+          <Icon name="database" size={12} />
+        </span>
+        <span className="fcard__name">知识检索</span>
+        <span className="fcard__meta">code / docs</span>
+        <span className="fcard__sep" />
+        <span className="fcard__stat">{citations.length} 处依据</span>
+      </div>
+      <div className="fcard__b">
+        <div className="fcard__label">{reason}</div>
+        {citations.length === 0 ? (
+          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+            没有匹配片段，检查 docsDir / repos 配置
+          </div>
+        ) : (
+          citations.slice(0, 6).map((c, i) => (
+            <div className="fcard__sig" key={`${c.source}-${c.path}-${i}`}>
+              <span className="fcard__n">{c.score}</span>
+              <code title={c.snippet}>
+                {c.source}:{c.path}:{c.line} — {c.snippet}
+              </code>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
 
 /* ── uploaded + parsed file ─────────────────────────────────────── */
 

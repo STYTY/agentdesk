@@ -191,6 +191,25 @@ export function JobsPage() {
                     <TriggerTag kind={j.trigger.kind} label={j.trigger.label} />
                   </td>
                   <td className="q-cell" title={j.question}>
+                    {j.kind === 'knowledge' && (
+                      <span className="tag tag--keyword" style={{ marginRight: 6 }}>
+                        咨询
+                      </span>
+                    )}
+                    {j.visibility !== 'channel' && (
+                      <span className="tag tag--manual" style={{ marginRight: 6 }} title="结论仅发送给提问者">
+                        仅提问者
+                      </span>
+                    )}
+                    {j.messageCount > 1 && (
+                      <span
+                        className="tag"
+                        style={{ marginRight: 6 }}
+                        title={`合并了 ${j.messageCount} 条消息`}
+                      >
+                        ⊕{j.messageCount}
+                      </span>
+                    )}
                     {j.question}
                   </td>
                   <td>

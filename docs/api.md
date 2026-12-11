@@ -70,6 +70,10 @@ received · matched · queued · running · done · failed · blocked · cancele
 | 26 | POST | `/api/chat/poll` | 立即拉取聊天源 |
 | 27 | GET | `/api/chat/sources` | 聊天源与游标状态 |
 | 28 | GET | `/api/stream` | **SSE** 全局事件流 |
+| 29 | GET | `/api/conversations` | 正在聚合的对话 |
+| 30 | GET | `/api/knowledge/search` | 检索代码/文档 |
+| 31 | GET | `/api/knowledge/health` | 知识库配置是否可用 |
+| 32 | POST | `/api/commands` | 出带执行操作员命令 |
 
 ---
 
@@ -538,6 +542,90 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 
 ---
 
+## 29. 对话聚合
+
+`GET /api/conversations`
+
+```json
+{
+  "open": 1,
+  "pending": 3,
+  "debounceMs": 4000,
+  "paused": false,
+  "items": [ { "key": "#ops-db:U102", "messages": 3, "idleMs": 1200 } ]
+}
+```
+
+同一个 `(channel, author)` 的消息会先进入缓冲，静默 `debounceMs` 后合并成一个任务。
+`/pause` 期间消息仍入缓冲，但不建任务。
+
+---
+
+## 30-31. 知识检索
+
+### `GET /api/knowledge/search?q=&limit=`
+
+```json
+{
+  "query": "never-ask 写操作",
+  "terms": ["ask", "never", "写操", "操作"],
+  "count": 3,
+  "citations": [
+    { "source": "docs", "path": "architecture.md", "line": 190,
+      "snippet": "| `decisions` | `id` | 策略裁决审计（never-ask 的唯一凭据） |",
+      "score": 3 }
+  ]
+}
+```
+
+分词规则：拉丁词整词保留，CJK 切成二元组（中文没有空格，单字命中太泛）。
+
+### `GET /api/knowledge/health`
+
+```json
+{
+  "roots": [
+    { "kind": "docs", "resolved": "C:/…/desk/docs" },
+    { "kind": "code", "name": "engine-src",
+      "url": null, "configured": "C:/…/src-tauri/src",
+      "resolved": "C:/…/src-tauri/src" }
+  ]
+}
+```
+
+`resolved: null` 表示配了但目录不存在——这是最容易犯的错（`repos[].path` 写错）。
+
+---
+
+## 32. 操作员命令
+
+`POST /api/commands`
+
+```json
+{ "text": "/status", "channel": "#ops-db", "author": "李维", "authorId": "U102" }
+```
+
+```json
+{ "ok": true, "command": "status", "reply": "**AgentDesk** · ▶ 运行中 …" }
+```
+
+同样的命令也可以直接发到聊天里（`/status` 或 `@AgentDesk /status`），
+回复会以 `private` 可见性写入 outbox，不会发到频道。
+
+| 命令 | 作用 |
+|---|---|
+| `/help` | 命令列表 |
+| `/status` | 运行/排队/待人工/对话聚合/裁决耗时 |
+| `/jobs [n]` | 最近 n 个任务 |
+| `/blocked` | 被策略拦截、需人工的任务 |
+| `/policy [n]` | 最近 n 条裁决 |
+| `/skills` | 已装载 skill |
+| `/conversations` | 正在聚合的对话 |
+| `/pause` `/resume` | 暂停/恢复自动触发 |
+| `/flush` | 立刻结算所有对话 |
+
+---
+
 ## SSE 事件契约
 
 每个事件都是 JSON，至少含 `seq` 和 `at`。
@@ -545,6 +633,8 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 | type | 说明 | 字段 |
 |---|---|---|
 | `state` | 状态迁移 | `state` |
+| `conversation` | **多条消息合并** | `count,windowMs,messages[]` |
+| `knowledge` | **代码/文档检索** | `reason,count,citations[]` |
 | `trigger` | 触发消息原文 | `message.{author,channel,text,mentions,attachments}` |
 | `context` | 上下文装配 | `items[].{kind,label,count}` |
 | `file` | 附件解析结果 | `file.{name,path,sizeBytes,lines,errorLines,warnLines,firstTs,lastTs,topSignatures}` |
@@ -596,9 +686,18 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
   "verdict": "PostgreSQL 报 remaining connection slots are reserved…",
   "severity": "critical",
   "progress": 1.0,
-  "skillId": "db-connection-pool"
+  "skillId": "db-connection-pool",
+  "kind": "log",
+  "visibility": "channel",
+  "messageCount": 3,
+  "redacted": false,
+  "citations": []
 }
 ```
+
+- `kind` ∈ `log`（有附件）| `knowledge`（无附件，走代码/文档检索）
+- `visibility` ∈ `channel` | `private` | `restricted`
+- `messageCount` > 1 表示这是多条消息合并出来的任务
 
 ### PolicyDecision
 

@@ -1,17 +1,22 @@
 //! Engine: chat intake → trigger rules → job → file parse → skill → (optional)
 //! real ACP turn → result. Owns all mutable state and the SSE fan-out.
 
+pub mod access;
 pub mod acp;
+pub mod commands;
 pub mod config;
+pub mod conversation;
 pub mod db;
 pub mod error;
 pub mod http;
+pub mod knowledge;
 pub mod model;
 pub mod policy;
 pub mod rules;
 pub mod sink;
 pub mod skills;
 pub mod source;
+pub mod trigger;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,7 +29,9 @@ use tokio::sync::broadcast;
 
 use model::*;
 use config::{ChatSourceKind, Config, SourceCursor};
+use conversation::{Conversation, ConversationBook};
 use source::ChatSource;
+use std::sync::atomic::AtomicBool as AtomicFlag;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AgentMode {
@@ -70,6 +77,10 @@ pub struct Engine {
     pub last_error: Mutex<Option<String>>,
     /// Typed runtime config, persisted in the `kv` table.
     pub config: RwLock<Config>,
+    /// Messages buffered per `(channel, author)` until the conversation goes quiet.
+    pub conversations: Mutex<ConversationBook>,
+    /// `/pause` switch — when set, messages are recorded but no job is created.
+    pub paused: AtomicFlag,
 }
 
 impl Engine {
@@ -120,7 +131,83 @@ impl Engine {
             active: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),
             config: RwLock::new(config),
+            conversations: Mutex::new(ConversationBook::default()),
+            paused: AtomicFlag::new(false),
         })
+    }
+
+    /* ── management switches ── */
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
+    pub fn set_paused(&self, v: bool) {
+        self.paused.store(v, Ordering::SeqCst);
+        self.log(
+            "warn",
+            if v { "engine paused (auto-trigger off)" } else { "engine resumed" },
+        );
+    }
+
+    /// Flush every buffered conversation right now, as if its debounce expired.
+    pub fn flush_conversations(self: &Arc<Self>) -> usize {
+        let due = self.conversations.lock().unwrap().drain_all();
+        let n = due.len();
+        for conv in due {
+            self.materialize(conv);
+        }
+        n
+    }
+
+    /// Drain conversations whose debounce window has elapsed.
+    pub fn flush_due_conversations(self: &Arc<Self>) -> usize {
+        let debounce = self.config.read().unwrap().debounce_ms;
+        let due = self
+            .conversations
+            .lock()
+            .unwrap()
+            .due(now_ms(), debounce);
+        let n = due.len();
+        for conv in due {
+            self.materialize(conv);
+        }
+        n
+    }
+
+    /// Turn a settled conversation into a job if a trigger source fires.
+    fn materialize(self: &Arc<Self>, conv: Conversation) {
+        if self.is_paused() {
+            self.log(
+                "debug",
+                &format!("paused · conversation {} dropped ({} msgs)", conv.key, conv.len()),
+            );
+            return;
+        }
+
+        let rules = self.trigger_rules.read().unwrap().clone();
+        let Some(hit) = trigger::evaluate(&conv, &rules) else {
+            self.emit_global(json!({
+                "type": "conversation_dropped",
+                "key": conv.key,
+                "messages": conv.len(),
+            }));
+            return;
+        };
+
+        let job = self.create_job(&conv, &hit);
+        self.log(
+            "info",
+            &format!(
+                "trigger {} · {} · {} · {} 条消息合并",
+                hit.rule_id,
+                conv.channel,
+                conv.author.id,
+                conv.len()
+            ),
+        );
+        self.emit(&job.id, ev_state(JobState::Queued));
+        self.dispatch(job, conv);
     }
 
     /* ── config ── */
@@ -253,19 +340,22 @@ impl Engine {
 
     /* ── job lifecycle ── */
 
-    pub fn create_job(&self, msg: &ChatMessage, hit: &rules::TriggerHit) -> Job {
+    pub fn create_job(&self, conv: &Conversation, hit: &rules::TriggerHit) -> Job {
+        let cfg = self.config.read().unwrap().clone();
+        let is_admin = cfg.is_admin(&conv.author.id);
+
         let mut job = Job::empty(&new_job_id(&self.db));
-        job.channel = msg.channel.clone();
+        job.channel = conv.channel.clone();
         job.requester = Requester {
-            id: msg.author.id.clone(),
-            name: msg.author.name.clone(),
+            id: conv.author.id.clone(),
+            name: conv.author.name.clone(),
         };
         job.trigger = Trigger {
             kind: hit.kind.clone(),
             label: hit.label.clone(),
             rule_id: hit.rule_id.clone(),
         };
-        job.question = msg.text.clone();
+        job.question = conv.text();
         job.state = JobState::Queued;
         job.agent = match self.mode() {
             AgentMode::Opencode => "opencode",
@@ -273,40 +363,55 @@ impl Engine {
         }
         .into();
         job.acp_session_id = "-".into();
+        job.message_count = conv.len() as u32;
+        job.kind = if conv.attachments().is_empty() {
+            "knowledge".into()
+        } else {
+            "log".into()
+        };
+        job.visibility = access::resolve_visibility(&cfg, &conv.channel, is_admin);
+
         let _ = self.db.upsert_job(&job);
         self.touch_job(&job);
         job
     }
 
     /// Create the job thread and start streaming events for it.
-    pub fn dispatch(self: &Arc<Self>, job: Job, msg: ChatMessage) {
+    pub fn dispatch(self: &Arc<Self>, job: Job, conv: Conversation) {
         let flag = Arc::new(AtomicBool::new(false));
         self.active
             .lock()
             .unwrap()
             .insert(job.id.clone(), Arc::clone(&flag));
 
-        self.emit(&job.id, ev_trigger(&msg));
-        if !msg.attachments.is_empty() {
+        self.emit(&job.id, ev_trigger(&conv.messages[0]));
+        if conv.len() > 1 {
             self.emit(
                 &job.id,
-                ev_context(json!([
-                    { "kind": "messages", "label": "消息历史", "count": 6 },
-                    { "kind": "files", "label": "附件", "count": msg.attachments.len() },
-                    { "kind": "env", "label": "环境信息", "count": 1 },
-                    { "kind": "runbook", "label": "runbook", "count": 0 }
-                ])),
+                ev_conversation(
+                    &conv.texts(),
+                    self.config.read().unwrap().debounce_ms,
+                ),
             );
         }
+        self.emit(
+            &job.id,
+            ev_context(json!([
+                { "kind": "messages", "label": "对话消息", "count": conv.len() },
+                { "kind": "files", "label": "附件", "count": conv.attachments().len() },
+                { "kind": "env", "label": "环境信息", "count": 1 },
+                { "kind": "runbook", "label": "知识库", "count": 1 }
+            ])),
+        );
 
         let me = Arc::clone(self);
         let job_id = job.id.clone();
         std::thread::spawn(move || {
-            me.run_job(job_id, msg, flag);
+            me.run_job(job_id, conv, flag);
         });
     }
 
-    fn run_job(self: Arc<Self>, job_id: String, msg: ChatMessage, cancel: Arc<AtomicBool>) {
+    fn run_job(self: Arc<Self>, job_id: String, conv: Conversation, cancel: Arc<AtomicBool>) {
         let mut job = self.db.job(&job_id).unwrap_or_else(|| Job::empty(&job_id));
         job.state = JobState::Running;
         job.started_at = Some(now_ms());
@@ -314,7 +419,7 @@ impl Engine {
         self.touch_job(&job);
         self.emit(&job_id, ev_state(JobState::Running));
 
-        let final_state = match self.run_turn(&job_id, &msg, &cancel) {
+        let final_state = match self.run_turn(&job_id, &conv, &cancel) {
             Ok(state) => state,
             Err(e) => {
                 self.emit(&job_id, ev_notice("redirect", format!("诊断中断：{e}")));
@@ -351,14 +456,14 @@ impl Engine {
     fn run_turn(
         self: &Arc<Self>,
         job_id: &str,
-        msg: &ChatMessage,
+        conv: &Conversation,
         cancel: &AtomicBool,
     ) -> Result<JobState, String> {
         /* 1. attachments → parsed facts */
         let mut log_text = String::new();
         let mut log_name = String::new();
 
-        for att in &msg.attachments {
+        for att in &conv.attachments() {
             let path = self.workspace.join(&att.path);
             let content = std::fs::read_to_string(&path).unwrap_or_default();
             if content.is_empty() {
@@ -377,22 +482,21 @@ impl Engine {
 
         self.patch_job(job_id, |j| j.progress = 0.2);
 
+        // No attachment → a consultation, not an incident. Answer from the
+        // configured code repos and docs rather than failing to find a log.
+        if log_text.is_empty() {
+            return self.run_knowledge(job_id, conv, cancel);
+        }
+
         /* 2. the agent reasons about context and decides to diagnose */
-        let reason = if log_text.is_empty() {
-            "只收到消息文本，没有附件。证据不足，但求助语义明确，仍尝试诊断。".to_string()
-        } else {
-            format!(
-                "识别到 {} 的求助消息，并收到日志 {}（{} 行，{} 条 ERROR / {} 条 WARN），\
-时间跨度 {} → {}。判定为需要诊断：错误集中在连接与超时，符合可用性故障特征。",
-                msg.channel,
-                log_name,
-                log_text.lines().count(),
-                log_text.matches("ERROR").count(),
-                log_text.matches("WARN").count(),
-                "首行时间",
-                "末行时间"
-            )
-        };
+        let reason = format!(
+            "识别到 {} 的求助消息，并收到日志 {}（{} 行，{} 条 ERROR / {} 条 WARN）。判定为需要诊断：错误集中在连接与超时，符合可用性故障特征。",
+            conv.channel,
+            log_name,
+            log_text.lines().count(),
+            log_text.matches("ERROR").count(),
+            log_text.matches("WARN").count(),
+        );
         self.emit(job_id, ev_thought(&reason));
 
         if cancel.load(Ordering::SeqCst) {
@@ -415,7 +519,7 @@ impl Engine {
 
         /* 4. skill selection + deterministic analysis */
         let skills = self.skills.read().unwrap().clone();
-        let haystack = format!("{} {}", msg.text, log_text);
+        let haystack = format!("{} {}", conv.text(), log_text);
 
         let Some(skill) = skills::pick_skill(&skills, &haystack).cloned() else {
             self.emit(
@@ -493,6 +597,8 @@ impl Engine {
             findings.len()
         );
 
+        let (root, was_redacted) = access::maybe_redact(&self.config(), &root);
+
         self.emit(
             job_id,
             ev_result(
@@ -513,6 +619,108 @@ impl Engine {
             j.verdict = Some(root);
             j.severity = Some(severity.to_string());
             j.progress = 1.0;
+            j.redacted = was_redacted;
+            j.kind = "log".into();
+        });
+
+        Ok(JobState::Done)
+    }
+
+    /// Consultation path: no log, answer from code / docs.
+    fn run_knowledge(
+        self: &Arc<Self>,
+        job_id: &str,
+        conv: &Conversation,
+        cancel: &AtomicBool,
+    ) -> Result<JobState, String> {
+        let question = conv.text();
+
+        self.emit(
+            job_id,
+            ev_thought(format!(
+                "消息里没有日志附件，按咨询类处理：在配置的代码仓与文档中检索依据，而不是硬找故障特征。问题是「{}」",
+                question.chars().take(60).collect::<String>()
+            )),
+        );
+
+        if cancel.load(Ordering::SeqCst) {
+            return Ok(JobState::Canceled);
+        }
+
+        self.patch_job(job_id, |j| {
+            j.kind = "knowledge".into();
+            j.progress = 0.5;
+        });
+
+        let citations = knowledge::search(self, &question, 8);
+        self.emit(
+            job_id,
+            ev_knowledge(
+                &citations,
+                if citations.is_empty() {
+                    "知识库里没有匹配内容（检查 docsDir / repos 配置）".to_string()
+                } else {
+                    format!("检索到 {} 处相关依据", citations.len())
+                },
+            ),
+        );
+
+        if citations.is_empty() {
+            self.emit(
+                job_id,
+                ev_result(
+                    "low",
+                    "未能回答 · 知识库无匹配",
+                    "配置的代码仓与文档中都没有找到与问题相关的片段。",
+                    json!([
+                        model::action("P0", "确认 docsDir 与 repos 配置指向了正确的目录", "值班工程师"),
+                        model::action("P1", "补充该问题的 runbook，或用 @提及 + 附件重新提问", "值班工程师"),
+                    ]),
+                    vec![],
+                    "本次没有调用 agent：证据不足时给出明确失败，比编一个答案更有用。",
+                ),
+            );
+            self.patch_job(job_id, |j| {
+                j.verdict = Some("知识库无匹配内容".into());
+                j.severity = Some("low".into());
+                j.progress = 1.0;
+            });
+            return Ok(JobState::Done);
+        }
+
+        let mut root = String::from("依据检索到的代码/文档：");
+        for c in citations.iter().take(3) {
+            root.push_str(&format!("\n· {}:{} — {}", c.path, c.line, c.snippet));
+        }
+        let (root, was_redacted) = access::maybe_redact(&self.config(), &root);
+
+        let attachments: Vec<String> = citations
+            .iter()
+            .take(5)
+            .map(|c| format!("{}:{}", c.path, c.line))
+            .collect();
+
+        self.emit(
+            job_id,
+            ev_result(
+                "low",
+                "回答完成 · 基于代码/文档",
+                &root,
+                json!([
+                    model::action("P0", "按引用位置核对是否与当前版本一致", "提问者"),
+                    model::action("P1", "若答案不完整，补充日志或指向具体模块后重问", "提问者"),
+                ]),
+                attachments,
+                "咨询类问题由知识检索直接回答；never-ask 策略下未执行任何工具调用，0 次人工介入。",
+            ),
+        );
+
+        self.patch_job(job_id, |j| {
+            j.verdict = Some(root);
+            j.severity = Some("low".into());
+            j.progress = 1.0;
+            j.citations = citations;
+            j.redacted = was_redacted;
         });
 
         Ok(JobState::Done)
@@ -786,24 +994,41 @@ impl Engine {
         self.db.save_message(&msg);
         self.emit_global(json!({ "type": "chat_message", "message": msg.clone() }));
 
-        let rules = self.trigger_rules.read().unwrap().clone();
-        let hit = rules::match_message(&msg, &rules);
+        let cfg = self.config.read().unwrap().clone();
 
-        match hit {
-            Some(hit) => {
-                let job = self.create_job(&msg, &hit);
+        /* 1. operator command? handled immediately, never becomes a job */
+        if let Some(cmd) = commands::parse(&cfg.command_prefix, &msg.text) {
+            if !cfg.is_admin(&msg.author.id) {
                 self.log(
-                    "info",
-                    &format!(
-                        "rule matched · {} · {} · {}",
-                        hit.rule_id, msg.channel, msg.author.id
-                    ),
+                    "warn",
+                    &format!("command /{} denied for {}", cmd.name, msg.author.id),
                 );
-                self.emit(&job.id, ev_state(JobState::Queued));
-                self.dispatch(job, msg);
+                return true;
             }
-            None => self.log("debug", &format!("message ignored · {}", msg.channel)),
+            if let Some(reply) = commands::execute(self, &msg, &cmd) {
+                let requester = Requester {
+                    id: msg.author.id.clone(),
+                    name: msg.author.name.clone(),
+                };
+                sink::deliver_reply(self, &msg.channel, &requester, &reply);
+                self.emit_global(json!({
+                    "type": "command_reply",
+                    "channel": msg.channel,
+                    "text": reply,
+                }));
+                self.log("debug", &format!("command /{} handled", cmd.name));
+            }
+            return true;
         }
+
+        /* 2. otherwise buffer it into the conversation and let the debounce settle it */
+        let pending = self.conversations.lock().unwrap().push(msg);
+        let open = self.conversations.lock().unwrap().open_count();
+        self.emit_global(json!({
+            "type": "conversation_open",
+            "open": open,
+            "pending": pending,
+        }));
         true
     }
 

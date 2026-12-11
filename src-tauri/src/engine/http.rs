@@ -48,6 +48,19 @@ pub async fn serve() {
         });
     }
 
+    // Conversation debounce ticker: 400ms is fine-grained enough for a 4s window
+    // and cheap (it only touches an in-memory map until something is due).
+    {
+        let e = Arc::clone(&engine);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                let handle = Arc::clone(&e);
+                let _ = tokio::task::spawn_blocking(move || handle.flush_due_conversations()).await;
+            }
+        });
+    }
+
     let app = router(engine);
     let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
     let listener = tokio::net::TcpListener::bind(addr)
@@ -85,6 +98,10 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/chat/demo", post(chat_demo))
         .route("/api/chat/poll", post(chat_poll))
         .route("/api/chat/sources", get(chat_sources))
+        .route("/api/conversations", get(conversations))
+        .route("/api/knowledge/search", get(knowledge_search))
+        .route("/api/knowledge/health", get(knowledge_health))
+        .route("/api/commands", post(run_command))
         .route("/api/stream", get(global_stream))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(engine)
@@ -456,6 +473,7 @@ async fn chat_sources(State(e): State<Arc<Engine>>) -> impl IntoResponse {
         "inbox": cfg.chat_inbox,
         "outbox": cfg.chat_outbox,
         "pollMs": cfg.chat_poll_ms,
+        "debounceMs": cfg.debounce_ms,
         "cursor": cursor,
         "processedKeys": e.db.processed_count(),
         "sinks": if cfg.webhook_url.is_some() {
@@ -464,6 +482,91 @@ async fn chat_sources(State(e): State<Arc<Engine>>) -> impl IntoResponse {
             vec!["outbox"]
         },
     }))
+}
+
+/* ── conversations / knowledge / commands ─────────────────────────── */
+
+async fn conversations(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let book = e.conversations.lock().unwrap();
+    let snap = book.snapshot(now_ms());
+    json_ok(json!({
+        "open": snap.len(),
+        "pending": snap.iter().map(|(_, n, _)| *n).sum::<usize>(),
+        "debounceMs": e.config().debounce_ms,
+        "paused": e.is_paused(),
+        "items": snap
+            .into_iter()
+            .map(|(key, count, idle)| json!({
+                "key": key, "messages": count, "idleMs": idle
+            }))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+async fn knowledge_search(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let question = q.get("q").cloned().unwrap_or_default();
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(8)
+        .clamp(1, 50);
+    let citations = super::knowledge::search(&e, &question, limit);
+    json_ok(json!({
+        "query": question,
+        "terms": super::knowledge::tokens(&question),
+        "count": citations.len(),
+        "citations": citations,
+    }))
+}
+
+async fn knowledge_health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({ "roots": super::knowledge::health(&e) }))
+}
+
+/// Run an operator command out of band (used by tests and the UI's command box).
+async fn run_command(State(e): State<Arc<Engine>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    let text = body
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cfg = e.config();
+    let Some(cmd) = super::commands::parse(&cfg.command_prefix, &text) else {
+        return Err(AppError::bad_request("不是可识别的命令"));
+    };
+    let msg = ChatMessage {
+        id: format!("cmd_{}", now_ms()),
+        channel: body
+            .get("channel")
+            .and_then(|v| v.as_str())
+            .unwrap_or("#ops-db")
+            .to_string(),
+        author: ChatAuthor {
+            id: body
+                .get("authorId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("U000")
+                .to_string(),
+            name: body
+                .get("author")
+                .and_then(|v| v.as_str())
+                .unwrap_or("operator")
+                .to_string(),
+        },
+        text,
+        mentions: false,
+        attachments: vec![],
+        at: now_ms(),
+    };
+    match super::commands::execute(&e, &msg, &cmd) {
+        Some(reply) => Ok(Json(json!({
+            "ok": true, "command": cmd.name, "reply": reply
+        }))),
+        None => Err(AppError::bad_request(format!("未知命令 /{}", cmd.name))),
+    }
 }
 
 async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {

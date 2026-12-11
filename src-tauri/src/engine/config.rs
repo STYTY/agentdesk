@@ -11,6 +11,20 @@ use serde_json::Value;
 use super::db::Db;
 use super::model::Ts;
 
+/// A code or docs location the knowledge path can search.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSpec {
+    pub name: String,
+    /// Local path. If absent and `url` is set, the engine clones into
+    /// `workspace/repos/<name>`.
+    pub path: Option<String>,
+    pub url: Option<String>,
+    pub branch: Option<String>,
+    /// "code" | "docs"
+    pub kind: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatSourceKind {
@@ -55,6 +69,32 @@ pub struct Config {
     pub sandbox_agent: bool,
 
     pub notify_on_blocked: bool,
+
+    /* ── conversation aggregation ── */
+    /// How long to keep collecting messages before turning them into one job.
+    /// A question plus a log line plus a follow-up must land as ONE diagnosis.
+    pub debounce_ms: u64,
+
+    /* ── knowledge path (no attachment) ── */
+    pub docs_dir: Option<String>,
+    pub repos: Vec<RepoSpec>,
+    /// Max files scanned per knowledge search.
+    pub knowledge_max_files: usize,
+
+    /* ── management ── */
+    /// Users allowed to run slash commands.
+    pub admin_users: Vec<String>,
+    pub command_prefix: String,
+    /// Engine pause switch, toggled by `/pause` and `/resume`.
+    pub paused: bool,
+
+    /* ── answer visibility ── */
+    /// channel | private | restricted
+    pub result_visibility: String,
+    /// Channels where answers are forced to `private`.
+    pub restricted_channels: Vec<String>,
+    /// Mask paths / tokens / emails before write-back.
+    pub redact_output: bool,
 }
 
 impl Default for Config {
@@ -70,6 +110,16 @@ impl Default for Config {
             webhook_url: None,
             sandbox_agent: true,
             notify_on_blocked: true,
+            debounce_ms: 4000,
+            docs_dir: Some("docs".into()),
+            repos: vec![],
+            knowledge_max_files: 400,
+            admin_users: vec![],
+            command_prefix: "/".into(),
+            paused: false,
+            result_visibility: "channel".into(),
+            restricted_channels: vec![],
+            redact_output: true,
         }
     }
 }
@@ -123,6 +173,59 @@ impl Config {
         if let Some(v) = patch.get("notifyOnBlocked").and_then(|v| v.as_bool()) {
             self.notify_on_blocked = v;
         }
+
+        if let Some(v) = patch.get("debounceMs").and_then(|v| v.as_u64()) {
+            self.debounce_ms = v.clamp(500, 120_000);
+        }
+
+        if let Some(v) = patch.get("docsDir") {
+            self.docs_dir = v.as_str().filter(|s| !s.trim().is_empty()).map(String::from);
+        }
+        if let Some(v) = patch.get("repos").and_then(|v| v.as_array()) {
+            if let Ok(list) = serde_json::from_value::<Vec<RepoSpec>>(Value::Array(v.clone())) {
+                self.repos = list;
+            }
+        }
+        if let Some(v) = patch.get("knowledgeMaxFiles").and_then(|v| v.as_u64()) {
+            self.knowledge_max_files = (v as usize).clamp(20, 5000);
+        }
+
+        if let Some(v) = patch.get("adminUsers").and_then(|v| v.as_array()) {
+            self.admin_users = v
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect();
+        }
+        if let Some(v) = patch.get("commandPrefix").and_then(|v| v.as_str()) {
+            if !v.trim().is_empty() {
+                self.command_prefix = v.to_string();
+            }
+        }
+        if let Some(v) = patch.get("paused").and_then(|v| v.as_bool()) {
+            self.paused = v;
+        }
+
+        if let Some(v) = patch.get("resultVisibility").and_then(|v| v.as_str()) {
+            self.result_visibility = v.to_string();
+        }
+        if let Some(v) = patch.get("restrictedChannels").and_then(|v| v.as_array()) {
+            self.restricted_channels = v
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect();
+        }
+        if let Some(v) = patch.get("redactOutput").and_then(|v| v.as_bool()) {
+            self.redact_output = v;
+        }
+    }
+
+    pub fn is_admin(&self, user_id: &str) -> bool {
+        if self.admin_users.is_empty() {
+            // no list configured = single-operator mode: anyone may ask status,
+            // nothing destructive is exposed by the command set anyway
+            return true;
+        }
+        self.admin_users.iter().any(|u| u == user_id)
     }
 }
 

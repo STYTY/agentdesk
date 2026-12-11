@@ -21,6 +21,19 @@ export type TriggerKind = 'mention' | 'keyword' | 'manual';
 export type PolicyMode = 'never_ask';
 export type AgentMode = 'skill' | 'opencode';
 
+/** log = parsed an attachment; knowledge = answered from code/docs */
+export type JobKind = 'log' | 'knowledge';
+/** channel = public answer; private/restricted = requester only */
+export type Visibility = 'channel' | 'private' | 'restricted';
+
+export interface Citation {
+  source: string;
+  path: string;
+  line: number;
+  snippet: string;
+  score: number;
+}
+
 export interface Job {
   id: string;
   channel: string;
@@ -44,6 +57,12 @@ export interface Job {
   progress: number;
   /** Which diagnostic skill produced the verdict. */
   skillId: string | null;
+  kind: JobKind;
+  visibility: Visibility;
+  /** How many inbound messages were merged into this job. */
+  messageCount: number;
+  redacted: boolean;
+  citations: Citation[];
 }
 
 /* ── job event stream ──────────────────────────────────────────── */
@@ -128,6 +147,18 @@ export type JobEvent =
   | (BaseEvent & { type: 'context'; items: ContextItem[] })
   | (BaseEvent & { type: 'assistant_text'; text: string })
   | (BaseEvent & { type: 'agent_thought'; text: string })
+  | (BaseEvent & {
+      type: 'conversation';
+      count: number;
+      windowMs: number;
+      messages: string[];
+    })
+  | (BaseEvent & {
+      type: 'knowledge';
+      reason: string;
+      count: number;
+      citations: Citation[];
+    })
   | (BaseEvent & { type: 'file'; file: FileFacts })
   | (BaseEvent & {
       type: 'skill';

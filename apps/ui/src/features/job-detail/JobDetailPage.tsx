@@ -349,6 +349,24 @@ export function JobDetailPage() {
                 <span className="v">{job.trigger.label}</span>
               </div>
               <div className="row">
+                <span className="k">类型</span>
+                <span className="v">
+                  {job.kind === 'knowledge' ? '咨询（代码/文档）' : '日志诊断'}
+                  {job.messageCount > 1 && ` · 合并 ${job.messageCount} 条消息`}
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">可见性</span>
+                <span className="v">
+                  {job.visibility === 'channel'
+                    ? '频道公开'
+                    : job.visibility === 'private'
+                      ? '仅提问者'
+                      : '受限（仅提问者）'}
+                  {job.redacted && ' · 已脱敏'}
+                </span>
+              </div>
+              <div className="row">
                 <span className="k">频道</span>
                 <span className="v mono">{job.channel}</span>
               </div>

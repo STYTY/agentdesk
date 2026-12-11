@@ -54,3 +54,4 @@
 1. **只有 `Engine::ingest` 是消息入口**。任何新渠道都必须经过它，否则幂等失效、重复消耗 agent 轮次。
 2. **`policy::evaluate` 必须同步且必然返回**。它是 `session/request_permission` 的实现，任何阻塞都会把 agent 挂到超时。
 3. **前端不许自己推断裁决**。`policy_decision` 事件是唯一数据源。
+

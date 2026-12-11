@@ -120,6 +120,37 @@ pub struct Job {
     pub progress: f64,
     /// Which skill produced the verdict, if any.
     pub skill_id: Option<String>,
+    /// "log" = parsed an attachment; "knowledge" = answered from code/docs.
+    #[serde(default)]
+    pub kind: String,
+    /// channel | private | restricted — who may see the answer.
+    #[serde(default = "default_visibility")]
+    pub visibility: String,
+    /// How many inbound messages were merged into this job.
+    #[serde(default)]
+    pub message_count: u32,
+    /// Whether the stored verdict had sensitive fragments masked.
+    #[serde(default)]
+    pub redacted: bool,
+    /// Sources the answer was derived from (knowledge path).
+    #[serde(default)]
+    pub citations: Vec<Citation>,
+}
+
+fn default_visibility() -> String {
+    "channel".into()
+}
+
+/// A pointer into the configured knowledge base.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Citation {
+    /// repo / docs name
+    pub source: String,
+    pub path: String,
+    pub line: u32,
+    pub snippet: String,
+    pub score: u32,
 }
 
 impl Job {
@@ -145,6 +176,11 @@ impl Job {
             severity: None,
             progress: 0.0,
             skill_id: None,
+            kind: "log".into(),
+            visibility: "channel".into(),
+            message_count: 1,
+            redacted: false,
+            citations: vec![],
         }
     }
 }
@@ -370,6 +406,26 @@ pub fn ev_skill(skill: &Skill, findings: &[Finding], reason: &str) -> Value {
         "reason": reason,
         "findings": findings,
         "steps": skill.steps.len(),
+    })
+}
+
+/// Knowledge path: the answer came from code/docs rather than a log.
+pub fn ev_knowledge(citations: &[Citation], reason: impl Into<String>) -> Value {
+    json!({
+        "type": "knowledge",
+        "reason": reason.into(),
+        "count": citations.len(),
+        "citations": citations,
+    })
+}
+
+/// Which inbound messages were merged into this job.
+pub fn ev_conversation(texts: &[String], window_ms: u64) -> Value {
+    json!({
+        "type": "conversation",
+        "count": texts.len(),
+        "windowMs": window_ms,
+        "messages": texts,
     })
 }
 

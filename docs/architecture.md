@@ -256,12 +256,86 @@ skills/<id>/SKILL.md
 
 ---
 
-## 9. 扩展点地图
+## 10. 对话、知识、命令、可见性
+
+这四层是后加的，改变的是「一条消息 = 一个任务」这个最初的简化假设。
+
+### 10.1 对话聚合（`conversation.rs` + `trigger.rs`）
+
+真实故障从来不是一条消息：先说现象，再贴日志，再补一句「重启也没用」。
+
+```
+消息1 ─┐
+消息2 ─┤ 同一个 (channel, author) 的缓冲
+消息3 ─┘        │ 静默 debounce_ms（默认 4s）
+                ▼
+           trigger::evaluate()   ← 在「整段对话」上判定，不是单条
+                ▼
+             一个 job（messageCount = 3）
+```
+
+- 幂等仍然在**单条消息**上（`processed_keys`），聚合只影响「何时建任务」。
+- 多消息的附件按 `path` 去重——同一份日志贴两次只解析一次。
+- 触发判定在**合并后的文本**上做，所以「报错」在第 1 条、「超时」在第 3 条也能凑够权重。
+
+`trigger.rs` 是 `TriggerSource` trait + 注册表。加一种触发逻辑 = 实现 trait + 加进
+`registry()`，`ingest` 和 dry-run 都会自动用上。
+
+### 10.2 知识路径（`knowledge.rs`）
+
+没有附件 → 不是事故，是咨询。硬找日志特征只会得到空结论。
+
+```
+无附件 → run_knowledge()
+   ├─ 分词（拉丁整词 + CJK 二元组）
+   ├─ 扫 docsDir + 每个 repo（跳过 .git/node_modules/target…，单文件 ≤256KB）
+   ├─ 按「命中词数」排序，同一文件最多 3 条
+   └─ 输出 citations: [{source, path, line, snippet, score}]
+```
+
+**故意是词法检索而不是向量检索**：离线可用、毫秒级返回、可解释（「这几行命中了这几个词」）。
+换向量索引时保持 `search(&Engine, question, limit) -> Vec<Citation>` 签名即可。
+
+远端 repo 在首次检索时 `git clone --depth 1` 到 `workspace/repos/<name>`；
+本地路径直接用。`/api/knowledge/health` 会暴露「配了但不存在」的目录。
+
+### 10.3 操作员命令（`commands.rs`）
+
+命令在 `ingest` 的最前面被拦截，**不进入对话缓冲、不建任务**：
+
+```
+/status /jobs /blocked /policy /skills /conversations /pause /resume /flush /help
+```
+
+- 支持 `/status` 和 `@AgentDesk /status` 两种写法。
+- `adminUsers` 为空 = 单操作员模式（谁都可用）；非空则只允许名单内的人。
+- 回复固定以 `private` 可见性写入 outbox。
+
+> 踩坑记录：`/status` 最初在同一个 `format!` 里对 `Mutex` 取了两次锁，
+> 第一个 guard 活到语句结束，第二次 lock 直接死锁。现在所有锁都先落到局部变量。
+
+### 10.4 可见性（`access.rs`）
+
+「谁能看到答案」和「答案里有什么」是两个问题，分开处理：
+
+| 关注点 | 时机 | 规则 |
+|---|---|---|
+| `visibility` | 建任务时 | 受限频道 > 引擎默认 > `channel` |
+| 脱敏 | 产出结论后、回写前 | 遮 Windows/Unix 绝对路径、`ghp_`/`sk-` 类令牌、邮箱 |
+
+结论卡片带 `visibility` 与 `redacted`，outbox 的投递文本末尾会追加
+「（该频道结论受限，仅发送给提问者）」。
+
+---
+
+## 11. 扩展点地图
 
 | 想加什么 | 改哪里 | 文档 |
 |---|---|---|
 | 聊天源 | 实现 `ChatSource` | [extending.md](extending.md#加一个聊天源) |
 | 回写通道 | 实现 `ChatSink` | [extending.md](extending.md#加一个结果回写通道) |
+| 触发逻辑 | 实现 `TriggerSource` + 进 `registry()` | [extending.md](extending.md) |
+| 操作员命令 | `commands.rs::execute` 加一个 match 分支 | [extending.md](extending.md) |
 | 诊断 skill | 加目录 | [extending.md](extending.md#加一个诊断-skill) |
 | 策略规则 | `policy.rs` 或 API 开关 | [extending.md](extending.md#加一个策略规则) |
 | HTTP 接口 | `http.rs` 的 `router()` | [extending.md](extending.md#加一个-http-接口) |
@@ -270,7 +344,7 @@ skills/<id>/SKILL.md
 
 ---
 
-## 10. 已知缺口
+## 12. 已知缺口
 
 这些是真实的，不是待办清单式的客套：
 

@@ -9,7 +9,7 @@ use std::process::Command;
 
 use serde_json::json;
 
-use super::model::{Job, JobState};
+use super::model::{now_ms, Job, JobState, Requester};
 use super::Engine;
 
 pub struct Delivery {
@@ -19,6 +19,8 @@ pub struct Delivery {
     pub state: String,
     pub severity: String,
     pub verdict: String,
+    /// channel | private | restricted
+    pub visibility: String,
     /// Chat-ready text, already containing the @mention.
     pub text: String,
 }
@@ -48,6 +50,7 @@ impl ChatSink for OutboxSink {
             "state": d.state,
             "severity": d.severity,
             "verdict": d.verdict,
+            "visibility": d.visibility,
             "text": d.text,
             "at": super::model::now_ms(),
         });
@@ -134,11 +137,53 @@ fn compose(job: &Job) -> String {
     }
 }
 
+/// Deliver a command reply. Replies are always private to the sender — they are
+/// operator output, not channel content.
+pub fn deliver_reply(engine: &Engine, channel: &str, requester: &Requester, text: &str) {
+    let cfg = engine.config.read().unwrap().clone();
+    let dir = engine.workspace.join(&cfg.chat_outbox);
+    let _ = std::fs::create_dir_all(&dir);
+
+    let payload = json!({
+        "kind": "command_reply",
+        "channel": channel,
+        "requester": requester.name,
+        "visibility": "private",
+        "text": text,
+        "at": now_ms(),
+    });
+    let path = dir.join(format!("reply-{}.json", now_ms()));
+    if let Err(e) = std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default())
+    {
+        engine.log("warn", &format!("command reply write failed: {e}"));
+    }
+
+    if let Some(url) = cfg.webhook_url {
+        let d = Delivery {
+            job_id: "command".into(),
+            channel: channel.to_string(),
+            requester: requester.name.clone(),
+            state: "reply".into(),
+            severity: String::new(),
+            verdict: text.to_string(),
+            visibility: "private".into(),
+            text: text.to_string(),
+        };
+        let _ = WebhookSink { url }.deliver(&d);
+    }
+}
+
 /// Deliver a finished job to every configured sink.
 pub fn deliver_all(engine: &Engine, job: &Job) {
     if job.state.is_active() {
         return; // not a terminal state
     }
+
+    let cfg = engine.config.read().unwrap().clone();
+
+    // redact first, then decorate with the visibility caveat
+    let (body, was_redacted) = super::access::maybe_redact(&cfg, &compose(job));
+    let body = format!("{}{}", body, super::access::visibility_note(&job.visibility));
 
     let delivery = Delivery {
         job_id: job.id.clone(),
@@ -147,10 +192,16 @@ pub fn deliver_all(engine: &Engine, job: &Job) {
         state: job.state.as_str().to_string(),
         severity: job.severity.clone().unwrap_or_default(),
         verdict: job.verdict.clone().unwrap_or_default(),
-        text: compose(job),
+        visibility: job.visibility.clone(),
+        text: body,
     };
 
-    let cfg = engine.config.read().unwrap().clone();
+    if was_redacted {
+        engine.log(
+            "warn",
+            &format!("write-back for {} was redacted before delivery", job.id),
+        );
+    }
 
     let outbox = OutboxSink {
         dir: engine.workspace.join(&cfg.chat_outbox),

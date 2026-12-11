@@ -18,7 +18,7 @@ import { ToolCallCard } from '../ToolCallCard';
 import { PolicyVerdictCard } from '../PolicyVerdictCard';
 import { ResultCard } from '../ResultCard';
 import { RichText } from '../RichText';
-import { FileFactsCard, SkillCard, ThoughtBlock } from '../StreamParts';
+import { FileFactsCard, KnowledgeCard, ConversationCard, SkillCard, ThoughtBlock } from '../StreamParts';
 import { formatClock } from '@/lib/format';
 
 type ToolResult = Extract<JobEvent, { type: 'tool_result' }>;
@@ -117,6 +117,18 @@ registerStreamRenderer('assistant_text', (ev) => {
 
 registerStreamRenderer('agent_thought', (ev) =>
   ev.type === 'agent_thought' ? <ThoughtBlock text={ev.text} /> : null,
+);
+
+registerStreamRenderer('conversation', (ev) =>
+  ev.type === 'conversation' ? (
+    <ConversationCard messages={ev.messages} windowMs={ev.windowMs} />
+  ) : null,
+);
+
+registerStreamRenderer('knowledge', (ev) =>
+  ev.type === 'knowledge' ? (
+    <KnowledgeCard reason={ev.reason} citations={ev.citations} />
+  ) : null,
 );
 
 registerStreamRenderer('file', (ev) =>
