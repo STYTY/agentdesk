@@ -1,6 +1,6 @@
 # 测试与用例看护
 
-48 个测试，0.15 秒跑完。按「坏了最疼的地方」组织，不按文件组织。
+68 个测试，0.4 秒跑完。按「坏了最疼的地方」组织，不按文件组织。
 
 ```bash
 npm run test          # cargo test
@@ -197,8 +197,9 @@ std::env::temp_dir().join(format!("agentdesk-test-{tag}-{nanos}-{n}"))
 
 | 缺口 | 影响 | 建议 |
 |---|---|---|
-| `run_turn` 端到端 | 只测了零件，没测「一条消息走完整条链路」 | 加一个用固定日志跑的集成测试（不需要 ACP） |
+| ~~`run_turn` 端到端~~ | 已实现：`pipeline::one_message_runs_the_whole_pipeline` 覆盖消息→聚合→解析→skill→结论→回写 | — |
 | `sink` 回写内容 | `Delivery.text` 的措辞没断言 | 抽成纯函数后补 |
-| 并发 | 没验证两个 job 同时跑的互不干扰 | 用 `flush_conversations` 造两个 job 后断言 |
+| ~~并发~~ | 已实现：`two_conversations_run_without_interfering` 验证事件流不串台 | — |
 | 前端 | 只有类型检查 | 若页面继续增长，再引 vitest |
-| 性能 | 只有一条粗略的 500 次循环 | 策略裁决加 p99 上限 |
+| ~~性能~~ | 已实现：`decision_p99_stays_under_two_milliseconds` | — |
+

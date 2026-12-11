@@ -33,8 +33,12 @@ use super::Engine;
 
 /// Exit code the watchdog treats as "restart me" (not a crash).
 pub const EXIT_RESTART: i32 = 42;
+/// Exit code that means "stay down" — the watchdog stops instead of respawning.
+pub const EXIT_STOP: i32 = 0;
 /// Env var the watchdog sets on its child.
 pub const SUPERVISED_ENV: &str = "AGENTDESK_SUPERVISED";
+/// How long to let running jobs finish before forcing the exit.
+pub const DRAIN_MS: u64 = 15_000;
 
 pub fn marker_path(workspace: &std::path::Path) -> PathBuf {
     workspace.join("restart.json")
@@ -142,6 +146,85 @@ pub fn request(
             (format!("重启失败：无法写入重启标记（{e}）。"), false)
         }
     }
+}
+
+/// Stop cleanly: let running jobs finish, then exit.
+///
+/// Without this, `/restart` during a diagnosis throws away work that already
+/// cost an agent turn. Jobs that do not finish inside the budget are asked to
+/// cancel, and whatever is still running after a short grace period is dropped —
+/// a restart that never completes is worse than one that loses a job.
+pub fn graceful_exit(engine: &Engine, code: i32) {
+    if engine.active_count() > 0 {
+        engine.log_ctx(
+            super::logging::Level::Warn,
+            "shutdown",
+            format!(
+                "waiting up to {}s for {} running job(s)",
+                DRAIN_MS / 1000,
+                engine.active_count()
+            ),
+            None,
+            None,
+            serde_json::json!({ "jobs": engine.active_ids() }),
+        );
+
+        let left = engine.drain(DRAIN_MS);
+        if left > 0 {
+            let ids = engine.active_ids();
+            let n = engine.cancel_all();
+            engine.log_ctx(
+                super::logging::Level::Warn,
+                "shutdown",
+                format!("{n} job(s) did not finish in time — cancellation requested"),
+                None,
+                None,
+                serde_json::json!({ "jobs": ids }),
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+    }
+
+    engine.log_ctx(
+        super::logging::Level::Info,
+        "shutdown",
+        format!("exiting with code {code}"),
+        None,
+        None,
+        serde_json::json!({ "code": code }),
+    );
+    std::process::exit(code);
+}
+
+/// `/shutdown` — stop for good. The watchdog sees exit 0 and stays down.
+pub fn request_stop(engine: &Engine, requester: &Requester) -> (String, bool) {
+    if !is_supervised() {
+        return (
+            format!(
+                "@{} 无法停机：当前不是守护模式。直接关掉窗口/进程即可。",
+                requester.name
+            ),
+            false,
+        );
+    }
+
+    engine.log_ctx(
+        super::logging::Level::Warn,
+        "shutdown",
+        "stop requested by operator",
+        None,
+        None,
+        serde_json::json!({ "requester": requester.id, "channel": requester.name }),
+    );
+
+    (
+        format!(
+            "@{} 正在停机…\n会先等运行中的任务结束（最多 {}s）。守护进程不会再拉起。",
+            requester.name,
+            DRAIN_MS / 1000
+        ),
+        true,
+    )
 }
 
 /// After boot: if a restart was requested, tell the requester it worked.

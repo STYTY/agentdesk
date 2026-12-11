@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -30,6 +31,7 @@ const LEVEL_TONE: Record<LogLevel, string> = {
 export function LogsPage() {
   const toast = useToast();
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
   const [level, setLevel] = useState<'all' | LogLevel>('all');
   const [term, setTerm] = useState('');
@@ -194,13 +196,18 @@ export function LogsPage() {
                     {r.target}
                   </span>
                   {r.jobId && (
-                    <span
-                      className="tag"
+                    <button
+                      className="tag tag--link"
                       style={{ marginRight: 6, flex: 'none', fontFamily: 'var(--font-mono)' }}
-                      title={r.sessionId ? `session ${r.sessionId}` : undefined}
+                      title={
+                        r.sessionId
+                          ? `打开 ${r.jobId}（会话 ${r.sessionId}）`
+                          : `打开 ${r.jobId}`
+                      }
+                      onClick={() => navigate(`/jobs/${r.jobId}`)}
                     >
                       {r.jobId}
-                    </span>
+                    </button>
                   )}
                   <span className="ev__m" title={r.fields ? JSON.stringify(r.fields) : r.msg}>
                     {r.msg}

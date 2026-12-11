@@ -20,6 +20,7 @@ pub mod sink;
 pub mod skills;
 pub mod source;
 pub mod trigger;
+pub mod update;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -159,7 +160,7 @@ impl Engine {
             })),
         );
 
-        Arc::new(Self {
+        let engine = Arc::new(Self {
             db,
             workspace,
             skills: RwLock::new(skills::load_skills()),
@@ -176,7 +177,13 @@ impl Engine {
             paused: AtomicFlag::new(false),
             config_notes: Mutex::new(config_notes),
             logger,
-        })
+        });
+
+        // Anything that was running when the previous process died will never
+        // finish by itself. Fix the ledger before anything reads it.
+        engine.reconcile_orphans();
+
+        engine
     }
 
     /* ── management switches ── */
@@ -1106,6 +1113,77 @@ impl Engine {
         }
     }
 
+    /// A job left in an active state by a crash or restart will never finish on
+    /// its own: the worker thread that owned it is gone. Reconcile them at boot,
+    /// or the queue, the slot count and the success rate all lie forever.
+    pub fn reconcile_orphans(&self) -> usize {
+        let mut fixed = 0;
+        for mut job in self.db.jobs() {
+            if !job.state.is_active() {
+                continue;
+            }
+            let previous = job.state;
+            job.state = JobState::Failed;
+            job.verdict = Some(format!(
+                "进程重启导致中断（中断前状态 {}），可重跑",
+                previous.as_str()
+            ));
+            job.finished_at = Some(now_ms());
+            job.duration_ms = Some(now_ms() - job.created_at);
+            self.touch_job(&job);
+            self.db.settle_decisions(&job.id, "interrupted");
+            self.emit(&job.id, ev_state(job.state));
+            fixed += 1;
+        }
+
+        if fixed > 0 {
+            self.log_ctx(
+                logging::Level::Warn,
+                "engine",
+                format!("reconciled {fixed} orphaned job(s) left running by a restart"),
+                None,
+                None,
+                json!({ "count": fixed }),
+            );
+        }
+        fixed
+    }
+
+    /// How many jobs are running right now.
+    pub fn active_count(&self) -> usize {
+        self.active.lock().unwrap().len()
+    }
+
+    /// Ids of running jobs, for shutdown reporting.
+    pub fn active_ids(&self) -> Vec<String> {
+        self.active.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// Wait for in-flight jobs to finish, up to `timeout_ms`.
+    ///
+    /// Returns how many were still running when the budget ran out. Called before
+    /// a restart so a diagnosis that is 80% done is not thrown away — that work
+    /// costs an agent turn and real money.
+    pub fn drain(&self, timeout_ms: u64) -> usize {
+        let deadline = now_ms() + timeout_ms as i64;
+        loop {
+            let n = self.active_count();
+            if n == 0 || now_ms() >= deadline {
+                return n;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+
+    /// Ask every running job to stop at its next checkpoint.
+    pub fn cancel_all(&self) -> usize {
+        let map = self.active.lock().unwrap();
+        for flag in map.values() {
+            flag.store(true, Ordering::SeqCst);
+        }
+        map.len()
+    }
+
     pub fn cancel_job(&self, job_id: &str) -> bool {
         if let Some(flag) = self.active.lock().unwrap().get(job_id) {
             flag.store(true, Ordering::SeqCst);
@@ -1171,10 +1249,32 @@ impl Engine {
                 }));
 
                 if will_exit {
-                    // give the sinks a moment to flush before the process goes
-                    std::thread::spawn(|| {
+                    // flush the reply, then stop gracefully: running jobs get a
+                    // chance to finish instead of being cut off
+                    let engine = Arc::clone(self);
+                    std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(500));
-                        std::process::exit(restart::EXIT_RESTART);
+                        restart::graceful_exit(&engine, restart::EXIT_RESTART);
+                    });
+                }
+                return true;
+            }
+
+            // `/shutdown` stops for good (watchdog exits on code 0)
+            if cmd.name == "shutdown" {
+                let (reply, will_exit) = restart::request_stop(self, &requester);
+                sink::deliver_reply(self, &msg.channel, &requester, &reply);
+                self.emit_global(json!({
+                    "type": "command_reply",
+                    "channel": msg.channel,
+                    "text": reply,
+                }));
+
+                if will_exit {
+                    let engine = Arc::clone(self);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        restart::graceful_exit(&engine, restart::EXIT_STOP);
                     });
                 }
                 return true;
@@ -1366,6 +1466,42 @@ pub fn run_blocking() {
         .build()
         .expect("tokio runtime");
     rt.block_on(async move { http::serve().await });
+}
+
+/// `--rollback-to <name>`: restore a specific backup directory.
+pub fn run_rollback_to(name: &str) {
+    let ws = http::workspace_dir();
+    let db = ws.join("agentdesk.db");
+    println!("[agentdesk] workspace: {}", ws.display());
+    match migrate::restore_named(&db, name) {
+        Ok(dir) => println!("[agentdesk] 已从 {} 恢复", dir.display()),
+        Err(e) => {
+            eprintln!("[agentdesk] 回滚失败: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// `--migrate-dry-run`: print what an upgrade would do, change nothing.
+pub fn run_migrate_dry_run() {
+    let ws = http::workspace_dir();
+    let db = ws.join("agentdesk.db");
+    println!("[agentdesk] workspace : {}", ws.display());
+    println!("[agentdesk] 目标版本  : v{}", migrate::SCHEMA_VERSION);
+    match migrate::pending(&db) {
+        Ok(steps) if steps.is_empty() => println!("[agentdesk] 已是最新，无需迁移"),
+        Ok(steps) => {
+            println!("[agentdesk] 将执行 {} 个步骤：", steps.len());
+            for s in steps {
+                println!("  {s}");
+            }
+            println!("[agentdesk] 未改动任何数据（dry-run）");
+        }
+        Err(e) => {
+            eprintln!("[agentdesk] {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// `--rollback`: restore the newest database backup and exit.

@@ -10,6 +10,28 @@ fn main() {
         return;
     }
 
+    // `--migrate-dry-run` prints the pending migration steps and changes nothing.
+    if std::env::args().any(|a| a == "--migrate-dry-run") {
+        agentdesk_lib::engine::run_migrate_dry_run();
+        return;
+    }
+
+    // `--rollback-to <name>` restores a specific backup, not just the newest one.
+    let argv: Vec<String> = std::env::args().collect();
+    if let Some(i) = argv.iter().position(|a| a == "--rollback-to") {
+        match argv.get(i + 1) {
+            Some(name) if !name.starts_with('-') => {
+                agentdesk_lib::engine::run_rollback_to(name);
+                return;
+            }
+            _ => {
+                eprintln!("[agentdesk] 用法: AgentDesk.exe --rollback-to <备份目录名>");
+                eprintln!("[agentdesk] 备份目录名可从 AgentDesk.exe --rollback 的输出里看到");
+                std::process::exit(1);
+            }
+        }
+    }
+
     // `--rollback` restores the newest database backup and exits. This is the
     // escape hatch when a new build refuses to start on an incompatible schema.
     if std::env::args().any(|a| a == "--rollback") {

@@ -128,7 +128,56 @@ for arg in &self.argv[1..] { cmd.arg(fill(arg, d)); }
 
 ---
 
-## 5. 部署方式
+## 5. 优雅停机
+
+重启时正在跑的诊断不能直接掐掉——那是一次已经花掉的 agent 轮次。所以退出前先 drain：
+
+```text
+/restart 或 /shutdown
+   ├─ 回复「正在重启…」
+   ├─ 等运行中任务结束（最多 15s）
+   │    └─ 超时后对剩余任务发取消，再等 1.5s
+   └─ 退出（restart=42 / shutdown=0）
+```
+
+实测日志：
+
+```json
+{"target":"shutdown","msg":"waiting up to 15s for 1 running job(s)","fields":{"jobs":["JOB-2401"]}}
+{"target":"shutdown","msg":"1 job(s) did not finish in time — cancellation requested","fields":{"jobs":["JOB-2401"]}}
+{"target":"shutdown","msg":"exiting with code 42","fields":{"code":42}}
+```
+
+Ctrl-C 走同一条 drain 路径，最后以 `0` 退出。
+
+### 退出码约定
+
+| 退出码 | 含义 | 守护行为 |
+|---|---|---|
+| `42` | 请求重启 | 900ms 后拉起 |
+| `0` | 主动停机（`/shutdown` / Ctrl-C） | **不拉起**，守护进程自己退出 |
+| 其它 | 崩溃 | 指数退避后拉起，连续 5 次放弃 |
+
+### 重启会留下孤儿任务——启动时必须收敛
+
+重启杀掉的是 worker 线程，数据库里那行还是 `running`。不管它，任务就永远卡在
+「运行中」，占着槽位、污染成功率。
+
+所以 `Engine::new` 最后一步会做收敛：
+
+```json
+{"target":"engine","msg":"reconciled 1 orphaned job(s) left running by a restart"}
+```
+
+任务被标成 `failed`，结论写明原因：
+
+```
+进程重启导致中断（中断前状态 running），可重跑
+```
+
+---
+
+## 6. 部署方式
 
 ### 便携 / 调试
 
@@ -165,7 +214,7 @@ nssm start AgentDesk
 
 ---
 
-## 6. 排查
+## 7. 排查
 
 | 症状 | 看哪里 |
 |---|---|
@@ -178,12 +227,16 @@ nssm start AgentDesk
 
 ---
 
-## 7. 已知限制
+## 8. 已知限制
 
 | 限制 | 影响 | 方向 |
 |---|---|---|
-| 只守护一个子进程 | 多实例要多个 watchdog | 加 `--instance` 区分端口与数据目录 |
+| 只守护一个子进程 | 多实例要多个 watchdog | 用 `AGENTDESK_WORKSPACE` 区分 + 各起一个 watchdog |
 | GUI 模式重启会重开窗口 | 窗口闪一下 | 桌面场景建议只对引擎做热重启 |
-| 没有优雅停机 | 重启时正在跑的 job 会被中断 | 加 SIGTERM 处理：等 active job 结束或标记为 failed 再退 |
+| drain 预算是硬编码 15s | 超长任务会被取消 | 挪进配置项 |
 | 守护进程不写业务日志 | 只有 `watchdog.log` 一行行文本 | 它存在的意义就是引擎不在，保持极简 |
-| 没有自动更新 | 版本还是手动装 | `tauri-plugin-updater` + 签名 |
+| 自动更新的**安装**部分未实现 | 只能手工装新包 | 需要你的签名私钥，见 [updates.md](updates.md) |
+
+已经做掉的（原先列在这张表里）：优雅停机、`/shutdown`、退出码 0 语义、
+孤儿任务收敛、`--rollback-to`、`--migrate-dry-run`。
+

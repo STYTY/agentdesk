@@ -108,6 +108,10 @@ pub struct Config {
     /// Template for posting into the chat tool, e.g.
     /// `mcli send --to {channel} --text "{text}"`. Split without a shell.
     pub reply_command: Option<String>,
+
+    /* ── updates ── */
+    /// Where the release manifest lives (https URL or a local path).
+    pub update_endpoint: Option<String>,
 }
 
 impl Default for Config {
@@ -137,6 +141,7 @@ impl Default for Config {
             log_max_mb: 8,
             log_keep: 5,
             reply_command: None,
+            update_endpoint: None,
         }
     }
 }
@@ -311,6 +316,12 @@ impl Config {
         }
         if let Some(v) = patch.get("replyCommand") {
             self.reply_command = match v.as_str() {
+                Some(s) if !s.trim().is_empty() => Some(s.to_string()),
+                _ => None,
+            };
+        }
+        if let Some(v) = patch.get("updateEndpoint") {
+            self.update_endpoint = match v.as_str() {
                 Some(s) if !s.trim().is_empty() => Some(s.to_string()),
                 _ => None,
             };

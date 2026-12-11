@@ -88,6 +88,20 @@ pub async fn serve() {
     let listener = bound.expect("listener");
     println!("[engine] listening on http://{addr}");
 
+    // Ctrl-C: drain running jobs, then exit 0 so the watchdog stays down.
+    {
+        let ctrl = Arc::clone(&engine);
+        tokio::spawn(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                eprintln!("[engine] ctrl-c — draining running jobs");
+                let _ = tokio::task::spawn_blocking(move || {
+                    super::restart::graceful_exit(&ctrl, super::restart::EXIT_STOP)
+                })
+                .await;
+            }
+        });
+    }
+
     // Only now is "restarted" true: the API is reachable. Tell whoever asked.
     super::restart::report_after_boot(&engine);
 
@@ -134,6 +148,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/logs/files", get(logs_files))
         .route("/api/logs/file/{name}", get(logs_file))
         .route("/api/logs/level", post(logs_set_level))
+        .route("/api/update/check", get(check_update))
         .route("/api/stream", get(global_stream))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(engine)
@@ -675,6 +690,41 @@ async fn logs_set_level(
         json!({ "level": level.as_str() }),
     );
     Ok(Json(json!({ "ok": true, "level": level.as_str() })))
+}
+
+/* ── updates ──────────────────────────────────────────────────────── */
+
+/// Compare the configured manifest against this build.
+///
+/// Reports only. Applying an update needs a signing keypair (the installer is
+/// verified before it runs), which is an operator decision — see docs/updates.md.
+async fn check_update(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+    let endpoint = e
+        .config()
+        .update_endpoint
+        .ok_or_else(|| AppError::bad_request("未配置 updateEndpoint（POST /api/config）"))?;
+
+    let raw = super::update::fetch(&endpoint).map_err(AppError::internal)?;
+    let manifest: Value = serde_json::from_str(&raw)
+        .map_err(|err| AppError::internal(format!("更新清单不是合法 JSON: {err}")))?;
+
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let latest = manifest
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Ok(Json(json!({
+        "current": current,
+        "latest": latest,
+        "updateAvailable": super::update::is_newer(&latest, &current),
+        "notes": manifest.get("notes"),
+        "downloadUrl": manifest.get("url"),
+        "endpoint": endpoint,
+        "installSupported": false,
+        "installNote": "安装需代码签名私钥 + tauri-plugin-updater，见 docs/updates.md",
+    })))
 }
 
 /* ── schema / migration ───────────────────────────────────────────── */

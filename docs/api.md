@@ -74,6 +74,7 @@ received · matched · queued · running · done · failed · blocked · cancele
 | 30 | GET | `/api/knowledge/search` | 检索代码/文档 |
 | 31 | GET | `/api/knowledge/health` | 知识库配置是否可用 |
 | 32 | POST | `/api/commands` | 出带执行操作员命令 |
+| 33 | GET | `/api/update/check` | 对比更新清单 |
 
 ---
 
@@ -757,3 +758,4 @@ cat > workspace/chat/inbox/msg-1.json <<'EOF'
 EOF
 curl -X POST localhost:8021/api/chat/poll
 ```
+

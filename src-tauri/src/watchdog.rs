@@ -104,6 +104,11 @@ pub fn run() {
         }
 
         match code {
+            // clean stop: /shutdown or ctrl-c. Stay down.
+            Some(0) => {
+                log(&logs, "child exited cleanly (stop requested) — watchdog exiting");
+                return;
+            }
             Some(c) if is_restart => {
                 fast_restarts = 0;
                 log(

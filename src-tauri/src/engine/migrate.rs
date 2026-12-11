@@ -202,6 +202,55 @@ pub fn backup(db_path: &Path, from: u32) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Restore a specific backup by directory name (`--rollback-to`).
+pub fn restore_named(db_path: &Path, name: &str) -> Result<PathBuf, String> {
+    if name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err("备份名不能包含路径分隔符".into());
+    }
+    let dir = db_path
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(BACKUP_DIR)
+        .join(name);
+    if !dir.is_dir() {
+        let available: Vec<String> = backups(db_path)
+            .iter()
+            .filter_map(|b| b["name"].as_str().map(String::from))
+            .collect();
+        return Err(format!(
+            "没有名为 {name} 的备份。现有：{}",
+            if available.is_empty() {
+                "(无)".to_string()
+            } else {
+                available.join(", ")
+            }
+        ));
+    }
+    restore(&dir, db_path)?;
+    Ok(dir)
+}
+
+/// Which migration steps would run, without touching the database.
+pub fn pending(db_path: &Path) -> Result<Vec<String>, String> {
+    if !db_path.is_file() {
+        return Ok(vec![format!(
+            "全新数据库：直接建到 v{SCHEMA_VERSION}"
+        )]);
+    }
+    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+    let from = version_of(&conn);
+    if from > SCHEMA_VERSION {
+        return Err(format!(
+            "数据库版本 {from} 高于程序支持的 {SCHEMA_VERSION}（降级安装）"
+        ));
+    }
+    Ok(steps()
+        .iter()
+        .filter(|s| s.to > from)
+        .map(|s| format!("v{} · {}", s.to, s.name))
+        .collect())
+}
+
 /// Restore the newest backup over the live database (also removes stale WAL).
 pub fn restore_latest(db_path: &Path) -> Result<PathBuf, String> {
     let dir = newest_backup(db_path).ok_or("no backups found")?;

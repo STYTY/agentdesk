@@ -1163,3 +1163,18 @@ textarea.inp {
     transform: none;
   }
 }
+/* a tag that is also an action (log jobId → job detail) */
+.tag--link {
+  cursor: pointer;
+  border: 1px solid var(--border-2);
+  background: var(--bg-2);
+  color: var(--accent);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.tag--link:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}

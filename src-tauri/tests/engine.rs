@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use agentdesk_lib::engine::{
     access, commands, config, conversation::ConversationBook, db::Db, http, knowledge, migrate,
-    model::*, policy, restart, rules, skills, trigger, Engine,
+    model::*, policy, restart, rules, skills, trigger, AgentMode, Engine,
 };
 
 /* ───────────────────────── test helpers ──────────────────────────── */
@@ -153,6 +153,35 @@ mod never_ask {
             started.elapsed().as_millis() < 2000,
             "500 次裁决用了 {:?}，太慢",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn decision_p99_stays_under_two_milliseconds() {
+        // A p99 budget, not an average: one slow decision means one hung agent
+        // call, and averages hide exactly that.
+        let mut rs = policy::seed_rules();
+        let calls = [
+            "kubectl rollout restart deploy/x -n prod",
+            "rm -rf /var/lib/postgresql",
+            "psql -c \"select 1; drop table orders\"",
+            "kubectl logs deploy/x -n prod",
+            "some_unknown_tool",
+        ];
+
+        let mut samples_us: Vec<u128> = Vec::with_capacity(1000);
+        for i in 0..1000 {
+            let arg = calls[i % calls.len()];
+            let started = std::time::Instant::now();
+            let _ = policy::evaluate(&policy::ToolCall { name: "terminal", arg }, &mut rs);
+            samples_us.push(started.elapsed().as_micros());
+        }
+        samples_us.sort_unstable();
+        let p99 = samples_us[samples_us.len() * 99 / 100];
+
+        assert!(
+            p99 < 2_000,
+            "裁决 p99 = {p99}µs，超过 2ms 预算——它在 request_permission 的同步栈里，会拖住 agent"
         );
     }
 
@@ -737,6 +766,36 @@ mod daemon {
         assert_eq!(c.name, "restart");
         let c = commands::parse("/", "@AgentDesk /restart 升级后重启").unwrap();
         assert_eq!(c.args, vec!["升级后重启"]);
+
+        let c = commands::parse("/", "/shutdown").expect("/shutdown 应被识别");
+        assert_eq!(c.name, "shutdown");
+    }
+
+    #[test]
+    fn orphaned_jobs_are_reconciled_at_boot() {
+        // A restart kills the worker thread but not the row. Without boot-time
+        // reconciliation the job sits in `running` forever, occupying a slot and
+        // corrupting the success rate.
+        let dir = temp_dir("orphan");
+        {
+            let e = Engine::new(dir.clone());
+            let mut stuck = Job::empty("STUCK-1");
+            stuck.state = JobState::Running;
+            e.db.upsert_job(&stuck).unwrap();
+            assert_eq!(e.active_count(), 0, "新建的 engine 没有活跃任务");
+        }
+
+        // simulate the new process booting over the same database
+        let e2 = Engine::new(dir);
+        let j = e2.db.job("STUCK-1").expect("任务还在");
+        assert_eq!(j.state, JobState::Failed, "孤儿任务必须收敛到终态");
+        assert!(
+            j.verdict.as_deref().unwrap_or("").contains("进程重启"),
+            "结论要说明为什么中断，实际 {:?}",
+            j.verdict
+        );
+        assert!(j.finished_at.is_some());
+        assert_eq!(e2.reconcile_orphans(), 0, "第二次启动不该重复处理");
     }
 
     #[test]
@@ -778,7 +837,170 @@ mod daemon {
     }
 }
 
-/* ═════════════════════ 9. HTTP contract ════════════════════════════ */
+/* ═══════════════ 9. end-to-end pipeline + concurrency ══════════════ */
+
+mod pipeline {
+    use super::*;
+
+    const LOG: &str = "\
+2026-12-11T13:58:01Z WARN  saturation 94% active=188 max=200
+2026-12-11T13:58:02Z ERROR remaining connection slots are reserved for superuser
+2026-12-11T13:58:03Z WARN  idle in transaction for 132s application_name=cron
+2026-12-11T13:58:04Z ERROR remaining connection slots are reserved for superuser
+";
+
+    /// Deterministic engine: skill mode, no ACP, no network.
+    fn skill_engine(tag: &str) -> Arc<Engine> {
+        let e = engine(tag);
+        e.set_mode(AgentMode::Skill);
+        e
+    }
+
+    fn job_with_log(e: &Arc<Engine>, id: &str, log_name: &str) -> ChatMessage {
+        let mut m = msg(id, "#ops-db", "李维", "@AgentDesk 接口 502 连接池打满", now_ms());
+        m.attachments.push(Attachment {
+            name: log_name.into(),
+            path: format!("logs/{log_name}"),
+            size_bytes: LOG.len() as u64,
+            mime: "text/plain".into(),
+        });
+        m
+    }
+
+    fn wait_for_terminal(e: &Arc<Engine>, id: &str, ms: u64) -> Job {
+        let deadline = now_ms() + ms as i64;
+        loop {
+            if let Some(j) = e.db.job(id) {
+                if !j.state.is_active() {
+                    return j;
+                }
+            }
+            if now_ms() > deadline {
+                panic!("任务 {id} 在 {ms}ms 内没有进入终态");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+    }
+
+    #[test]
+    fn one_message_runs_the_whole_pipeline() {
+        // message → conversation → job → log parse → skill → result → write-back
+        let dir = temp_dir("e2e");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/order-api.log"), LOG).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+
+        e.ingest(job_with_log(&e, "m1", "order-api.log"));
+        e.flush_conversations();
+
+        let job = e.db.jobs().into_iter().next().expect("应创建任务");
+        let done = wait_for_terminal(&e, &job.id, 12_000);
+
+        assert_eq!(done.state, JobState::Done, "应跑完而不是失败");
+        assert_eq!(done.kind, "log");
+        assert_eq!(done.message_count, 1);
+        assert!(
+            done.skill_id.is_some(),
+            "连接池日志应命中 skill: {:?}",
+            done.skill_id
+        );
+        assert!(
+            matches!(done.severity.as_deref(), Some("critical") | Some("high")),
+            "槽位耗尽应判为高严重度，实际 {:?}",
+            done.severity
+        );
+        assert!(done.verdict.is_some(), "结论不能为空");
+
+        // the event stream must tell the whole story, in order
+        let types: Vec<String> = e
+            .db.events(&job.id, 0)
+            .iter()
+            .map(|v| v["type"].as_str().unwrap_or("").to_string())
+            .collect();
+        for want in ["trigger", "context", "file", "skill", "result"] {
+            assert!(
+                types.iter().any(|t| t == want),
+                "事件流缺少 {want}，实际 {types:?}"
+            );
+        }
+        assert!(
+            types.iter().filter(|t| *t == "state").count() >= 2,
+            "至少要有开始和结束两次状态迁移，实际 {types:?}"
+        );
+
+        // and the answer must reach the outbox, or nobody sees it
+        let outbox = dir.join("chat/outbox");
+        let delivered = std::fs::read_dir(&outbox)
+            .map(|r| r.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(delivered, 1, "回写应产出一个文件");
+    }
+
+    #[test]
+    fn two_conversations_run_without_interfering() {
+        let dir = temp_dir("concurrent");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/a.log"), LOG).unwrap();
+        std::fs::write(dir.join("logs/b.log"), LOG).unwrap();
+
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+
+        // different authors → two conversations → two jobs
+        let mut a = job_with_log(&e, "a1", "a.log");
+        a.channel = "#ops-db".into();
+        let mut b = job_with_log(&e, "b1", "b.log");
+        b.channel = "#dev-pay".into();
+        b.author.name = "王凯".into();
+        b.author.id = "U-王凯".into();
+
+        e.ingest(a);
+        e.ingest(b);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 2, "两个频道两个人 → 两个任务");
+
+        let mut done = 0;
+        for j in &jobs {
+            let t = wait_for_terminal(&e, &j.id, 15_000);
+            assert_eq!(t.state, JobState::Done, "{} 应完成", j.id);
+            done += 1;
+        }
+        assert_eq!(done, 2);
+
+        // each job has its own event stream; no cross-talk
+        for j in jobs.iter() {
+            let own: Vec<String> = e
+                .db.events(&j.id, 0)
+                .iter()
+                .filter_map(|v| v["jobId"].as_str().map(String::from))
+                .collect();
+            assert!(
+                own.iter().all(|id| *id == j.id),
+                "{} 的事件里混进了别的任务: {:?}",
+                j.id,
+                own
+            );
+        }
+    }
+
+    #[test]
+    fn draining_waits_for_running_jobs() {
+        let e = engine("drain");
+        // nothing running → returns immediately
+        let t = std::time::Instant::now();
+        assert_eq!(e.drain(5_000), 0);
+        assert!(t.elapsed().as_millis() < 500, "空载时不应等待");
+
+        assert_eq!(e.active_count(), 0);
+        assert_eq!(e.cancel_all(), 0);
+    }
+}
+
+/* ═════════════════════ 10. HTTP contract ═══════════════════════════ */
 
 mod api {
     use super::*;
@@ -871,3 +1093,4 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
+

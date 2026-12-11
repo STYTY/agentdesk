@@ -239,8 +239,8 @@ AgentDesk.exe --rollback
 | **NSIS 工具包下载被拦** | 本机无法产出 `setup.exe` | 见下方「补完 NSIS 的两种方式」 |
 | NSIS 安装器不签名 | SmartScreen 会警告 | 购买代码签名证书，配 `bundle.windows.certificateThumbprint` |
 | 自动更新未接 | 需要手动下载新包 | `tauri-plugin-updater` + 签名私钥 + 静态 JSON |
-| 回滚只恢复最新备份 | 多版本回退要手工拷文件 | 加 `--rollback-to <name>` |
-| 迁移无 dry-run | 只能靠备份兜底 | 加 `--migrate-dry-run` 打印将要执行的步骤 |
+| ~~回滚只恢复最新备份~~ | 已实现 `--rollback-to <name>`，会列出可用备份 | — |
+| ~~迁移无 dry-run~~ | 已实现 `--migrate-dry-run`，只列步骤不改数据 | — |
 | 只有 Windows 打包目标 | macOS/Linux 未配置 | 加 `targets: ["dmg","deb"]` + 对应图标 |
 
 ### 补完 NSIS 的两种方式
@@ -287,4 +287,5 @@ npm run desktop:build
 
 安装器不会动 `%LOCALAPPDATA%\AgentDesk\workspace`，所以**覆盖安装不丢数据**；
 卸载默认只删程序目录，用户数据保留。
+
 
