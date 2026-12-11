@@ -1,0 +1,401 @@
+//! Domain types shared by the engine and the HTTP layer.
+//!
+//! Wire format is camelCase JSON to match the React client exactly. Job events
+//! are stored as raw `serde_json::Value` objects rather than an enum: the event
+//! stream is append-only and schema-loose by nature (new event kinds must not
+//! require a migration), and it lets us persist and replay them verbatim.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+pub type Ts = i64; // unix millis
+
+/* ───────────────────────────── job state ───────────────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Received,
+    Matched,
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Blocked,
+    Canceled,
+}
+
+impl JobState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Received => "received",
+            Self::Matched => "matched",
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Blocked => "blocked",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "received" => Self::Received,
+            "matched" => Self::Matched,
+            "queued" => Self::Queued,
+            "running" => Self::Running,
+            "done" => Self::Done,
+            "failed" => Self::Failed,
+            "blocked" => Self::Blocked,
+            "canceled" => Self::Canceled,
+            other => {
+                let _ = other;
+                Self::Queued
+            }
+        }
+    }
+
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Blocked | Self::Canceled)
+    }
+
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Running | Self::Queued)
+    }
+}
+
+/* ─────────────────────────────── job ───────────────────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Requester {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Trigger {
+    pub kind: String,
+    pub label: String,
+    pub rule_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
+pub struct PolicyCounts {
+    pub allow: u32,
+    pub deny: u32,
+    pub redirect: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
+pub struct TokenUsage {
+    #[serde(rename = "in")]
+    pub input: u32,
+    pub out: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    pub id: String,
+    pub channel: String,
+    pub requester: Requester,
+    pub trigger: Trigger,
+    pub question: String,
+    pub state: JobState,
+    pub created_at: Ts,
+    pub started_at: Option<Ts>,
+    pub finished_at: Option<Ts>,
+    pub duration_ms: Option<i64>,
+    pub agent: String,
+    pub acp_session_id: String,
+    pub slot: u32,
+    pub tokens: TokenUsage,
+    pub cost_usd: f64,
+    pub policy: PolicyCounts,
+    pub verdict: Option<String>,
+    pub severity: Option<String>,
+    /// 0..1 progress of the turn, so the list can show a live bar.
+    pub progress: f64,
+    /// Which skill produced the verdict, if any.
+    pub skill_id: Option<String>,
+}
+
+impl Job {
+    pub fn empty(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            channel: String::new(),
+            requester: Requester::default(),
+            trigger: Trigger::default(),
+            question: String::new(),
+            state: JobState::Queued,
+            created_at: now_ms(),
+            started_at: None,
+            finished_at: None,
+            duration_ms: None,
+            agent: String::new(),
+            acp_session_id: String::new(),
+            slot: 0,
+            tokens: TokenUsage::default(),
+            cost_usd: 0.0,
+            policy: PolicyCounts::default(),
+            verdict: None,
+            severity: None,
+            progress: 0.0,
+            skill_id: None,
+        }
+    }
+}
+
+/* ──────────────────────────── chat message ─────────────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAuthor {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub mime: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: String,
+    pub channel: String,
+    pub author: ChatAuthor,
+    pub text: String,
+    pub mentions: bool,
+    pub attachments: Vec<Attachment>,
+    pub at: Ts,
+}
+
+/* ───────────────────────────── policy ──────────────────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Allow,
+    Deny,
+    DenyRedirect,
+}
+
+impl Verdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::DenyRedirect => "deny_redirect",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyRule {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub order: i64,
+    /// tool_name | cmd_allowlist | cmd_regex | always
+    pub kind: String,
+    pub values: Vec<String>,
+    pub verdict: Verdict,
+    pub risk: String,
+    pub note: String,
+    pub hits: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyDecision {
+    pub id: String,
+    pub job_id: String,
+    pub at: Ts,
+    pub tool_name: String,
+    pub arg: String,
+    pub verdict: Verdict,
+    pub rule_id: String,
+    pub rule_label: String,
+    pub risk: String,
+    pub reason: String,
+    pub decided_us: u64,
+    /// recovered | blocked | pending
+    pub outcome: String,
+    pub flagged: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TriggerRule {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub hits7d: u32,
+    pub detail: String,
+    pub keywords: Vec<String>,
+    pub negative: Vec<String>,
+    pub channels: Vec<String>,
+    pub weight: i32,
+    pub cooldown_sec: u32,
+}
+
+/* ────────────────────────────── skills ─────────────────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStep {
+    pub id: String,
+    pub title: String,
+    /// Regex applied line-by-line to the source file.
+    pub pattern: String,
+    pub severity: String,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub matches: Vec<String>,
+    pub steps: Vec<SkillStep>,
+    /// Guidance handed to a real ACP agent when one is driving the turn.
+    pub prompt: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub step_id: String,
+    pub title: String,
+    pub severity: String,
+    pub message: String,
+    pub hits: u32,
+    pub samples: Vec<String>,
+}
+
+/* ───────────────────────── parsed file descriptor ──────────────────── */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileFacts {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub lines: u32,
+    pub error_lines: u32,
+    pub warn_lines: u32,
+    pub first_ts: Option<String>,
+    pub last_ts: Option<String>,
+    pub top_signatures: Vec<(String, u32)>,
+}
+
+/* ────────────────────────── event construction ─────────────────────── */
+
+pub fn now_ms() -> Ts {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Stamp a payload with `seq` + `at`. The payload must be a JSON object.
+pub fn event(seq: i64, at: Ts, mut payload: Value) -> Value {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("seq".into(), json!(seq));
+        obj.insert("at".into(), json!(at));
+    }
+    payload
+}
+
+pub fn ev_state(state: JobState) -> Value {
+    json!({ "type": "state", "state": state })
+}
+
+pub fn ev_trigger(msg: &ChatMessage) -> Value {
+    json!({ "type": "trigger", "message": msg })
+}
+
+pub fn ev_context(items: Value) -> Value {
+    json!({ "type": "context", "items": items })
+}
+
+pub fn ev_text(text: impl Into<String>) -> Value {
+    json!({ "type": "assistant_text", "text": text.into() })
+}
+
+pub fn ev_thought(text: impl Into<String>) -> Value {
+    json!({ "type": "agent_thought", "text": text.into() })
+}
+
+pub fn ev_file(facts: &FileFacts) -> Value {
+    json!({
+        "type": "file",
+        "file": facts,
+    })
+}
+
+pub fn ev_tool_call(call_id: &str, name: &str, class: &str, arg: &str) -> Value {
+    json!({
+        "type": "tool_call", "callId": call_id, "name": name,
+        "toolClass": class, "arg": arg
+    })
+}
+
+pub fn ev_tool_result(call_id: &str, exit: i32, duration_ms: u64, output: &str) -> Value {
+    json!({
+        "type": "tool_result", "callId": call_id, "exitCode": exit,
+        "durationMs": duration_ms, "output": output
+    })
+}
+
+pub fn ev_skill(skill: &Skill, findings: &[Finding], reason: &str) -> Value {
+    json!({
+        "type": "skill",
+        "skillId": skill.id,
+        "name": skill.name,
+        "description": skill.description,
+        "reason": reason,
+        "findings": findings,
+        "steps": skill.steps.len(),
+    })
+}
+
+pub fn ev_notice(level: &str, text: impl Into<String>) -> Value {
+    json!({ "type": "notice", "level": level, "text": text.into() })
+}
+
+pub fn ev_result(
+    severity: &str,
+    title: &str,
+    root_cause: &str,
+    actions: Value,
+    attachments: Vec<String>,
+    policy_note: &str,
+) -> Value {
+    json!({
+        "type": "result",
+        "severity": severity,
+        "title": title,
+        "rootCause": root_cause,
+        "actions": actions,
+        "attachments": attachments,
+        "policyNote": policy_note,
+    })
+}
+
+pub fn action(level: &str, text: &str, owner: &str) -> Value {
+    json!({ "level": level, "text": text, "owner": owner })
+}

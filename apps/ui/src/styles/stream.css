@@ -1,0 +1,380 @@
+/* ============================================================
+   Diagnosis-pipeline stream parts: file facts, agent judgement,
+   skill run, findings.
+   ============================================================ */
+
+/* ── parsed file card ──────────────────────────────────────── */
+
+.fcard {
+  margin-left: 36px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r);
+  background: linear-gradient(180deg, var(--accent-soft), transparent 85%);
+  overflow: hidden;
+  animation: vcard-in 300ms var(--ease);
+}
+
+.fcard__h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  flex-wrap: wrap;
+}
+
+.fcard__ic {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  background: var(--panel-3);
+  color: var(--accent);
+  flex: none;
+}
+
+.fcard__name {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.fcard__meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+.fcard__sep {
+  width: 1px;
+  height: 10px;
+  background: var(--border-2);
+}
+
+.fcard__stat {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.fcard__stat--err {
+  color: var(--err);
+  background: var(--err-soft);
+  border-color: transparent;
+}
+
+.fcard__stat--warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: transparent;
+}
+
+.fcard__b {
+  border-top: 1px solid var(--border);
+  padding: 9px 12px;
+  background: var(--code-bg);
+}
+
+.fcard__label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-4);
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+
+.fcard__sig {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.fcard__n {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--err);
+  flex: none;
+  width: 26px;
+}
+
+.fcard__sig code {
+  font-size: 10.5px;
+  background: none;
+  padding: 0;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── agent judgement ───────────────────────────────────────── */
+
+.thought {
+  margin-left: 36px;
+  display: flex;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: var(--r);
+  border: 1px dashed var(--violet-line);
+  background: var(--violet-soft);
+  animation: vcard-in 280ms var(--ease);
+}
+
+.thought__ic {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: var(--violet);
+  flex: none;
+  margin-top: 1px;
+}
+
+.thought__b {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.thought__tag {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--violet);
+  border: 1px solid var(--violet-line);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+
+/* ── skill card ────────────────────────────────────────────── */
+
+.skill {
+  margin-left: 36px;
+  border: 1px solid var(--violet-line);
+  border-radius: var(--r);
+  background: linear-gradient(180deg, var(--violet-soft), transparent 80%);
+  overflow: hidden;
+  animation: vcard-in 320ms var(--ease);
+}
+
+.skill__h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--violet-line);
+  flex-wrap: wrap;
+}
+
+.skill__ic {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  background: var(--violet-soft);
+  color: var(--violet);
+  flex: none;
+}
+
+.skill__tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--violet);
+  border: 1px solid var(--violet-line);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+.skill__h b {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.skill__meta {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.skill__b {
+  padding: 10px 12px;
+}
+
+.skill__desc {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.65;
+}
+
+.skill__reason {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  line-height: 1.6;
+}
+
+.skill__reason svg {
+  margin-top: 3px;
+  color: var(--violet);
+}
+
+.skill__findings {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skill__none {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 7px 10px;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  border: 1px dashed var(--border-2);
+}
+
+.finding {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.finding__sev {
+  font-size: 9px;
+  font-weight: 720;
+  letter-spacing: 0.4px;
+  padding: 1.5px 5px;
+  border-radius: 3px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.finding__sev--crit {
+  background: var(--err);
+  color: #fff;
+}
+.finding__sev--hi {
+  background: var(--err-soft);
+  color: var(--err);
+}
+.finding__sev--md {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.finding__sev--lo {
+  background: var(--panel-3);
+  color: var(--text-3);
+}
+
+.finding__c {
+  flex: 1;
+  min-width: 0;
+}
+
+.finding__t {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.finding__hits {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-4);
+}
+
+.finding__m {
+  font-size: 11px;
+  color: var(--text-2);
+  line-height: 1.6;
+  margin-top: 1px;
+}
+
+.finding__samples {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.finding__samples code {
+  font-size: 10px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+
+/* ── agent mode control ────────────────────────────────────── */
+
+.mode-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.mode-switch button {
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 540;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: all var(--dur);
+}
+
+.mode-switch button:hover {
+  color: var(--text-2);
+}
+
+.mode-switch button.on {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.mode-switch button.on svg {
+  color: var(--ok);
+}

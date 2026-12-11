@@ -1,0 +1,363 @@
+/**
+ * Wire types — these mirror the engine's JSON exactly.
+ * Single source of truth for the whole UI; no component defines its own shapes.
+ */
+
+export type JobState =
+  | 'received'
+  | 'matched'
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'blocked'
+  | 'canceled';
+
+export type PolicyVerdict = 'allow' | 'deny' | 'deny_redirect';
+export type Risk = 'low' | 'medium' | 'high' | 'critical';
+export type DecisionOutcome = 'recovered' | 'blocked' | 'pending';
+export type Severity = 'low' | 'medium' | 'high' | 'critical';
+export type TriggerKind = 'mention' | 'keyword' | 'manual';
+export type PolicyMode = 'never_ask';
+export type AgentMode = 'skill' | 'opencode';
+
+export interface Job {
+  id: string;
+  channel: string;
+  requester: { id: string; name: string };
+  trigger: { kind: TriggerKind; label: string; ruleId: string };
+  question: string;
+  state: JobState;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  durationMs: number | null;
+  agent: string;
+  acpSessionId: string;
+  slot: number;
+  tokens: { in: number; out: number };
+  costUsd: number;
+  policy: { allow: number; deny: number; redirect: number };
+  verdict: string | null;
+  severity: Severity | null;
+  /** 0..1 turn progress, used for the live bar on the list. */
+  progress: number;
+  /** Which diagnostic skill produced the verdict. */
+  skillId: string | null;
+}
+
+/* ── job event stream ──────────────────────────────────────────── */
+
+export interface TriggerMessage {
+  id?: string;
+  author: { id: string; name: string };
+  channel: string;
+  text: string;
+  mentions: boolean;
+  attachments?: { name: string; path: string; sizeBytes: number; mime: string }[];
+}
+
+/** Facts extracted from an uploaded log file. */
+export interface FileFacts {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  lines: number;
+  errorLines: number;
+  warnLines: number;
+  firstTs: string | null;
+  lastTs: string | null;
+  topSignatures: [string, number][];
+}
+
+export interface Finding {
+  stepId: string;
+  title: string;
+  severity: string;
+  message: string;
+  hits: number;
+  samples: string[];
+}
+
+export interface SkillStep {
+  id: string;
+  title: string;
+  pattern: string;
+  severity: string;
+  message: string;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  matches: string[];
+  steps: SkillStep[];
+  prompt: string;
+}
+
+export interface AgentInfo {
+  mode: AgentMode;
+  modes: AgentMode[];
+  opencodePath: string | null;
+  available: boolean;
+  lastError: string | null;
+  skills: number;
+}
+
+export interface ContextItem {
+  kind: 'messages' | 'files' | 'env' | 'runbook';
+  label: string;
+  count: number;
+}
+
+export interface ResultAction {
+  level: 'P0' | 'P1' | 'P2';
+  text: string;
+  owner: string;
+}
+
+interface BaseEvent {
+  seq: number;
+  at: number;
+}
+
+export type JobEvent =
+  | (BaseEvent & { type: 'state'; state: JobState })
+  | (BaseEvent & { type: 'trigger'; message: TriggerMessage })
+  | (BaseEvent & { type: 'context'; items: ContextItem[] })
+  | (BaseEvent & { type: 'assistant_text'; text: string })
+  | (BaseEvent & { type: 'agent_thought'; text: string })
+  | (BaseEvent & { type: 'file'; file: FileFacts })
+  | (BaseEvent & {
+      type: 'skill';
+      skillId: string;
+      name: string;
+      description: string;
+      reason: string;
+      findings: Finding[];
+      steps: number;
+    })
+  | (BaseEvent & {
+      type: 'tool_call';
+      callId: string;
+      name: string;
+      toolClass: 'read' | 'write' | 'network' | 'exec';
+      arg: string;
+    })
+  | (BaseEvent & {
+      type: 'tool_result';
+      callId: string;
+      exitCode: number;
+      durationMs: number;
+      output: string;
+      highlight?: string;
+    })
+  | (BaseEvent & {
+      type: 'policy_decision';
+      decisionId: string;
+      verdict: PolicyVerdict;
+      ruleId: string;
+      ruleLabel: string;
+      risk: Risk;
+      reason: string;
+      decidedInMs: number;
+      redirectHint?: string;
+      toolName: string;
+      arg: string;
+    })
+  | (BaseEvent & { type: 'notice'; level: 'info' | 'redirect'; text: string })
+  | (BaseEvent & {
+      type: 'result';
+      severity: Severity;
+      title: string;
+      rootCause: string;
+      actions: ResultAction[];
+      attachments: string[];
+      policyNote: string;
+    });
+
+export type RenderedEventType = JobEvent['type'];
+
+/* ── policy ────────────────────────────────────────────────────── */
+
+export interface PolicyMatch {
+  kind: 'tool_name' | 'cmd_allowlist' | 'cmd_regex' | 'always';
+  value: string[] | string;
+}
+
+export interface PolicyRule {
+  id: string;
+  label: string;
+  enabled: boolean;
+  order: number;
+  match: PolicyMatch;
+  verdict: PolicyVerdict;
+  risk: Risk;
+  note: string;
+  hits: number;
+}
+
+export interface PolicyDecision {
+  id: string;
+  jobId: string;
+  at: number;
+  toolName: string;
+  arg: string;
+  verdict: PolicyVerdict;
+  ruleId: string;
+  ruleLabel: string;
+  risk: Risk;
+  reason: string;
+  decidedInMs: number;
+  outcome: DecisionOutcome;
+  flagged: boolean;
+}
+
+export interface PolicyStats {
+  mode: PolicyMode;
+  allow: number;
+  deny: number;
+  redirect: number;
+  total: number;
+  medianDecidedMs: number;
+  recoveryRate: number;
+}
+
+/* ── trigger rules ─────────────────────────────────────────────── */
+
+export interface TriggerRule {
+  id: string;
+  label: string;
+  kind: 'mention' | 'keyword' | 'schedule';
+  enabled: boolean;
+  hits7d: number;
+  detail: string;
+  keywords: string[];
+  negative: string[];
+  channels: string[];
+  weight: number;
+  cooldownSec: number;
+}
+
+export interface DryRunSample {
+  text: string;
+  channel: string;
+  hit: boolean;
+  rule: string;
+}
+
+export interface DryRunResult {
+  ruleIds: string[];
+  windowDays: number;
+  wouldTrigger: number;
+  suspectedFalsePositives: number;
+  precision: number;
+  series: { day: number; count: number; bad: number }[];
+  samples: DryRunSample[];
+  evaluatedAt: number;
+}
+
+/* ── metrics ───────────────────────────────────────────────────── */
+
+export interface Metrics {
+  range: string;
+  totals: {
+    triggers: number;
+    successRate: number;
+    blockRate: number;
+    recoveryRate: number;
+    costUsd: number;
+    costPerRun: number;
+    avgDurationMs: number;
+    p50: number;
+    p95: number;
+  };
+  series: { date: string; total: number; failed: number }[];
+  states: { key: JobState; label: string; count: number }[];
+  durationBuckets: { label: string; count: number }[];
+  costByChannel: { channel: string; jobs: number; tokens: number; cost: number }[];
+  policy: PolicyStats;
+}
+
+/* ── system ────────────────────────────────────────────────────── */
+
+export interface PoolSlot {
+  slot: number;
+  state: 'busy' | 'idle' | 'starting';
+  pid: number;
+  jobId: string | null;
+  sessionId: string | null;
+  uptimeMs: number;
+}
+
+export interface SystemInfo {
+  pool: PoolSlot[];
+  queue: {
+    depth: number;
+    running: number;
+    capacity: number;
+    high: number;
+    normal: number;
+    low: number;
+    rejectedToday: number;
+  };
+  cli: {
+    status: string;
+    version: string;
+    mode: string;
+    intervalMs: number;
+    lastPollMsAgo: number;
+    latencyMs: number;
+    cursor: number;
+    fetchedToday: number;
+    duplicates: number;
+    lastError: string | null;
+  };
+  policy: {
+    mode: PolicyMode;
+    rulesActive: number;
+    rulesTotal: number;
+    decisionsTotal: number;
+    decisionsPerMin: number;
+    p99DecidedMs: number;
+    humanInterventions: number;
+  };
+  events: { at: number; level: 'info' | 'warn' | 'error' | 'debug'; msg: string }[];
+  uptimeMs: number;
+  dbPath: string;
+  agent: {
+    mode: AgentMode;
+    opencodePath: string | null;
+    skills: number;
+  };
+}
+
+/* ── envelopes ─────────────────────────────────────────────────── */
+
+export interface JobsResponse {
+  jobs: Job[];
+  total: number;
+}
+
+export interface JobDetailResponse {
+  job: Job;
+  events: JobEvent[];
+  decisions: PolicyDecision[];
+}
+
+export interface PolicyRulesResponse {
+  mode: PolicyMode;
+  rules: PolicyRule[];
+}
+
+export interface DecisionsResponse {
+  mode: PolicyMode;
+  decisions: PolicyDecision[];
+  total: number;
+  stats: PolicyStats;
+}
+
+export interface TriggerRulesResponse {
+  rules: TriggerRule[];
+}

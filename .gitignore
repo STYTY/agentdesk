@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+
+# build output
+apps/ui/dist/
+src-tauri/target/
+src-tauri/gen/
+
+# runtime state (SQLite + simulated chat artifacts)
+workspace/
+.tmp/
+*.log
+*.db
+*.db-shm
+*.db-wal
+
+# editor
+.vscode/
+.idea/
+.DS_Store

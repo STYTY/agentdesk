@@ -1,0 +1,189 @@
+/**
+ * Typed HTTP client.
+ *
+ * All requests go to relative `/api/*`. In dev that's Vite's proxy; inside the
+ * Tauri webview the engine sidecar is reached through the same path via the
+ * custom protocol handler. The UI never knows the engine's port.
+ */
+import type {
+  AgentInfo,
+  AgentMode,
+  DecisionsResponse,
+  DryRunResult,
+  JobDetailResponse,
+  JobsResponse,
+  Metrics,
+  PolicyRulesResponse,
+  PolicyVerdict,
+  Skill,
+  SystemInfo,
+  TriggerRule,
+  TriggerRulesResponse,
+} from './types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly path: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body?.error) detail = body.error;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(detail, res.status, path);
+  }
+
+  return (await res.json()) as T;
+}
+
+/* ── jobs ──────────────────────────────────────────────────────── */
+
+export function fetchJobs(params: { state?: string; q?: string } = {}): Promise<JobsResponse> {
+  const sp = new URLSearchParams();
+  if (params.state && params.state !== 'all') sp.set('state', params.state);
+  if (params.q) sp.set('q', params.q);
+  const qs = sp.toString();
+  return request<JobsResponse>(`/api/jobs${qs ? `?${qs}` : ''}`);
+}
+
+export function fetchJob(id: string): Promise<JobDetailResponse> {
+  return request<JobDetailResponse>(`/api/jobs/${encodeURIComponent(id)}`);
+}
+
+export function cancelJob(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+}
+
+export function retryJob(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' });
+}
+
+/* ── policy ────────────────────────────────────────────────────── */
+
+export function fetchPolicyRules(): Promise<PolicyRulesResponse> {
+  return request<PolicyRulesResponse>('/api/policy/rules');
+}
+
+export function togglePolicyRule(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/policy/rules/${encodeURIComponent(id)}/toggle`, { method: 'POST' });
+}
+
+export function fetchDecisions(
+  params: { verdict?: PolicyVerdict | 'all'; jobId?: string; q?: string } = {},
+): Promise<DecisionsResponse> {
+  const sp = new URLSearchParams();
+  if (params.verdict && params.verdict !== 'all') sp.set('verdict', params.verdict);
+  if (params.jobId) sp.set('jobId', params.jobId);
+  if (params.q) sp.set('q', params.q);
+  const qs = sp.toString();
+  return request<DecisionsResponse>(`/api/policy/decisions${qs ? `?${qs}` : ''}`);
+}
+
+export function flagDecision(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/policy/decisions/${encodeURIComponent(id)}/flag`, { method: 'POST' });
+}
+
+/* ── trigger rules ─────────────────────────────────────────────── */
+
+export function fetchTriggerRules(): Promise<TriggerRulesResponse> {
+  return request<TriggerRulesResponse>('/api/rules');
+}
+
+export function patchTriggerRule(
+  id: string,
+  patch: Partial<Pick<TriggerRule, 'enabled' | 'keywords' | 'negative' | 'weight' | 'cooldownSec'>>,
+): Promise<{ ok: boolean; rule: TriggerRule }> {
+  return request(`/api/rules/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function dryRunRules(ruleIds: string[]): Promise<DryRunResult> {
+  return request<DryRunResult>('/api/rules/dryrun', {
+    method: 'POST',
+    body: JSON.stringify({ ruleIds }),
+  });
+}
+
+/* ── metrics / system ──────────────────────────────────────────── */
+
+export function fetchMetrics(range = '14d'): Promise<Metrics> {
+  return request<Metrics>(`/api/metrics?range=${encodeURIComponent(range)}`);
+}
+
+export function fetchSystem(): Promise<SystemInfo> {
+  return request<SystemInfo>('/api/system');
+}
+
+export function fetchHealth(): Promise<{ ok: boolean; policy: string; uptimeMs: number }> {
+  return request('/api/health');
+}
+
+/* ── agent / skills / chat (Rust engine additions) ─────────────── */
+
+export function fetchSkills(): Promise<{ skills: Skill[] }> {
+  return request('/api/skills');
+}
+
+export function fetchAgent(): Promise<AgentInfo> {
+  return request('/api/agent');
+}
+
+export function setAgentMode(mode: AgentMode): Promise<{ ok: boolean; mode: string }> {
+  return request('/api/agent/mode', {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+  });
+}
+
+export interface SendChatBody {
+  text: string;
+  channel?: string;
+  author?: string;
+  /** generate and attach the demo incident log */
+  withLog?: boolean;
+  /** attach an already-present file by name under logs/ */
+  attach?: string;
+}
+
+export function sendChat(body: SendChatBody): Promise<{ ok: boolean }> {
+  return request('/api/chat/send', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function triggerChatDemo(): Promise<{ ok: boolean; attached: boolean }> {
+  return request('/api/chat/demo', { method: 'POST', body: '{}' });
+}
+
+export interface ChatMessage {
+  id: string;
+  channel: string;
+  author: { id: string; name: string };
+  text: string;
+  mentions: boolean;
+  attachments: { name: string; path: string; sizeBytes: number; mime: string }[];
+  at: number;
+}
+
+export function fetchChatMessages(): Promise<{ messages: ChatMessage[] }> {
+  return request('/api/chat/messages');
+}

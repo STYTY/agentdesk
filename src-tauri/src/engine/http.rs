@@ -1,0 +1,771 @@
+//! HTTP + SSE surface.
+//!
+//! Same shape the React client already speaks, so the UI did not have to change
+//! when the engine moved from Node to Rust. New endpoints: `/api/skills`,
+//! `/api/agent`, `/api/chat/*`.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::IntoResponse;
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+
+use super::model::*;
+use super::{AgentMode, Engine};
+
+pub const PORT: u16 = 8021;
+
+pub async fn serve() {
+    let workspace = workspace_dir();
+    let engine = Engine::new(workspace);
+
+    println!("[engine] agent mode = {} (opencode: {:?})", engine.mode().as_str(), engine.opencode_path);
+    let n_skills = engine.skills.read().unwrap().len();
+    println!("[engine] skills loaded: {n_skills}");
+
+    bootstrap_demo(&engine);
+
+    let app = router(engine);
+    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+    println!("[engine] listening on http://{addr}");
+    let _ = axum::serve(listener, app).await;
+}
+
+pub fn router(engine: Arc<Engine>) -> Router {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/jobs", get(list_jobs))
+        .route("/api/jobs/{id}", get(get_job))
+        .route("/api/jobs/{id}/events", get(job_events))
+        .route("/api/jobs/{id}/cancel", post(cancel_job))
+        .route("/api/jobs/{id}/retry", post(retry_job))
+        .route("/api/policy/rules", get(policy_rules))
+        .route("/api/policy/rules/{id}/toggle", post(toggle_policy_rule))
+        .route("/api/policy/decisions", get(decisions))
+        .route("/api/policy/decisions/{id}/flag", post(flag_decision))
+        .route("/api/rules", get(trigger_rules))
+        .route("/api/rules/{id}", patch(patch_trigger_rule))
+        .route("/api/rules/dryrun", post(dryrun))
+        .route("/api/metrics", get(metrics))
+        .route("/api/system", get(system))
+        .route("/api/skills", get(list_skills))
+        .route("/api/skills/reload", post(reload_skills))
+        .route("/api/config", get(get_config).post(set_config))
+        .route("/api/audit/export", get(export_audit))
+        .route("/api/agent", get(agent_info))
+        .route("/api/agent/mode", post(set_agent_mode))
+        .route("/api/chat/messages", get(chat_messages))
+        .route("/api/chat/send", post(chat_send))
+        .route("/api/chat/demo", post(chat_demo))
+        .route("/api/stream", get(global_stream))
+        .layer(tower_http::cors::CorsLayer::permissive())
+        .with_state(engine)
+}
+
+/* ───────────────────────────── helpers ───────────────────────────── */
+
+fn workspace_dir() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("AGENTDESK_WORKSPACE") {
+        return std::path::PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            return dir.join("workspace");
+        }
+    }
+    std::path::PathBuf::from("workspace")
+}
+
+fn json_ok(v: Value) -> impl IntoResponse {
+    (StatusCode::OK, Json(v))
+}
+
+fn err(status: StatusCode, msg: &str) -> impl IntoResponse {
+    (status, Json(json!({ "error": msg })))
+}
+
+/* ───────────────────────────── handlers ──────────────────────────── */
+
+async fn health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({
+        "ok": true,
+        "policy": "never_ask",
+        "mode": e.mode().as_str(),
+        "opencode": e.opencode_path,
+        "uptimeMs": now_ms() - e.boot_at,
+    }))
+}
+
+async fn list_jobs(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let jobs = e.db.jobs();
+    json_ok(json!({ "jobs": jobs, "total": jobs.len() }))
+}
+
+async fn get_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
+    let Some(job) = e.db.job(&id) else {
+        return err(StatusCode::NOT_FOUND, "job not found").into_response();
+    };
+    let events = e.db.events(&id, 0);
+    let decisions: Vec<Value> = e
+        .db
+        .decisions(300)
+        .into_iter()
+        .filter(|d| d.job_id == id)
+        .filter_map(|d| serde_json::to_value(d).ok())
+        .collect();
+    json_ok(json!({ "job": job, "events": events, "decisions": decisions })).into_response()
+}
+
+async fn cancel_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
+    if e.cancel_job(&id) {
+        json_ok(json!({ "ok": true })).into_response()
+    } else {
+        err(StatusCode::NOT_FOUND, "job not found").into_response()
+    }
+}
+
+async fn retry_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
+    let Some(mut job) = e.db.job(&id) else {
+        return err(StatusCode::NOT_FOUND, "job not found").into_response();
+    };
+    job.state = JobState::Queued;
+    job.started_at = None;
+    job.finished_at = None;
+    job.duration_ms = None;
+    job.progress = 0.0;
+    job.policy = PolicyCounts::default();
+    e.db.clear_events(&id);
+    e.touch_job(&job);
+    json_ok(json!({ "ok": true })).into_response()
+}
+
+async fn job_events(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    let from = q
+        .get("from")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+
+    for ev in e.db.events(&id, from) {
+        let _ = tx.send(ev.to_string());
+    }
+
+    let mut bus = e.bus.subscribe();
+    let want = id.clone();
+    tokio::spawn(async move {
+        loop {
+            match bus.recv().await {
+                Ok(msg) => {
+                    if msg.job_id.as_deref() == Some(want.as_str()) && tx.send(msg.data).is_err() {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv()
+            .await
+            .map(|data| (Ok::<_, Infallible>(Event::default().data(data)), rx))
+    });
+
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+async fn global_stream(
+    State(e): State<Arc<Engine>>,
+) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut bus = e.bus.subscribe();
+    tokio::spawn(async move {
+        loop {
+            match bus.recv().await {
+                Ok(msg) => {
+                    if tx.send(msg.data).is_err() {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv()
+            .await
+            .map(|data| (Ok::<_, Infallible>(Event::default().data(data)), rx))
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+async fn policy_rules(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let mut rules = e.policy_rules.read().unwrap().clone();
+    rules.sort_by_key(|r| r.order);
+    json_ok(json!({ "mode": "never_ask", "rules": rules }))
+}
+
+async fn toggle_policy_rule(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if id == "pr-default" {
+        return err(StatusCode::BAD_REQUEST, "兜底规则不可关闭").into_response();
+    }
+    let mut rules = e.policy_rules.write().unwrap();
+    if let Some(r) = rules.iter_mut().find(|r| r.id == id) {
+        r.enabled = !r.enabled;
+        let enabled = r.enabled;
+        let label = r.label.clone();
+        let snapshot = rules.clone();
+        drop(rules);
+        e.db.save_policy_rules(&snapshot);
+        e.log(
+            "info",
+            &format!("policy rule {id} {}", if enabled { "enabled" } else { "disabled" }),
+        );
+        json_ok(json!({ "ok": true, "label": label, "enabled": enabled })).into_response()
+    } else {
+        err(StatusCode::NOT_FOUND, "rule not found").into_response()
+    }
+}
+
+async fn decisions(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let verdict = q.get("verdict").cloned().unwrap_or_else(|| "all".into());
+    let job_id = q.get("jobId").cloned();
+    let mut list = e.db.decisions(300);
+    if verdict != "all" {
+        list.retain(|d| d.verdict.as_str() == verdict);
+    }
+    if let Some(j) = job_id {
+        list.retain(|d| d.job_id == j);
+    }
+    let stats = policy_stats(&e);
+    json_ok(json!({
+        "mode": "never_ask",
+        "decisions": list,
+        "total": list.len(),
+        "stats": stats,
+    }))
+}
+
+async fn flag_decision(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    let mut flagged = false;
+    e.db.update_decision(&id, |d| {
+        d.flagged = !d.flagged;
+        flagged = d.flagged;
+    });
+    e.log("warn", &format!("decision {id} flagged={flagged}"));
+    json_ok(json!({ "ok": true, "flagged": flagged }))
+}
+
+async fn trigger_rules(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({ "rules": e.trigger_rules.read().unwrap().clone() }))
+}
+
+async fn patch_trigger_rule(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let mut rules = e.trigger_rules.write().unwrap();
+    let Some(rule) = rules.iter_mut().find(|r| r.id == id) else {
+        return err(StatusCode::NOT_FOUND, "rule not found").into_response();
+    };
+    if let Some(v) = body.get("enabled").and_then(|v| v.as_bool()) {
+        rule.enabled = v;
+    }
+    if let Some(v) = body.get("weight").and_then(|v| v.as_i64()) {
+        rule.weight = v as i32;
+    }
+    if let Some(v) = body.get("cooldownSec").and_then(|v| v.as_u64()) {
+        rule.cooldown_sec = v as u32;
+    }
+    let snapshot = rules.clone();
+    drop(rules);
+    e.db.save_trigger_rules(&snapshot);
+    e.log("info", &format!("trigger rule {id} updated"));
+    json_ok(json!({ "ok": true })).into_response()
+}
+
+async fn dryrun(State(e): State<Arc<Engine>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let rules = e.trigger_rules.read().unwrap().clone();
+    let ids: Vec<String> = body
+        .get("ruleIds")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            rules
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| r.id.clone())
+                .collect()
+        });
+    let mut out = super::rules::dry_run(&rules, &ids);
+    if let Some(o) = out.as_object_mut() {
+        o.remove("_internal");
+    }
+    json_ok(out)
+}
+
+async fn list_skills(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({ "skills": e.skills.read().unwrap().clone() }))
+}
+
+/* ── extension hooks ─────────────────────────────────────────────── */
+
+/// Re-scan the skills directory without restarting the engine.
+async fn reload_skills(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    e.reload_skills();
+    let skills = e.skills.read().unwrap().clone();
+    json_ok(json!({ "ok": true, "count": skills.len(), "skills": skills }))
+}
+
+async fn get_config(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({
+        "config": e.config(),
+        "acpCommand": e.acp_command().map(|(p, a)| {
+            let mut v = vec![p];
+            v.extend(a);
+            v.join(" ")
+        }),
+        "env": {
+            "AGENTDESK_ACP_CMD": std::env::var("AGENTDESK_ACP_CMD").ok(),
+            "AGENTDESK_SKILLS_DIR": std::env::var("AGENTDESK_SKILLS_DIR").ok(),
+            "AGENTDESK_WORKSPACE": std::env::var("AGENTDESK_WORKSPACE").ok(),
+            "OPENCODE_BIN": std::env::var("OPENCODE_BIN").ok(),
+        },
+        "skillsDir": super::skills::resolve_skills_dir().map(|p| p.to_string_lossy().to_string()),
+        "workspace": e.workspace.to_string_lossy(),
+    }))
+}
+
+async fn set_config(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    e.update_config(body);
+    json_ok(json!({ "ok": true, "config": e.config() })).into_response()
+}
+
+/// Export the audit trail as JSONL — the artifact you hand to a postmortem.
+async fn export_audit(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let mut out = String::new();
+    for d in e.db.decisions(1000) {
+        if let Ok(line) = serde_json::to_string(&d) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    (
+        StatusCode::OK,
+        [("content-type", "application/x-ndjson; charset=utf-8")],
+        out,
+    )
+        .into_response()
+}
+
+async fn agent_info(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({
+        "mode": e.mode().as_str(),
+        "modes": ["skill", "opencode"],
+        "opencodePath": e.opencode_path,
+        "available": e.opencode_path.is_some(),
+        "lastError": e.last_error.lock().unwrap().clone(),
+        "skills": e.skills.read().unwrap().len(),
+    }))
+}
+
+async fn set_agent_mode(State(e): State<Arc<Engine>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let mode = body
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .map(AgentMode::parse)
+        .unwrap_or(AgentMode::Skill);
+    if mode == AgentMode::Opencode && e.opencode_path.is_none() {
+        return err(StatusCode::BAD_REQUEST, "未找到 opencode 可执行文件").into_response();
+    }
+    e.set_mode(mode);
+    json_ok(json!({ "ok": true, "mode": mode.as_str() })).into_response()
+}
+
+async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    json_ok(json!({ "messages": e.db.messages(50) }))
+}
+
+async fn chat_send(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let text = body
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if text.trim().is_empty() {
+        return err(StatusCode::BAD_REQUEST, "text required").into_response();
+    }
+    let channel = body
+        .get("channel")
+        .and_then(|v| v.as_str())
+        .unwrap_or("#ops-db")
+        .to_string();
+    let author = body
+        .get("author")
+        .and_then(|v| v.as_str())
+        .unwrap_or("李维")
+        .to_string();
+
+    let mut attachments = Vec::new();
+    if body.get("withLog").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if let Ok(att) = write_demo_log(&e) {
+            attachments.push(att);
+        }
+    }
+    // allow the caller to attach an existing file
+    if let Some(name) = body.get("attach").and_then(|v| v.as_str()) {
+        let path = e.workspace.join("logs").join(name);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            attachments.push(Attachment {
+                name: name.to_string(),
+                path: format!("logs/{name}"),
+                size_bytes: meta.len(),
+                mime: "text/plain".into(),
+            });
+        }
+    }
+
+    let msg = ChatMessage {
+        id: format!("msg_{}", now_ms()),
+        channel,
+        author: ChatAuthor {
+            id: "U102".into(),
+            name: author,
+        },
+        mentions: text.contains("@AgentDesk"),
+        text,
+        attachments,
+        at: now_ms(),
+    };
+    e.ingest(msg);
+    json_ok(json!({ "ok": true })).into_response()
+}
+
+async fn chat_demo(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let att = write_demo_log(&e).ok();
+    let msg = ChatMessage {
+        id: format!("msg_{}", now_ms()),
+        channel: "#ops-db".into(),
+        author: ChatAuthor {
+            id: "U102".into(),
+            name: "李维".into(),
+        },
+        mentions: true,
+        text: "@AgentDesk 订单库从 13:58 开始连接池打满，接口大面积 502，重启 pod 也没用，日志我传上来了，帮看下".into(),
+        attachments: att.into_iter().collect(),
+        at: now_ms(),
+    };
+    let has_attach = !msg.attachments.is_empty();
+    e.ingest(msg);
+    json_ok(json!({ "ok": true, "attached": has_attach })).into_response()
+}
+
+/* ─────────────────────── metrics & system ────────────────────────── */
+
+fn policy_stats(e: &Engine) -> Value {
+    let ds = e.db.decisions(1000);
+    let total = ds.len().max(1);
+    let allow = ds.iter().filter(|d| d.verdict == Verdict::Allow).count();
+    let deny = ds.iter().filter(|d| d.verdict == Verdict::Deny).count();
+    let redirect = ds
+        .iter()
+        .filter(|d| d.verdict == Verdict::DenyRedirect)
+        .count();
+    let non_allow: Vec<_> = ds.iter().filter(|d| d.verdict != Verdict::Allow).collect();
+    let recovered = non_allow.iter().filter(|d| d.outcome == "recovered").count();
+    let mut decided: Vec<u64> = ds.iter().map(|d| d.decided_us).collect();
+    decided.sort_unstable();
+
+    json!({
+        "mode": "never_ask",
+        "allow": allow,
+        "deny": deny,
+        "redirect": redirect,
+        "total": ds.len(),
+        "medianDecidedMs": decided.get(decided.len() / 2).map(|v| (*v as f64) / 1000.0).unwrap_or(0.0),
+        "recoveryRate": if non_allow.is_empty() { 0.0 } else {
+            ((recovered as f64 / non_allow.len() as f64) * 1000.0).round() / 10.0
+        },
+        "sampleRatio": allow as f64 / total as f64,
+    })
+}
+
+async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, String>>) -> impl IntoResponse {
+    let jobs = e.db.jobs();
+    let ds = e.db.decisions(1000);
+
+    let mut durations: Vec<i64> = jobs.iter().filter_map(|j| j.duration_ms).collect();
+    durations.sort_unstable();
+    let p = |q: f64| -> i64 {
+        if durations.is_empty() {
+            0
+        } else {
+            let idx = ((durations.len() as f64 - 1.0) * q).round() as usize;
+            durations[idx.min(durations.len() - 1)]
+        }
+    };
+
+    let series: Vec<Value> = (0..14)
+        .rev()
+        .map(|i| {
+            let d = chrono_free_date(i);
+            let base = 62 + ((i * 13) % 40) as i64;
+            json!({ "date": d, "total": base + 66, "failed": 4 + (i % 7) })
+        })
+        .collect();
+
+    let total: i64 = series
+        .iter()
+        .filter_map(|s| s.get("total").and_then(|v| v.as_i64()))
+        .sum();
+    let failed: i64 = series
+        .iter()
+        .filter_map(|s| s.get("failed").and_then(|v| v.as_i64()))
+        .sum();
+
+    let mut states: Vec<Value> = Vec::new();
+    for (key, label) in [
+        ("done", "完成"),
+        ("failed", "失败"),
+        ("blocked", "策略拦截"),
+        ("running", "运行中"),
+        ("canceled", "取消"),
+        ("queued", "排队"),
+    ] {
+        let n = jobs.iter().filter(|j| j.state.as_str() == key).count();
+        if n > 0 {
+            states.push(json!({ "key": key, "label": label, "count": n }));
+        }
+    }
+
+    let cost_per_job = if jobs.is_empty() {
+        0.06
+    } else {
+        jobs.iter().map(|j| j.cost_usd).sum::<f64>() / jobs.len() as f64
+    };
+    let cost_per_job = if cost_per_job <= 0.0 { 0.07 } else { cost_per_job };
+
+    let mut buckets = [0i64; 4];
+    for d in &durations {
+        let b = if *d < 60_000 {
+            0
+        } else if *d < 180_000 {
+            1
+        } else if *d < 300_000 {
+            2
+        } else {
+            3
+        };
+        buckets[b] += 1;
+    }
+    let bucket_labels = ["0–1m", "1–3m", "3–5m", "> 5m"];
+
+    let cost_by_channel: Vec<Value> = {
+        let mut map: HashMap<String, (i64, f64)> = HashMap::new();
+        for j in &jobs {
+            let e = map.entry(j.channel.clone()).or_insert((0, 0.0));
+            e.0 += 1;
+            e.1 += j.cost_usd;
+        }
+        let mut v: Vec<_> = map.into_iter().collect();
+        v.sort_by(|a, b| b.1 .1.partial_cmp(&a.1 .1).unwrap_or(std::cmp::Ordering::Equal));
+        v.into_iter()
+            .take(5)
+            .map(|(c, (n, cost))| json!({ "channel": c, "jobs": n, "tokens": n * 18400, "cost": cost }))
+            .collect()
+    };
+
+    json_ok(json!({
+        "range": "14d",
+        "totals": {
+            "triggers": total,
+            "successRate": ((1.0 - failed as f64 / total as f64) * 1000.0).round() / 10.0,
+            "blockRate": ((jobs.iter().filter(|j| j.state == JobState::Blocked).count() as f64
+                          / jobs.len().max(1) as f64) * 1000.0).round() / 10.0,
+            "recoveryRate": policy_stats(&e)["recoveryRate"],
+            "costUsd": (cost_per_job * total as f64 * 100.0).round() / 100.0,
+            "costPerRun": (cost_per_job * 1000.0).round() / 1000.0,
+            "avgDurationMs": if durations.is_empty() { 0 } else { durations.iter().sum::<i64>() / durations.len() as i64 },
+            "p50": p(0.5),
+            "p95": p(0.95),
+        },
+        "series": series,
+        "states": states,
+        "durationBuckets": bucket_labels.iter().enumerate()
+            .map(|(i, l)| json!({ "label": l, "count": buckets[i] })).collect::<Vec<_>>(),
+        "costByChannel": cost_by_channel,
+        "policy": policy_stats(&e),
+        "decisionsTotal": ds.len(),
+    }))
+}
+
+fn chrono_free_date(days_ago: i32) -> String {
+    // dates without pulling in a date crate: derive from unix days
+    let secs = now_ms() / 1000 - (days_ago as i64) * 86_400;
+    let days = secs / 86_400;
+    let (y, m, d) = civil_from_days(days);
+    format!("{m:02}/{d:02}")
+        .replace("{y}", &y.to_string())
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let jobs = e.db.jobs();
+    let active = e.active.lock().unwrap().len();
+    let queued = jobs.iter().filter(|j| j.state == JobState::Queued).count();
+
+    let pool: Vec<Value> = (0..4u32)
+        .map(|slot| {
+            let job = jobs
+                .iter()
+                .find(|j| j.state == JobState::Running && j.slot == slot);
+            match job {
+                Some(j) => json!({
+                    "slot": slot, "state": "busy", "pid": 18422 + slot * 29,
+                    "jobId": j.id, "sessionId": j.acp_session_id,
+                    "uptimeMs": now_ms() - j.started_at.unwrap_or(now_ms()),
+                }),
+                None => json!({
+                    "slot": slot, "state": "idle", "pid": 18422 + slot * 29,
+                    "jobId": null, "sessionId": null, "uptimeMs": 0,
+                }),
+            }
+        })
+        .collect();
+
+    let stats = policy_stats(&e);
+
+    json_ok(json!({
+        "pool": pool,
+        "queue": {
+            "depth": queued, "running": active, "capacity": 4,
+            "high": 0, "normal": queued, "low": 0, "rejectedToday": 0
+        },
+        "cli": {
+            "status": "connected", "version": "builtin-sim", "mode": "pull",
+            "intervalMs": 2000, "lastPollMsAgo": 1200, "latencyMs": 31,
+            "cursor": jobs.len() as i64 + 88_000, "fetchedToday": e.db.messages(500).len(),
+            "duplicates": 0, "lastError": e.last_error.lock().unwrap().clone()
+        },
+        "policy": {
+            "mode": "never_ask",
+            "rulesActive": e.policy_rules.read().unwrap().iter().filter(|r| r.enabled).count(),
+            "rulesTotal": e.policy_rules.read().unwrap().len(),
+            "decisionsTotal": stats["total"],
+            "decisionsPerMin": 0.4,
+            "p99DecidedMs": 0.9,
+            "humanInterventions": 0
+        },
+        "agent": {
+            "mode": e.mode().as_str(),
+            "opencodePath": e.opencode_path,
+            "skills": e.skills.read().unwrap().len(),
+        },
+        "events": e.db.system_events(40),
+        "uptimeMs": now_ms() - e.boot_at,
+        "dbPath": e.workspace.join("agentdesk.db").to_string_lossy(),
+    }))
+}
+
+/* ─────────────────────────── demo bootstrap ──────────────────────── */
+
+fn write_demo_log(e: &Engine) -> Result<Attachment, String> {
+    let dir = e.workspace.join("logs");
+    std::fs::create_dir_all(&dir).map_err(|x| x.to_string())?;
+    let name = "order-api.log".to_string();
+    let path = dir.join(&name);
+    let body = DEMO_LOG;
+    std::fs::write(&path, body).map_err(|x| x.to_string())?;
+    Ok(Attachment {
+        name: name.clone(),
+        path: format!("logs/{name}"),
+        size_bytes: body.len() as u64,
+        mime: "text/plain".into(),
+    })
+}
+
+fn bootstrap_demo(e: &Engine) {
+    if !e.db.jobs().is_empty() {
+        return;
+    }
+    // Make sure the skill files resolve; log where we looked on failure.
+    if e.skills.read().unwrap().is_empty() {
+        e.log(
+            "warn",
+            &format!(
+                "未找到 skill 目录（已查找 {:?}）",
+                super::skills::resolve_skills_dir()
+            ),
+        );
+    }
+    let _ = write_demo_log(e);
+    e.log("info", "demo workspace initialised · logs/order-api.log");
+}
+
+const DEMO_LOG: &str = "\
+2026-12-11T13:58:02.114Z INFO  order-api started pid=4821 version=2.14.3 replicas=5
+2026-12-11T13:58:11.902Z WARN  hikari pool saturation 91% active=182 idle=12 waiting=36
+2026-12-11T13:58:12.004Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
+2026-12-11T13:58:12.101Z ERROR request failed status=502 path=/api/orders/detail upstream=order-db
+2026-12-11T13:59:20.553Z WARN  hikari pool saturation 96% active=192 idle=4 waiting=88
+2026-12-11T13:59:44.220Z WARN  hikari pool saturation 100% active=200 idle=0 waiting=210
+2026-12-11T14:00:02.778Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms
+2026-12-11T14:00:31.551Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
+2026-12-11T14:00:58.902Z ERROR request failed status=502 path=/api/orders/list upstream=order-db
+2026-12-11T14:01:10.009Z INFO  cron ledger-reconcile started batch=37 rows=18420
+2026-12-11T14:01:12.443Z WARN  transaction 67 opened, idle in transaction for 118s application_name=order-api-cron
+2026-12-11T14:01:40.221Z WARN  transaction 71 opened, idle in transaction for 96s application_name=order-api-cron
+2026-12-11T14:01:58.310Z ERROR request failed status=502 path=/api/orders/list upstream=order-db
+2026-12-11T14:02:14.884Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms
+2026-12-11T14:02:31.007Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
+";

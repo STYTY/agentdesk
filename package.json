@@ -1,0 +1,25 @@
+{
+  "name": "agentdesk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentDesk — chat → ACP agent diagnosis console. Never-ask policy model.",
+  "type": "module",
+  "workspaces": [
+    "apps/ui",
+    "apps/engine"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:ui": "npm run dev --workspace ui",
+    "dev:engine": "node apps/engine/src/server.mjs",
+    "build": "npm run build --workspace ui",
+    "typecheck": "npm run typecheck --workspace ui",
+    "preview": "npm run preview --workspace ui",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

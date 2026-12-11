@@ -1,0 +1,371 @@
+//! SQLite persistence.
+//!
+//! Rows are stored as JSON documents with a few indexed columns, not fully
+//! normalised tables. The event stream is append-only and schema-loose, and the
+//! dataset is small (thousands of rows), so this keeps the mapping layer thin
+//! while still giving us real durability and cheap replays.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::model::{Job, PolicyDecision, PolicyRule, TriggerRule};
+
+pub struct Db {
+    conn: Mutex<Connection>,
+}
+
+fn str_err(e: rusqlite::Error) -> String {
+    e.to_string()
+}
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let conn = Connection::open(path).map_err(str_err)?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(str_err)?;
+        conn.pragma_update(None, "synchronous", "NORMAL")
+            .map_err(str_err)?;
+        let db = Self {
+            conn: Mutex::new(conn),
+        };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    fn migrate(&self) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS jobs (
+                id          TEXT PRIMARY KEY,
+                created_at  INTEGER NOT NULL,
+                state       TEXT NOT NULL,
+                data        TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS jobs_created ON jobs(created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS events (
+                job_id      TEXT NOT NULL,
+                seq         INTEGER NOT NULL,
+                at          INTEGER NOT NULL,
+                data        TEXT NOT NULL,
+                PRIMARY KEY (job_id, seq)
+            );
+
+            CREATE TABLE IF NOT EXISTS decisions (
+                id          TEXT PRIMARY KEY,
+                job_id      TEXT NOT NULL,
+                at          INTEGER NOT NULL,
+                verdict     TEXT NOT NULL,
+                data        TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS decisions_at ON decisions(at DESC);
+
+            CREATE TABLE IF NOT EXISTS rules (
+                kind        TEXT NOT NULL,
+                id          TEXT NOT NULL,
+                data        TEXT NOT NULL,
+                PRIMARY KEY (kind, id)
+            );
+
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id          TEXT PRIMARY KEY,
+                at          INTEGER NOT NULL,
+                data        TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS chat_at ON chat_messages(at DESC);
+
+            CREATE TABLE IF NOT EXISTS system_events (
+                at          INTEGER NOT NULL,
+                level       TEXT NOT NULL,
+                msg         TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS kv (
+                k           TEXT PRIMARY KEY,
+                v           TEXT NOT NULL
+            );
+            "#,
+        )
+        .map_err(str_err)?;
+        Ok(())
+    }
+
+    /* ── jobs ── */
+
+    pub fn upsert_job(&self, job: &Job) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        let data = serde_json::to_string(job).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO jobs (id, created_at, state, data) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET state=?3, data=?4",
+            params![job.id, job.created_at, job.state.as_str(), data],
+        )
+        .map_err(str_err)?;
+        Ok(())
+    }
+
+    pub fn jobs(&self) -> Vec<Job> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare("SELECT data FROM jobs ORDER BY created_at DESC") {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).ok();
+        let Some(rows) = rows else { return vec![] };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|s| serde_json::from_str::<Job>(&s).ok())
+            .collect()
+    }
+
+    pub fn job(&self, id: &str) -> Option<Job> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT data FROM jobs WHERE id=?1", params![id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Job>(&s).ok())
+    }
+
+    /* ── events ── */
+
+    pub fn append_event(&self, job_id: &str, seq: i64, at: i64, body: &serde_json::Value) {
+        let conn = self.conn.lock().unwrap();
+        let data = body.to_string();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO events (job_id, seq, at, data) VALUES (?1, ?2, ?3, ?4)",
+            params![job_id, seq, at, data],
+        );
+    }
+
+    pub fn events(&self, job_id: &str, from_seq: i64) -> Vec<serde_json::Value> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) =
+            conn.prepare("SELECT data FROM events WHERE job_id=?1 AND seq>?2 ORDER BY seq ASC")
+        else {
+            return vec![];
+        };
+        let Ok(rows) = stmt.query_map(params![job_id, from_seq], |r| r.get::<_, String>(0)) else {
+            return vec![];
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|s| serde_json::from_str(&s).ok())
+            .collect()
+    }
+
+    pub fn next_seq(&self, job_id: &str) -> i64 {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE job_id=?1",
+            params![job_id],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0)
+            + 1
+    }
+
+    pub fn clear_events(&self, job_id: &str) {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute("DELETE FROM events WHERE job_id=?1", params![job_id]);
+    }
+
+    /* ── decisions ── */
+
+    pub fn insert_decision(&self, d: &PolicyDecision) {
+        let conn = self.conn.lock().unwrap();
+        let data = serde_json::to_string(d).unwrap_or_default();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO decisions (id, job_id, at, verdict, data) VALUES (?1,?2,?3,?4,?5)",
+            params![d.id, d.job_id, d.at, d.verdict.as_str(), data],
+        );
+    }
+
+    pub fn decisions(&self, limit: usize) -> Vec<PolicyDecision> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) =
+            conn.prepare("SELECT data FROM decisions ORDER BY at DESC LIMIT ?1")
+        else {
+            return vec![];
+        };
+        let Ok(rows) = stmt.query_map(params![limit as i64], |r| r.get::<_, String>(0)) else {
+            return vec![];
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|s| serde_json::from_str::<PolicyDecision>(&s).ok())
+            .collect()
+    }
+
+    pub fn update_decision<F: FnOnce(&mut PolicyDecision)>(&self, id: &str, f: F) {
+        let conn = self.conn.lock().unwrap();
+        let existing: Option<String> = conn
+            .query_row("SELECT data FROM decisions WHERE id=?1", params![id], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(s) = existing {
+            if let Ok(mut d) = serde_json::from_str::<PolicyDecision>(&s) {
+                f(&mut d);
+                let data = serde_json::to_string(&d).unwrap_or_default();
+                let _ = conn.execute(
+                    "UPDATE decisions SET data=?1 WHERE id=?2",
+                    params![data, id],
+                );
+            }
+        }
+    }
+
+    pub fn settle_decisions(&self, job_id: &str, outcome: &str) {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, data FROM decisions WHERE job_id=?1",
+        ) else {
+            return;
+        };
+        let rows: Vec<(String, String)> = stmt
+            .query_map(params![job_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map(|it| it.filter_map(|r| r.ok()).collect())
+            .unwrap_or_default();
+        for (id, s) in rows {
+            if let Ok(mut d) = serde_json::from_str::<PolicyDecision>(&s) {
+                if d.outcome == "pending" && d.verdict != super::model::Verdict::Allow {
+                    d.outcome = outcome.to_string();
+                    let data = serde_json::to_string(&d).unwrap_or_default();
+                    let _ = conn.execute("UPDATE decisions SET data=?1 WHERE id=?2", params![data, id]);
+                }
+            }
+        }
+    }
+
+    /* ── rules ── */
+
+    pub fn save_policy_rules(&self, rules: &[PolicyRule]) {
+        let conn = self.conn.lock().unwrap();
+        for r in rules {
+            let data = serde_json::to_string(r).unwrap_or_default();
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO rules (kind, id, data) VALUES ('policy', ?1, ?2)",
+                params![r.id, data],
+            );
+        }
+    }
+
+    pub fn policy_rules(&self) -> Vec<PolicyRule> {
+        self.load_rules::<PolicyRule>("policy")
+    }
+
+    pub fn save_trigger_rules(&self, rules: &[TriggerRule]) {
+        let conn = self.conn.lock().unwrap();
+        for r in rules {
+            let data = serde_json::to_string(r).unwrap_or_default();
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO rules (kind, id, data) VALUES ('trigger', ?1, ?2)",
+                params![r.id, data],
+            );
+        }
+    }
+
+    pub fn trigger_rules(&self) -> Vec<TriggerRule> {
+        self.load_rules::<TriggerRule>("trigger")
+    }
+
+    fn load_rules<T: serde::de::DeserializeOwned>(&self, kind: &str) -> Vec<T> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare("SELECT data FROM rules WHERE kind=?1") else {
+            return vec![];
+        };
+        let Ok(rows) = stmt.query_map(params![kind], |r| r.get::<_, String>(0)) else {
+            return vec![];
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|s| serde_json::from_str::<T>(&s).ok())
+            .collect()
+    }
+
+    /* ── chat ── */
+
+    pub fn save_message(&self, msg: &super::model::ChatMessage) {
+        let conn = self.conn.lock().unwrap();
+        let data = serde_json::to_string(msg).unwrap_or_default();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO chat_messages (id, at, data) VALUES (?1, ?2, ?3)",
+            params![msg.id, msg.at, data],
+        );
+    }
+
+    pub fn messages(&self, limit: usize) -> Vec<super::model::ChatMessage> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) =
+            conn.prepare("SELECT data FROM chat_messages ORDER BY at DESC LIMIT ?1")
+        else {
+            return vec![];
+        };
+        let Ok(rows) = stmt.query_map(params![limit as i64], |r| r.get::<_, String>(0)) else {
+            return vec![];
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|s| serde_json::from_str(&s).ok())
+            .collect()
+    }
+
+    /* ── system log ── */
+
+    pub fn log_system(&self, at: i64, level: &str, msg: &str) {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO system_events (at, level, msg) VALUES (?1, ?2, ?3)",
+            params![at, level, msg],
+        );
+    }
+
+    pub fn system_events(&self, limit: usize) -> Vec<serde_json::Value> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn
+            .prepare("SELECT at, level, msg FROM system_events ORDER BY at DESC LIMIT ?1")
+        else {
+            return vec![];
+        };
+        let Ok(rows) = stmt.query_map(params![limit as i64], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        }) else {
+            return vec![];
+        };
+        rows.filter_map(|r| r.ok())
+            .map(|(at, level, msg)| serde_json::json!({ "at": at, "level": level, "msg": msg }))
+            .collect()
+    }
+
+    /* ── kv ── */
+
+    pub fn kv_get(&self, k: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT v FROM kv WHERE k=?1", params![k], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn kv_set(&self, k: &str, v: &str) {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)",
+            params![k, v],
+        );
+    }
+}

@@ -1,0 +1,40 @@
+[package]
+name = "agentdesk"
+version = "0.2.0"
+description = "AgentDesk — chat to ACP agent diagnosis console"
+authors = ["AgentDesk"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "agentdesk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# desktop shell
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+
+# engine: http + sse
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tower-http = { version = "0.6", features = ["cors"] }
+futures = "0.3"
+
+# engine: storage
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# misc
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.8"
+regex = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
