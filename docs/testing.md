@@ -1,6 +1,6 @@
 # 测试与用例看护
 
-68 个测试，0.4 秒跑完。按「坏了最疼的地方」组织，不按文件组织。
+69 个测试，0.4 秒跑完。按「坏了最疼的地方」组织，不按文件组织。
 
 ```bash
 npm run test          # cargo test
@@ -202,4 +202,5 @@ std::env::temp_dir().join(format!("agentdesk-test-{tag}-{nanos}-{n}"))
 | ~~并发~~ | 已实现：`two_conversations_run_without_interfering` 验证事件流不串台 | — |
 | 前端 | 只有类型检查 | 若页面继续增长，再引 vitest |
 | ~~性能~~ | 已实现：`decision_p99_stays_under_two_milliseconds` | — |
+
 

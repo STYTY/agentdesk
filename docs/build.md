@@ -207,7 +207,8 @@ python scripts/gen-icons.py
 
 | 缺口 | 影响 | 修法 |
 |---|---|---|
-| 窗口 URL 写死 `AGENTDESK_UI_URL`（默认 5183） | `tauri build` 出的包在没有 dev server 时白屏 | 非 dev 分支改用 `WebviewUrl::App("index.html")` |
+| ~~窗口 URL 写死 dev server~~ | 已修：`ui_target()` 依次尝试 `AGENTDESK_UI_URL` → 5183 → 内嵌 `index.html` | — |
 | 引擎未作为 sidecar 打包 | 安装包需要用户自带 Node 才能跑 ACP 桥 | Node SEA 打成单 exe，塞进 `bundle.externalBin` |
 | 通知插件在部分环境会拒绝初始化 | 已可 `AGENTDESK_NO_NOTIFY` 关掉 | 保持可选即可 |
+
 

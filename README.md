@@ -190,7 +190,7 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 | [frontend.md](docs/frontend.md) | **脚手架是怎么搭的**、**每个界面元素的出处**、数据层、样式分层 |
 | [build.md](docs/build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、故障排查 |
 | [packaging.md](docs/packaging.md) | NSIS 打包、安装布局、schema 迁移与回滚 |
-| [testing.md](docs/testing.md) | 48 个用例、抓出的 5 个真 bug |
+| [testing.md](docs/testing.md) | 69 个用例、抓出的 5 个真 bug |
 | [versions.md](docs/versions.md) | 版本锁定策略、固定版本表、有意升级流程 |
 | [logging.md](docs/logging.md) | 日志落点、字段、快速查看、排查路径 |
 | [daemon.md](docs/daemon.md) | 守护进程、自重启、重启回执 |
@@ -199,6 +199,7 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 | [framework-research.md](docs/framework-research.md) | 为什么不用现成模板 |
 
 > `apps/engine/`（上一版 Node 原型）已移除，需要时从 commit `28a25ee` 取回。
+
 
 
 
