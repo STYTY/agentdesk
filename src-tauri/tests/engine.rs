@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use agentdesk_lib::engine::{
     access, commands, config, conversation::ConversationBook, db::Db, http, knowledge, migrate,
-    model::*, policy, restart, rules, skills, trigger, AgentMode, Engine,
+    model::*, policy, restart, rules, skills, triage, trigger, AgentMode, Engine,
 };
 
 /* ───────────────────────── test helpers ──────────────────────────── */
@@ -168,6 +168,17 @@ mod never_ask {
             "kubectl logs deploy/x -n prod",
             "some_unknown_tool",
         ];
+
+    // 预热：首次调用要编译正则/分配，冷启动样本不该算进 p99（并行跑测试时会把它顶爆）
+    for _ in 0..200 {
+        let _ = policy::evaluate(
+            &policy::ToolCall {
+                name: "terminal",
+                arg: calls[0],
+            },
+            &mut rs,
+        );
+    }
 
         let mut samples_us: Vec<u128> = Vec::with_capacity(1000);
         for i in 0..1000 {
@@ -953,6 +964,67 @@ mod pipeline {
     }
 
     #[test]
+    #[test]
+    fn triage_parks_unclear_messages_as_candidates() {
+        let dir = temp_dir("triage-candidate");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({ "triageMode": "on" }));
+
+        e.ingest(msg("m1", "#ops-db", "li", "@AgentDesk 订单库好像有点慢", 1_700_000_000_000));
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 1, "候选也要落一条任务，否则人工看不到");
+        assert_eq!(jobs[0].state, JobState::Candidate);
+        let t = jobs[0].triage.as_ref().expect("候选必须带 triage 结论");
+        assert_eq!(t.band, triage::Band::Candidate);
+        assert!(t.score >= 0.0 && t.score <= 1.0);
+        assert!(!t.reasons.is_empty(), "理由要能被人看懂");
+
+        let promoted = e.promote_candidate(&jobs[0].id).expect("promote");
+        assert_eq!(promoted.feedback.as_deref(), Some("true_positive"));
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done);
+    }
+
+    #[test]
+    fn triage_dismiss_marks_false_positive_and_ignore_creates_nothing() {
+        let dir = temp_dir("triage-dismiss");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({ "triageMode": "on" }));
+
+        e.ingest(msg("m1", "#ops-db", "li", "@AgentDesk 订单库好像有点慢", 1_700_000_000_000));
+        e.flush_conversations();
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 1);
+        let dismissed = e.dismiss_candidate(&jobs[0].id).expect("dismiss");
+        assert_eq!(dismissed.feedback.as_deref(), Some("false_positive"));
+        assert_eq!(dismissed.state, JobState::Canceled);
+
+        e.ingest(msg("m2", "#ops-db", "li", "@AgentDesk 这个报错昨天已经解决了", 1_700_000_100_000));
+        e.flush_conversations();
+        assert_eq!(e.db.jobs().len(), 1, "忽略档不建任务");
+    }
+
+    #[test]
+    fn triage_off_keeps_legacy_behaviour() {
+        let dir = temp_dir("triage-off");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.ingest(msg("m1", "#ops-db", "li", "@AgentDesk 订单库好像有点慢", 1_700_000_000_000));
+        e.flush_conversations();
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_ne!(jobs[0].state, JobState::Candidate, "off 模式不能改变旧行为");
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done);
+    }
+
     fn two_conversations_run_without_interfering() {
         let dir = temp_dir("concurrent");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1229,6 +1301,8 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
+
+
 
 
 

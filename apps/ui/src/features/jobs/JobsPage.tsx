@@ -18,6 +18,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'running', label: '运行中' },
   { value: 'queued', label: '排队' },
+  { value: 'candidate', label: '候选' },
   { value: 'done', label: '完成' },
   { value: 'blocked', label: '策略拦截' },
   { value: 'failed', label: '失败' },
@@ -247,3 +248,4 @@ function PolicyCell({ job }: { job: Job }) {
     </span>
   );
 }
+

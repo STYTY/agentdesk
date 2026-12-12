@@ -136,6 +136,9 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/jobs/{id}/events", get(job_events))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/retry", post(retry_job))
+        .route("/api/candidates", get(list_candidates))
+        .route("/api/candidates/{id}/promote", post(promote_candidate))
+        .route("/api/candidates/{id}/dismiss", post(dismiss_candidate))
         .route("/api/policy/rules", get(policy_rules))
         .route("/api/policy/rules/{id}/toggle", post(toggle_policy_rule))
         .route("/api/policy/decisions", get(decisions))
@@ -345,6 +348,31 @@ async fn health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
             "waiting": e.gate.waiting(),
             "active": e.active_count(),
     }))
+}
+
+async fn list_candidates(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let jobs = e.candidates();
+    json_ok(json!({ "candidates": jobs, "total": jobs.len() }))
+}
+
+async fn promote_candidate(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match e.promote_candidate(&id) {
+        Ok(job) => json_ok(json!({ "job": job })).into_response(),
+        Err(msg) => err(StatusCode::NOT_FOUND, &msg).into_response(),
+    }
+}
+
+async fn dismiss_candidate(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match e.dismiss_candidate(&id) {
+        Ok(job) => json_ok(json!({ "job": job })).into_response(),
+        Err(msg) => err(StatusCode::NOT_FOUND, &msg).into_response(),
+    }
 }
 
 async fn list_jobs(State(e): State<Arc<Engine>>) -> impl IntoResponse {

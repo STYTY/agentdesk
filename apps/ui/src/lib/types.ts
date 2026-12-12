@@ -4,6 +4,7 @@
  */
 
 export type JobState =
+  | 'candidate'
   | 'received'
   | 'matched'
   | 'queued'
@@ -63,6 +64,10 @@ export interface Job {
   messageCount: number;
   redacted: boolean;
   citations: Citation[];
+  /** triage 结论：分数/档位/理由/实体（后端 triage 模块） */
+  triage?: Triage | null;
+  /** 人工标注：true_positive / false_positive */
+  feedback?: string | null;
   /** 感知层：识别到的日志类型与关联风险（后端 perception 模块） */
   perception?: Perception | null;
 }
@@ -74,6 +79,14 @@ export interface PerceptionAttachment {
   kind: string;
   lines: number;
   errors: number;
+}
+
+/** triage 三档：忽略 / 候选 / 自动开工 */
+export interface Triage {
+  score: number;
+  band: 'ignore' | 'candidate' | 'fire';
+  reasons: string[];
+  entities: string[];
 }
 
 /** 感知层结论：类型识别 + 关联风险 */
@@ -415,4 +428,5 @@ export interface DecisionsResponse {
 export interface TriggerRulesResponse {
   rules: TriggerRule[];
 }
+
 

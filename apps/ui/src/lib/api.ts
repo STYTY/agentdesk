@@ -6,6 +6,7 @@
  * custom protocol handler. The UI never knows the engine's port.
  */
 import { apiUrl } from './runtime';
+import type { Job } from './types';
 import type {
   AgentInfo,
   AgentMode,
@@ -308,4 +309,17 @@ export interface ConfigResponse {
 
 export function fetchConfig(): Promise<ConfigResponse> {
   return request<ConfigResponse>('/api/config');
+}
+/* ── 候选任务（triage 三档） ───────────────────────────────────── */
+
+export function fetchCandidates(): Promise<{ candidates: Job[]; total: number }> {
+  return request<{ candidates: Job[]; total: number }>('/api/candidates');
+}
+
+export function promoteCandidate(id: string): Promise<{ job: Job }> {
+  return request<{ job: Job }>(`/api/candidates/${id}/promote`, { method: 'POST' });
+}
+
+export function dismissCandidate(id: string): Promise<{ job: Job }> {
+  return request<{ job: Job }>(`/api/candidates/${id}/dismiss`, { method: 'POST' });
 }

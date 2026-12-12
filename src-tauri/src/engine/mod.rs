@@ -7,6 +7,7 @@ pub mod commands;
 pub mod config;
 pub mod context;
 pub mod gate;
+pub mod triage;
 pub mod conversation;
 pub mod db;
 pub mod error;
@@ -94,6 +95,8 @@ pub struct Engine {
     /// Appends every record to `workspace/logs/agentdesk.jsonl` with rotation.
     pub logger: Arc<logging::Logger>,
     /// 真并发闸门：超出 maxConcurrentJobs 的任务在这里排队，而不是并发起会话。
+    /// 候选任务对应的原始对话：promote 时用它重放，避免只剩一句问题。
+    pub candidate_convs: Mutex<HashMap<String, Conversation>>,
     pub gate: gate::Gate,
     /// Prompt/证据的暂存区，任务终态时取出写进快照。
     /// 放内存而不是 Job 里，避免 Job 列表接口带上整段 prompt。
@@ -187,6 +190,7 @@ impl Engine {
             config_notes: Mutex::new(config_notes),
             logger,
             captures: Mutex::new(HashMap::new()),
+            candidate_convs: Mutex::new(HashMap::new()),
             gate: gate::Gate::new(),
         });
 
@@ -256,28 +260,149 @@ impl Engine {
             return;
         };
 
-        let job = self.create_job(&conv, &hit);
-        self.log_ctx(
-            logging::Level::Info,
-            "engine",
-            format!(
-                "trigger {} · {} · {}",
-                hit.rule_id, conv.channel, conv.author.id
-            ),
-            Some(&job.id),
-            None,
-            json!({
-                "rule": hit.rule_id,
-                "kind": hit.kind,
-                "score": hit.score,
-                "messages": conv.len(),
-                "attachments": conv.attachments().len(),
-                "channel": conv.channel,
-                "requester": conv.author.id,
-            }),
+        let cfg = self.config();
+        let triage = triage::evaluate(
+            &triage::Signals {
+                text: &conv.text(),
+                messages: conv.len(),
+                attachments: conv.attachments().len(),
+                mentions: conv.mentions(),
+                channel: &conv.channel,
+            },
+            &cfg,
         );
-        self.emit(&job.id, ev_state(JobState::Queued));
+
+        // triage_mode=on 时三档生效；shadow 照常开工但把分数记下来供调阈值
+        if cfg.triage_mode == "on" {
+            match triage.band {
+                triage::Band::Ignore => {
+                    self.log_ctx(
+                        logging::Level::Debug,
+                        "triage",
+                        "conversation ignored by triage",
+                        None,
+                        None,
+                        json!({ "score": triage.score, "reasons": triage.reasons, "channel": conv.channel }),
+                    );
+                    self.emit_global(json!({
+                        "type": "conversation_dropped",
+                        "key": conv.key,
+                        "reason": "triage_ignore",
+                    }));
+                    return;
+                }
+                triage::Band::Candidate => {
+                    let mut candidate = self.create_job(&conv, &hit);
+                    candidate.state = JobState::Candidate;
+                    candidate.triage = Some(triage.clone());
+                    self.touch_job(&candidate);
+                    self.candidate_convs
+                        .lock()
+                        .unwrap()
+                        .insert(candidate.id.clone(), conv);
+                    self.emit(&candidate.id, ev_state(JobState::Candidate));
+                    self.log_ctx(
+                        logging::Level::Info,
+                        "triage",
+                        "conversation parked as candidate",
+                        Some(&candidate.id),
+                        None,
+                        json!({ "score": triage.score, "reasons": triage.reasons, "entities": triage.entities }),
+                    );
+                    return;
+                }
+                triage::Band::Fire => {}
+            }
+        }
+
+        let job = self.create_job(&conv, &hit);
+        self.patch_job(&job.id, |j| j.triage = Some(triage.clone()));
+        if cfg.triage_mode == "shadow" {
+            self.log_ctx(
+                logging::Level::Debug,
+                "triage",
+                "shadow triage result",
+                Some(&job.id),
+                None,
+                json!({ "score": triage.score, "band": triage.band.as_str(), "reasons": triage.reasons }),
+            );
+        }
         self.dispatch(job, conv);
+    }
+
+    /* ── candidates (triage) ── */
+
+    /// 候选任务：triage 判为「可能是问题」，等人确认后再烧一次 agent。
+    pub fn candidates(&self) -> Vec<Job> {
+        self.db
+            .jobs()
+            .into_iter()
+            .filter(|j| j.state == JobState::Candidate)
+            .collect()
+    }
+
+    /// 确认候选 → 正式开工，并记下 true_positive 标注。
+    pub fn promote_candidate(self: &Arc<Self>, id: &str) -> Result<Job, String> {
+        let Some(mut job) = self.db.job(id) else {
+            return Err("candidate not found".into());
+        };
+        if job.state != JobState::Candidate {
+            return Err(format!("job {} 不是候选态（当前 {}）", id, job.state.as_str()));
+        }
+        job.state = JobState::Queued;
+        job.feedback = Some("true_positive".into());
+        self.touch_job(&job);
+        self.emit(&job.id, ev_state(JobState::Queued));
+        let conv = self
+            .candidate_convs
+            .lock()
+            .unwrap()
+            .remove(id)
+            .unwrap_or_else(|| Self::rebuild_conv(&job));
+        self.dispatch(job.clone(), conv);
+        Ok(job)
+    }
+
+    /// 否掉候选：明确记为误报，供调阈值。
+    pub fn dismiss_candidate(&self, id: &str) -> Result<Job, String> {
+        let Some(mut job) = self.db.job(id) else {
+            return Err("candidate not found".into());
+        };
+        if job.state != JobState::Candidate {
+            return Err(format!("job {} 不是候选态（当前 {}）", id, job.state.as_str()));
+        }
+        job.state = JobState::Canceled;
+        job.feedback = Some("false_positive".into());
+        job.verdict = Some("人工判定为误报（未开工）".into());
+        job.finished_at = Some(now_ms());
+        self.touch_job(&job);
+        self.candidate_convs.lock().unwrap().remove(id);
+        self.emit(&job.id, ev_state(JobState::Canceled));
+        Ok(job)
+    }
+
+    /// 进程重启后候选对话已丢：用问题重放一条消息，保证 promote 仍能跑。
+    fn rebuild_conv(job: &Job) -> Conversation {
+        let now = now_ms();
+        Conversation {
+            key: format!("{}:{}", job.channel, job.requester.id),
+            channel: job.channel.clone(),
+            author: job.requester.clone(),
+            messages: vec![ChatMessage {
+                id: format!("replay-{}", job.id),
+                channel: job.channel.clone(),
+                author: ChatAuthor {
+                    id: job.requester.id.clone(),
+                    name: job.requester.name.clone(),
+                },
+                text: job.question.clone(),
+                mentions: true,
+                attachments: vec![],
+                at: now,
+            }],
+            opened_at: now,
+            last_at: now,
+        }
     }
 
     /* ── config ── */

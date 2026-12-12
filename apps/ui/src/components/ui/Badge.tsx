@@ -14,6 +14,7 @@ const STATE_META: Record<JobState, { label: string; cls: string }> = {
   failed: { label: '失败', cls: 'badge--fail' },
   blocked: { label: '策略拦截', cls: 'badge--blocked' },
   canceled: { label: '已取消', cls: 'badge--cancel' },
+  candidate: { label: '候选 · 待确认', cls: 'badge--blocked' },
 };
 
 export function stateLabel(state: JobState): string {
@@ -104,3 +105,4 @@ export function Pill({
     </span>
   );
 }
+

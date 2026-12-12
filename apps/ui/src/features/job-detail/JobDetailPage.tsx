@@ -7,7 +7,7 @@ import { JobStateBadge, Pill, RiskBadge, TriggerTag, VerdictPill } from '@/compo
 import { Empty, Skeleton } from '@/components/ui/Empty';
 import { EventStream } from '@/components/domain/EventStream';
 import { useJobStream } from './useJobStream';
-import { cancelJob, retryJob } from '@/lib/api';
+import { cancelJob, dismissCandidate, promoteCandidate, retryJob } from '@/lib/api';
 import { notifyDesktop } from '@/lib/notify';
 import { useToast } from '@/store/toast';
 import {
@@ -117,6 +117,27 @@ export function JobDetailPage() {
     onError: (e: Error) => toast.push('err', e.message),
   });
 
+  const promoteMut = useMutation({
+    mutationFn: () => promoteCandidate(id as string),
+    onSuccess: () => {
+      toast.push('ok', '已确认开工，任务重新排队');
+      void qc.invalidateQueries({ queryKey: ['job', id] });
+      void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['candidates'] });
+    },
+    onError: (e: Error) => toast.push('err', e.message),
+  });
+
+  const dismissMut = useMutation({
+    mutationFn: () => dismissCandidate(id as string),
+    onSuccess: () => {
+      toast.push('warn', '已标记为误报（用于调 triage 阈值）');
+      void qc.invalidateQueries({ queryKey: ['job', id] });
+      void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['candidates'] });
+    },
+    onError: (e: Error) => toast.push('err', e.message),
+  });
   const timeline = useMemo(() => (job ? buildTimeline(job, events) : []), [job, events]);
 
   // Desktop-only: raise an OS notification when a job lands in a state the
@@ -273,6 +294,41 @@ export function JobDetailPage() {
           )}
         </div>
       </div>
+
+      {job.triage && (
+        <div className="toolbar" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+          <span className="meta-sm">triage</span>
+          <span className="tag" title={job.triage.reasons.join('；')}>
+            {job.triage.band} · {job.triage.score.toFixed(2)}
+          </span>
+          {job.triage.entities.map((e) => (
+            <span className="tag" key={e}>
+              {e}
+            </span>
+          ))}
+          <span className="meta-sm" style={{ color: 'var(--text-4)' }}>
+            {job.triage.reasons.join('；')}
+          </span>
+        </div>
+      )}
+
+      {job.state === 'candidate' && (
+        <div className="toolbar" style={{ marginBottom: 12 }}>
+          <span className="meta-sm">triage 判为「可能是问题」，需要人工确认后才开工</span>
+          <Button
+            disabled={promoteMut.isPending || dismissMut.isPending}
+            onClick={() => promoteMut.mutate()}
+          >
+            确认开工
+          </Button>
+          <Button
+            disabled={promoteMut.isPending || dismissMut.isPending}
+            onClick={() => dismissMut.mutate()}
+          >
+            标记误报
+          </Button>
+        </div>
+      )}
 
       {job.state === 'blocked' && (
         <div className="banner banner--warn" style={{ borderColor: 'var(--violet-line)', background: 'var(--violet-soft)' }}>

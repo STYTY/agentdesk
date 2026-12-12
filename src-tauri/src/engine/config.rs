@@ -113,6 +113,14 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── triage ── */
+    /// off：旧行为（触发词命中即开工）；shadow：照常开工但记录分数；on：三档生效
+    pub triage_mode: String,
+    /// Fire 阈值：达到就自动开工
+    pub triage_fire_threshold: f32,
+    /// Candidate 阈值：达到就进候选，等人确认
+    pub triage_candidate_threshold: f32,
+
     /* ── concurrency ── */
     /// 同时执行的诊断任务上限。超出会排队，而不是并发起 agent 会话。
     pub max_concurrent_jobs: u32,
@@ -162,6 +170,9 @@ impl Default for Config {
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
+            triage_mode: "off".into(),
+            triage_fire_threshold: super::triage::DEFAULT_FIRE,
+            triage_candidate_threshold: super::triage::DEFAULT_CANDIDATE,
             prompt_version: "v2".into(),
         }
     }
@@ -228,6 +239,17 @@ impl Config {
         if !matches!(self.prompt_version.as_str(), "v1" | "v2") {
             notes.push(format!("promptVersion «{}» 非法，已回退为 v2", self.prompt_version));
             self.prompt_version = "v2".into();
+        }
+        if !matches!(self.triage_mode.as_str(), "off" | "shadow" | "on") {
+            notes.push(format!("triageMode «{}» 非法，已回退为 off", self.triage_mode));
+            self.triage_mode = "off".into();
+        }
+        if !(self.triage_candidate_threshold > 0.0
+            && self.triage_candidate_threshold < self.triage_fire_threshold)
+        {
+            notes.push("triage 阈值关系非法（候选必须小于触发），已回退为默认值".into());
+            self.triage_candidate_threshold = super::triage::DEFAULT_CANDIDATE;
+            self.triage_fire_threshold = super::triage::DEFAULT_FIRE;
         }
         if self.max_concurrent_jobs == 0 || self.max_concurrent_jobs > 16 {
             let old = self.max_concurrent_jobs;
@@ -374,6 +396,15 @@ impl Config {
         }
         if let Some(v) = patch.get("maxConcurrentJobs").and_then(|v| v.as_u64()) {
             self.max_concurrent_jobs = v as u32;
+        }
+        if let Some(v) = patch.get("triageMode").and_then(|v| v.as_str()) {
+            self.triage_mode = v.to_ascii_lowercase();
+        }
+        if let Some(v) = patch.get("triageFireThreshold").and_then(|v| v.as_f64()) {
+            self.triage_fire_threshold = v as f32;
+        }
+        if let Some(v) = patch.get("triageCandidateThreshold").and_then(|v| v.as_f64()) {
+            self.triage_candidate_threshold = v as f32;
         }
         if let Some(v) = patch.get("promptVersion").and_then(|v| v.as_str()) {
             self.prompt_version = v.to_ascii_lowercase();

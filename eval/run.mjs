@@ -131,7 +131,18 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
-  /* 并发上限：槽位序号必须小于上限（旧的取模假象会在这里露馅） */
+  /* triage：档位必须在三档内，分数必须在 0..1 */
+  const tri = snap?.derived?.triage;
+  if (tri) {
+    const ok =
+      ['ignore', 'candidate', 'fire'].includes(tri.band) &&
+      typeof tri.score === 'number' &&
+      tri.score >= 0 &&
+      tri.score <= 1;
+    record('L1.triage.present', 'advisory', ok, `band=${tri.band} score=${tri.score}`);
+  }
+
+  /* 并发上限：槽位序号必须大于等于 0、小于上限（旧的取模假象会在这里露馅） */
   const maxConc = snap?.derived?.maxConcurrentJobs;
   const slot = snap?.derived?.slot;
   if (typeof maxConc === 'number' && typeof slot === 'number') {
@@ -332,6 +343,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 

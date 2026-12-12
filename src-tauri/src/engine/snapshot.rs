@@ -117,9 +117,9 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
                 "redirect": job.policy.redirect,
             },
             "toolCalls": tool_calls,
+            "triage": job.triage,
             "slot": job.slot,
             "maxConcurrentJobs": engine.config().max_concurrent_jobs,
-            "triage": Value::Null,
             "perception": capture.perception,
         },
         "prompt": {
@@ -133,8 +133,6 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "kbMs": capture.kb_ms,
             "turns": Value::Null,
             "toolCalls": tool_calls,
-            "slot": job.slot,
-            "maxConcurrentJobs": engine.config().max_concurrent_jobs,
             "ttfc": ttfc,
         },
         "result": {
@@ -175,6 +173,8 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
+
 
 
 

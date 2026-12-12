@@ -18,6 +18,8 @@ pub enum JobState {
     Received,
     Matched,
     Queued,
+    /// 候选：triage 判为"可能是问题"，等人工确认后再开工
+    Candidate,
     Running,
     Done,
     Failed,
@@ -31,6 +33,7 @@ impl JobState {
             Self::Received => "received",
             Self::Matched => "matched",
             Self::Queued => "queued",
+            Self::Candidate => "candidate",
             Self::Running => "running",
             Self::Done => "done",
             Self::Failed => "failed",
@@ -44,6 +47,7 @@ impl JobState {
             "received" => Self::Received,
             "matched" => Self::Matched,
             "queued" => Self::Queued,
+            "candidate" => Self::Candidate,
             "running" => Self::Running,
             "done" => Self::Done,
             "failed" => Self::Failed,
@@ -132,6 +136,12 @@ pub struct Job {
     /// Whether the stored verdict had sensitive fragments masked.
     #[serde(default)]
     pub redacted: bool,
+    /// triage 结论：分数/档位/理由/实体（进快照、界面、阈值调参）
+    #[serde(default)]
+    pub triage: Option<super::triage::Triage>,
+    /// 人工标注：true_positive / false_positive（候选 promote/dismiss 时写入）
+    #[serde(default)]
+    pub feedback: Option<String>,
     /// 感知层结论：日志类型与关联风险（前端「输入关联」用）
     #[serde(default)]
     pub perception: Option<super::perception::Perception>,
@@ -184,6 +194,8 @@ impl Job {
             message_count: 1,
             redacted: false,
             citations: vec![],
+            triage: None,
+            feedback: None,
             perception: None,
         }
     }

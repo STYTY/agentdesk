@@ -481,7 +481,7 @@ npm run eval                                           # 断言 + 报告
 | 结果 | `resultVisibility` `restrictedChannels[]` `redactOutput` `replyCommand` |
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
-| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |
+| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |`n| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
 | 评测 | `snapshotEnabled` |
 
 ### 5.2 加一个配置项（三步）
@@ -562,9 +562,17 @@ npm run eval -- --from <旧快照目录>
 
 新增 `promptVersion="v2"`，**不要直接改 v1**；两版并存对比；指标变好才切默认。
 
-### 8.3 调 triage 阈值
+### 8.3 调 triage 阈值（P5 已落地）
 
-前提：≥100 条带 `feedback` 的快照。先 `triageMode="shadow"` 观察再放量。没有数据不调阈值。
+前提：≥100 条带 `feedback` 的样本。先 `triageMode="shadow"` 只记录不改变行为，观察一周再放量。
+
+样本从哪来：`triageMode="on"` 后，候选任务被 promote（`true_positive`）或 dismiss（`false_positive`）时自动写入 `Job.feedback`。`GET /api/candidates` 是人工入口。
+
+调参顺序：
+1. 先看 `band=fire` 但 `feedback=false_positive` 的样本 → 提高 `triageFireThreshold` 或补反向词
+2. 再看 `band=ignore` 但事后确实是问题的样本（漏报，只能从聊天记录回捞）→ 降低阈值或补症状词
+3. 每次只动一个阈值，用 `npm run eval` 对比 `L1.triage.present` 与误报率
+4. 没有 ≥100 条样本之前**不要动阈值**——否则是在拟合噪声
 
 ### 8.4 加知识引用
 
@@ -606,6 +614,8 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
+
 
 
 
