@@ -139,6 +139,9 @@ pub struct Job {
     /// triage 结论：分数/档位/理由/实体（进快照、界面、阈值调参）
     #[serde(default)]
     pub triage: Option<super::triage::Triage>,
+    /// 从第一条消息到开工的等待（毫秒）：验证自适应去抖是否真的生效
+    #[serde(default)]
+    pub debounce_ms: Option<u64>,
     /// 人工标注：true_positive / false_positive（候选 promote/dismiss 时写入）
     #[serde(default)]
     pub feedback: Option<String>,
@@ -195,6 +198,7 @@ impl Job {
             redacted: false,
             citations: vec![],
             triage: None,
+            debounce_ms: None,
             feedback: None,
             perception: None,
         }
@@ -481,6 +485,7 @@ pub fn ev_result(
 pub fn action(level: &str, text: &str, owner: &str) -> Value {
     json!({ "level": level, "text": text, "owner": owner })
 }
+
 
 
 

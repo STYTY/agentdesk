@@ -131,6 +131,13 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
+  /* 去抖：等待时间必须在总上限内（自适应去抖的回归门禁） */
+  const waitMs = snap?.timing?.debounceMs;
+  const maxWait = snap?.derived?.debounceMaxWaitMs;
+  if (typeof waitMs === 'number' && typeof maxWait === 'number') {
+    record('L2.debounce', 'advisory', waitMs <= maxWait, `${waitMs}ms ≤ ${maxWait}ms`);
+  }
+
   /* logpack：多附件时必须把每个来源识别出来并合并出时间线 */
   const atts = snap?.input?.attachments ?? [];
   const lp = snap?.derived?.logpack;
@@ -351,6 +358,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 

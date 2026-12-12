@@ -113,6 +113,14 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── debounce ── */
+    /// 自适应去抖：附件到位提前开工、刷屏有总上限
+    pub debounce_adaptive: bool,
+    /// 最后一条消息带附件时的静默窗口（毫秒）
+    pub debounce_attachment_ms: u64,
+    /// 从第一条消息算起的总上限（毫秒）
+    pub debounce_max_wait_ms: u64,
+
     /* ── logpack ── */
     /// 多日志流水线：按类型解析、时间对齐、关联键、黑匣子 diff
     pub logpack_enabled: bool,
@@ -174,6 +182,9 @@ impl Default for Config {
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
+            debounce_adaptive: true,
+            debounce_attachment_ms: 800,
+            debounce_max_wait_ms: 10_000,
             logpack_enabled: true,
             triage_mode: "off".into(),
             triage_fire_threshold: super::triage::DEFAULT_FIRE,
@@ -244,6 +255,15 @@ impl Config {
         if !matches!(self.prompt_version.as_str(), "v1" | "v2") {
             notes.push(format!("promptVersion «{}» 非法，已回退为 v2", self.prompt_version));
             self.prompt_version = "v2".into();
+        }
+        if self.debounce_attachment_ms >= self.debounce_max_wait_ms {
+            notes.push("debounceAttachmentMs 必须小于 debounceMaxWaitMs，已回退为 800/10000".into());
+            self.debounce_attachment_ms = 800;
+            self.debounce_max_wait_ms = 10_000;
+        }
+        if self.debounce_max_wait_ms < self.debounce_ms {
+            notes.push("debounceMaxWaitMs 小于 debounceMs，已抬到 debounceMs".into());
+            self.debounce_max_wait_ms = self.debounce_ms;
         }
         if !matches!(self.triage_mode.as_str(), "off" | "shadow" | "on") {
             notes.push(format!("triageMode «{}» 非法，已回退为 off", self.triage_mode));
@@ -402,6 +422,15 @@ impl Config {
         if let Some(v) = patch.get("maxConcurrentJobs").and_then(|v| v.as_u64()) {
             self.max_concurrent_jobs = v as u32;
         }
+        if let Some(v) = patch.get("debounceAdaptive").and_then(|v| v.as_bool()) {
+            self.debounce_adaptive = v;
+        }
+        if let Some(v) = patch.get("debounceAttachmentMs").and_then(|v| v.as_u64()) {
+            self.debounce_attachment_ms = v;
+        }
+        if let Some(v) = patch.get("debounceMaxWaitMs").and_then(|v| v.as_u64()) {
+            self.debounce_max_wait_ms = v;
+        }
         if let Some(v) = patch.get("logpackEnabled").and_then(|v| v.as_bool()) {
             self.logpack_enabled = v;
         }
@@ -455,6 +484,7 @@ impl SourceCursor {
         }
     }
 }
+
 
 
 

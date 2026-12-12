@@ -124,6 +124,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "logpack": capture.logpack,
             "slot": job.slot,
             "maxConcurrentJobs": engine.config().max_concurrent_jobs,
+            "debounceMaxWaitMs": engine.config().debounce_max_wait_ms,
             "perception": capture.perception,
         },
         "prompt": {
@@ -134,6 +135,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
         "timing": {
             "ttfi": Value::Null,                 // 快路径实现后填
             "ttd": job.duration_ms,
+            "debounceMs": job.debounce_ms,
             "kbMs": capture.kb_ms,
             "turns": Value::Null,
             "toolCalls": tool_calls,
@@ -177,6 +179,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
 
 
 

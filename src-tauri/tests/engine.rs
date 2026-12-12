@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use agentdesk_lib::engine::conversation as conv_mod;
 use agentdesk_lib::engine::{
     access, commands, config, conversation::ConversationBook, db::Db, http, knowledge, migrate,
     model::*, policy, restart, rules, skills, triage, trigger, AgentMode, Engine,
@@ -49,6 +50,15 @@ fn msg(id: &str, channel: &str, author: &str, text: &str, at: Ts) -> ChatMessage
         mentions: text.contains("@AgentDesk"),
         attachments: vec![],
         at,
+    }
+}
+
+fn fixed_debounce(ms: u64) -> conv_mod::DebouncePolicy {
+    conv_mod::DebouncePolicy {
+        base_ms: ms,
+        attachment_ms: 0,
+        max_wait_ms: 0,
+        adaptive: true,
     }
 }
 
@@ -230,9 +240,9 @@ mod intake {
         assert_eq!(book.pending_messages(), 2);
 
         // not yet quiet long enough
-        assert!(book.due(3_000, 4_000).is_empty());
+        assert!(book.due(3_000, &fixed_debounce(4_000)).is_empty());
         // 4s after the last message → one merged conversation
-        let due = book.due(6_000, 4_000);
+        let due = book.due(6_000, &fixed_debounce(4_000));
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].len(), 2);
         assert_eq!(book.open_count(), 0);
@@ -266,7 +276,7 @@ mod intake {
         });
         book.push(a);
         book.push(b);
-        let due = book.due(10_000, 4_000);
+        let due = book.due(10_000, &fixed_debounce(4_000));
         assert_eq!(due[0].attachments().len(), 1, "同一份日志贴两次只能解析一次");
     }
 
@@ -276,13 +286,13 @@ mod intake {
 
         let mut book = ConversationBook::default();
         book.push(msg("a", "#ops-db", "李维", "@AgentDesk 看下", 1_000));
-        assert_eq!(book.due(10_000, 4_000)[0].mentions(), true);
+        assert_eq!(book.due(10_000, &fixed_debounce(4_000))[0].mentions(), true);
 
         // the keyword lives in one message, the weight in another
         let mut book2 = ConversationBook::default();
         book2.push(msg("c", "#ops-db", "李维", "订单库有点问题", 1_000));
         book2.push(msg("d", "#ops-db", "李维", "一直超时", 2_000));
-        let conv = &book2.due(10_000, 4_000)[0];
+        let conv = &book2.due(10_000, &fixed_debounce(4_000))[0];
         let hit = trigger::evaluate(conv, &rs);
         assert!(hit.is_some(), "合并后的文本应凑够关键词权重");
     }
@@ -292,7 +302,7 @@ mod intake {
         let rs = rules::seed_trigger_rules();
         let mut book = ConversationBook::default();
         book.push(msg("a", "#ops-db", "李维", "这个报错昨天已解决了", 1_000));
-        let conv = &book.due(10_000, 4_000)[0];
+        let conv = &book.due(10_000, &fixed_debounce(4_000))[0];
         assert!(
             trigger::evaluate(conv, &rs).is_none(),
             "「已解决」必须否决，否则会白白消耗一次诊断"
@@ -305,7 +315,7 @@ mod intake {
         // tr-db is limited to #ops-db / #dev-*
         let mut book = ConversationBook::default();
         book.push(msg("a", "#random", "李维", "慢查询 死锁", 1_000));
-        let conv = &book.due(10_000, 4_000)[0];
+        let conv = &book.due(10_000, &fixed_debounce(4_000))[0];
         // only tr-db matches those words, and it is channel-scoped
         assert!(trigger::evaluate(conv, &rs).is_none());
     }
@@ -1373,6 +1383,8 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
+
+
 
 
 

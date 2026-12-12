@@ -482,6 +482,7 @@ npm run eval                                           # 断言 + 报告
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
 | 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |`n| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
+| 去抖 | `debounceMs`（4000）`debounceAdaptive`（true）`debounceAttachmentMs`（800）`debounceMaxWaitMs`（10000） |
 | logpack | `logpackEnabled`（默认 true） |
 | 评测 | `snapshotEnabled` |
 
@@ -526,6 +527,9 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L1.loglines.has_error` | 是否选中错误行 | advisory |
 | `L2.cite_rate` | 结论带 `path:line`/行号 | advisory |
 | `L2.evidence_consistency` | 结论标识能否在证据中找到（幻觉代理） | advisory |
+| `L2.debounce` | 去抖等待 ≤ 总上限（自适应去抖回归门禁） | advisory |
+| `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
+| `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
 
 ### 6.3 加一条评测用例
 
@@ -622,6 +626,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

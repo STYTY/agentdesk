@@ -228,12 +228,14 @@ impl Engine {
 
     /// Drain conversations whose debounce window has elapsed.
     pub fn flush_due_conversations(self: &Arc<Self>) -> usize {
-        let debounce = self.config.read().unwrap().debounce_ms;
-        let due = self
-            .conversations
-            .lock()
-            .unwrap()
-            .due(now_ms(), debounce);
+        let cfg = self.config();
+        let policy = conversation::DebouncePolicy {
+            base_ms: cfg.debounce_ms,
+            attachment_ms: cfg.debounce_attachment_ms,
+            max_wait_ms: cfg.debounce_max_wait_ms,
+            adaptive: cfg.debounce_adaptive,
+        };
+        let due = self.conversations.lock().unwrap().due(now_ms(), &policy);
         let n = due.len();
         for conv in due {
             self.materialize(conv);
@@ -296,6 +298,8 @@ impl Engine {
                     let mut candidate = self.create_job(&conv, &hit);
                     candidate.state = JobState::Candidate;
                     candidate.triage = Some(triage.clone());
+                    candidate.debounce_ms =
+                        Some((now_ms() - conv.opened_at).max(0) as u64);
                     self.touch_job(&candidate);
                     self.candidate_convs
                         .lock()
@@ -317,7 +321,11 @@ impl Engine {
         }
 
         let job = self.create_job(&conv, &hit);
-        self.patch_job(&job.id, |j| j.triage = Some(triage.clone()));
+        let waited = (now_ms() - conv.opened_at).max(0) as u64;
+        self.patch_job(&job.id, |j| {
+            j.triage = Some(triage.clone());
+            j.debounce_ms = Some(waited);
+        });
         if cfg.triage_mode == "shadow" {
             self.log_ctx(
                 logging::Level::Debug,
