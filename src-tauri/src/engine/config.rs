@@ -113,6 +113,10 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── knowledge ── */
+    /// 检索索引（按 mtime/size 增量重建）；关闭则每次全量扫描
+    pub kb_index: bool,
+
     /* ── debounce ── */
     /// 自适应去抖：附件到位提前开工、刷屏有总上限
     pub debounce_adaptive: bool,
@@ -182,6 +186,7 @@ impl Default for Config {
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
+            kb_index: true,
             debounce_adaptive: true,
             debounce_attachment_ms: 800,
             debounce_max_wait_ms: 10_000,
@@ -422,6 +427,9 @@ impl Config {
         if let Some(v) = patch.get("maxConcurrentJobs").and_then(|v| v.as_u64()) {
             self.max_concurrent_jobs = v as u32;
         }
+        if let Some(v) = patch.get("kbIndex").and_then(|v| v.as_bool()) {
+            self.kb_index = v;
+        }
         if let Some(v) = patch.get("debounceAdaptive").and_then(|v| v.as_bool()) {
             self.debounce_adaptive = v;
         }
@@ -484,6 +492,7 @@ impl SourceCursor {
         }
     }
 }
+
 
 
 

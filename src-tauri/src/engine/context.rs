@@ -49,6 +49,8 @@ pub struct ContextPack {
     pub log_errors: usize,
     /// 检索耗时（毫秒），进快照做 L2
     pub kb_ms: Option<i64>,
+    /// 本次重新解析的文件数（0 = 索引命中）
+    pub kb_rebuilt: Option<usize>,
     pub tools: Vec<String>,
     /// 多日志流水线视图（开关关闭或没有附件时为 None）
     pub logpack: Option<super::logpack::LogPack>,
@@ -161,7 +163,6 @@ pub fn build(
     log: &str,
     files: &[(String, String)],
 ) -> ContextPack {
-    let started = super::model::now_ms();
     let findings = skills::analyze(skill, log);
 
     // 检索词 = 问题 + 技能名（技能名通常就是故障域，如"连接池耗尽"）
@@ -170,8 +171,21 @@ pub fn build(
     } else {
         format!("{} {}", question, skill.name)
     };
-    let citations = knowledge::search(engine, &query, MAX_CITATIONS);
-    let kb_ms = super::model::now_ms() - started;
+    let (citations, kb_stats) = if engine.config().kb_index {
+        knowledge::search_with_stats(engine, &query, MAX_CITATIONS)
+    } else {
+        let s = super::model::now_ms();
+        let c = knowledge::search(engine, &query, MAX_CITATIONS);
+        (
+            c,
+            knowledge::KbStats {
+                ms: super::model::now_ms() - s,
+                files: 0,
+                rebuilt: 0,
+            },
+        )
+    };
+    let kb_ms = kb_stats.ms;
 
     let log_total = log.lines().count();
     let log_errors = log.lines().filter(|l| is_error(l)).count();
@@ -195,6 +209,7 @@ pub fn build(
         log_total,
         log_errors,
         kb_ms: Some(kb_ms),
+        kb_rebuilt: Some(kb_stats.rebuilt),
         logpack,
         // 只列只读工具：写操作是否被拦取决于 agent，不在这里承诺
         tools: vec![
@@ -441,6 +456,7 @@ mod tests {
             log_total: 100,
             log_errors: 3,
             kb_ms: Some(5),
+            kb_rebuilt: Some(0),
             logpack: None,
             tools: vec!["read".into()],
         };
@@ -463,4 +479,5 @@ mod tests {
         assert!(!p.contains("## 可用工具"));
     }
 }
+
 

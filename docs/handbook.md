@@ -477,7 +477,7 @@ npm run eval                                           # 断言 + 报告
 |---|---|
 | agent | `agentMode` `agentCommand` `mcpServers` |
 | 聊天 | `chatInbox` `chatOutbox` `chatPollMs` `debounceMs` `webhookUrl` |
-| 知识 | `docsDir` `repos[]` `knowledgeMaxFiles` |
+| 知识 | `docsDir` `repos[]` `knowledgeMaxFiles` `kbIndex`（默认 true） |
 | 结果 | `resultVisibility` `restrictedChannels[]` `redactOutput` `replyCommand` |
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
@@ -528,6 +528,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L2.cite_rate` | 结论带 `path:line`/行号 | advisory |
 | `L2.evidence_consistency` | 结论标识能否在证据中找到（幻觉代理） | advisory |
 | `L2.debounce` | 去抖等待 ≤ 总上限（自适应去抖回归门禁） | advisory |
+| `L2.kb_latency` | 检索耗时 ≤ 50ms（索引命中检查） | advisory |
 | `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
 | `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
 
@@ -626,6 +627,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

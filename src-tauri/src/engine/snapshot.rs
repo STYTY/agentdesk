@@ -34,6 +34,9 @@ pub struct Capture {
     /// 感知层结论：日志类型与关联风险
     #[serde(default)]
     pub perception: Option<super::perception::Perception>,
+    /// 本次检索重新解析的文件数（0 = 命中索引）
+    #[serde(default)]
+    pub kb_rebuilt: Option<usize>,
     /// 多日志流水线视图（格式/时间线/关联键/黑匣子 diff）
     #[serde(default)]
     pub logpack: Option<super::logpack::LogPack>,
@@ -137,6 +140,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "ttd": job.duration_ms,
             "debounceMs": job.debounce_ms,
             "kbMs": capture.kb_ms,
+            "kbRebuiltFiles": capture.kb_rebuilt,
             "turns": Value::Null,
             "toolCalls": tool_calls,
             "ttfc": ttfc,
@@ -179,6 +183,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
 
 
 

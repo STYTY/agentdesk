@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use super::config::RepoSpec;
 use super::model::Citation;
 use super::Engine;
+use serde::Serialize;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -223,6 +224,163 @@ fn scan(
 
 /// Search every configured knowledge root and return the best citations.
 pub fn search(engine: &Engine, question: &str, limit: usize) -> Vec<Citation> {
+    if engine.config().kb_index {
+        search_with_stats(engine, question, limit).0
+    } else {
+        search_uncached(engine, question, limit)
+    }
+}
+
+/* ── mtime 索引缓存（P2） ───────────────────────────────────────── */
+
+/// 一行索引：小写副本用于匹配，原文用于展示。
+#[derive(Clone)]
+struct IdxLine {
+    line: u32,
+    lower: String,
+    display: String,
+}
+
+#[derive(Clone)]
+struct FileSnap {
+    stamp: (u64, u64),
+    lines: Vec<IdxLine>,
+}
+
+#[derive(Default)]
+pub struct KbIndex {
+    files: std::collections::HashMap<std::path::PathBuf, FileSnap>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KbStats {
+    pub ms: i64,
+    pub files: usize,
+    /// 本次重新解析的文件数（0 = 命中缓存）
+    pub rebuilt: usize,
+}
+
+fn stamp_of(path: &std::path::Path) -> Option<(u64, u64)> {
+    let md = std::fs::metadata(path).ok()?;
+    let mtime = md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Some((mtime, md.len()))
+}
+
+/// 带缓存的检索：只重新解析 mtime/size 变了的文件。
+///
+/// 之前每次检索都全量读盘 + 逐行 lowercase，知识库一大就是几十毫秒；
+/// 而快路径要在 2 秒内出首结论，检索不能占掉大半预算。
+pub fn search_with_stats(engine: &Engine, question: &str, limit: usize) -> (Vec<Citation>, KbStats) {
+    let started = super::model::now_ms();
+    let cfg = engine.config();
+    // 去重并限制词数：中文问题会被切成几十个 bigram，
+    // 匹配成本随词数线性增长（实测 20+ 词时 30ms+，1 词只要 4ms）。
+    // 保留前 24 个足够召回，代价可控。
+    let mut terms = tokens(question);
+    terms.sort_unstable();
+    terms.dedup();
+    terms.truncate(24);
+    if terms.is_empty() {
+        return (vec![], KbStats::default());
+    }
+
+    let mut out: Vec<Citation> = Vec::new();
+    let mut stats = KbStats::default();
+    let mut next: std::collections::HashMap<std::path::PathBuf, FileSnap> = Default::default();
+
+    let roots: Vec<(std::path::PathBuf, &str)> = {
+        let mut v = Vec::new();
+        if let Some(docs) = &cfg.docs_dir {
+            if let Some(dir) = resolve_dir(engine, docs) {
+                v.push((dir, "docs"));
+            }
+        }
+        for spec in &cfg.repos {
+            if let Some(dir) = ensure_repo(engine, spec) {
+                v.push((dir, spec.name.as_str()));
+            }
+        }
+        v
+    };
+
+    let mut cache = engine.kb_index.lock().unwrap();
+    for (root, source) in roots {
+        let mut budget = cfg.knowledge_max_files;
+        let mut files = Vec::new();
+        collect_files(&root, &mut budget, &mut files);
+
+        for f in files {
+            let Some(stamp) = stamp_of(&f) else { continue };
+            // 命中缓存时**直接移动**旧条目，不 clone 整份行文本——
+            // 一万多行 String 的克隆比解析本身还贵（实测占了 30ms+）。
+            let snap = match cache.files.remove(&f) {
+                Some(s) if s.stamp == stamp => s,
+                _ => {
+                    let Ok(text) = std::fs::read_to_string(&f) else { continue };
+                    stats.rebuilt += 1;
+                    FileSnap {
+                        stamp,
+                        lines: text
+                            .lines()
+                            .enumerate()
+                            .filter(|(_, l)| l.len() <= 400)
+                            .map(|(i, l)| IdxLine {
+                                line: (i + 1) as u32,
+                                lower: l.to_lowercase(),
+                                display: l.trim().chars().take(200).collect(),
+                            })
+                            .collect(),
+                    }
+                }
+            };
+
+            let rel = f
+                .strip_prefix(&root)
+                .unwrap_or(&f)
+                .to_string_lossy()
+                .replace('\\', "/");
+            for l in &snap.lines {
+                let score: u32 = terms.iter().filter(|t| l.lower.contains(t.as_str())).count() as u32;
+                if score == 0 {
+                    continue;
+                }
+                out.push(Citation {
+                    source: source.to_string(),
+                    path: rel.clone(),
+                    line: l.line,
+                    snippet: l.display.clone(),
+                    score,
+                });
+            }
+            stats.files += 1;
+            next.insert(f, snap);
+        }
+    }
+    cache.files = next;
+    drop(cache);
+
+    out.sort_by(|a, b| b.score.cmp(&a.score).then(a.line.cmp(&b.line)));
+    let mut per_file: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    out.retain(|c| {
+        let k = format!("{}:{}", c.source, c.path);
+        let n = per_file.entry(k).or_insert(0);
+        *n += 1;
+        *n <= 3
+    });
+    out.truncate(limit);
+    stats.ms = super::model::now_ms() - started;
+    (out, stats)
+}
+
+/// 旧实现（`kbIndex=false` 时使用）：每次全量扫描。
+#[allow(dead_code)]
+pub fn search_uncached(engine: &Engine, question: &str, limit: usize) -> Vec<Citation> {
     let cfg = engine.config();
     let terms = tokens(question);
     if terms.is_empty() {

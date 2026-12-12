@@ -1160,6 +1160,49 @@ mod pipeline {
     #[test]
     #[test]
     #[test]
+    #[test]
+    fn knowledge_index_rebuilds_only_changed_files() {
+        let dir = temp_dir("kb-index");
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("a.md"), "连接池 打满 处理手册\n").unwrap();
+        std::fs::write(docs.join("b.md"), "超时 排查 步骤\n").unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.update_config(serde_json::json!({
+            "docsDir": docs.to_string_lossy().to_string()
+        }));
+
+        let (c1, s1) = knowledge::search_with_stats(&e, "连接池 打满", 5);
+        assert!(!c1.is_empty(), "首次检索必须命中");
+        assert_eq!(s1.rebuilt, 2, "首次必须解析两个文件");
+
+        let (c2, s2) = knowledge::search_with_stats(&e, "连接池 打满", 5);
+        assert_eq!(c2.len(), c1.len(), "缓存不能改变结果");
+        assert_eq!(s2.rebuilt, 0, "内容没变必须命中缓存");
+
+        // mtime 是秒级精度，等一会儿再改，确保时间戳真的变了
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(docs.join("a.md"), "连接池 打满 处理手册 补充\n").unwrap();
+        let (_, s3) = knowledge::search_with_stats(&e, "连接池", 5);
+        assert_eq!(s3.rebuilt, 1, "只应重建被改的那一个文件");
+    }
+
+    #[test]
+    fn kb_index_switch_falls_back_to_full_scan() {
+        let dir = temp_dir("kb-off");
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("a.md"), "连接池 打满\n").unwrap();
+        let e = Engine::new(dir.clone());
+        e.update_config(serde_json::json!({
+            "docsDir": docs.to_string_lossy().to_string(),
+            "kbIndex": false
+        }));
+        let hits = knowledge::search(&e, "连接池", 5);
+        assert!(!hits.is_empty(), "关掉索引后旧扫描路径仍要能用");
+    }
+
     fn logpack_parses_two_sources_into_a_timeline() {
         let dir = temp_dir("logpack");
         std::fs::create_dir_all(dir.join("logs")).unwrap();

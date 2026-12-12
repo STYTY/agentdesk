@@ -98,6 +98,8 @@ pub struct Engine {
     /// 真并发闸门：超出 maxConcurrentJobs 的任务在这里排队，而不是并发起会话。
     /// 候选任务对应的原始对话：promote 时用它重放，避免只剩一句问题。
     pub candidate_convs: Mutex<HashMap<String, Conversation>>,
+    /// 检索索引缓存：只重新解析 mtime/size 变了的文件。
+    pub kb_index: Mutex<knowledge::KbIndex>,
     pub gate: gate::Gate,
     /// Prompt/证据的暂存区，任务终态时取出写进快照。
     /// 放内存而不是 Job 里，避免 Job 列表接口带上整段 prompt。
@@ -192,6 +194,7 @@ impl Engine {
             logger,
             captures: Mutex::new(HashMap::new()),
             candidate_convs: Mutex::new(HashMap::new()),
+            kb_index: Mutex::new(knowledge::KbIndex::default()),
             gate: gate::Gate::new(),
         });
 
@@ -890,6 +893,7 @@ impl Engine {
                 },
                 log_lines: context::log_lines_json(&pack),
                 kb_ms: pack.kb_ms,
+                kb_rebuilt: pack.kb_rebuilt,
                 perception: Some(perception.clone()),
                 citations: pack.citations.clone(),
                 logpack: pack.logpack.clone(),
@@ -1008,6 +1012,7 @@ impl Engine {
             text: question.clone(),
             log_lines: Vec::new(),
             kb_ms: None,
+            kb_rebuilt: None,
             perception: None,
             citations: Vec::new(),
             logpack: None,

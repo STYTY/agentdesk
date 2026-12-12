@@ -131,6 +131,12 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
+  /* 检索延迟：索引命中时应该在个位数毫秒；超过 50ms 说明缓存没生效 */
+  const kbMs = snap?.timing?.kbMs;
+  if (typeof kbMs === 'number') {
+    record('L2.kb_latency', 'advisory', kbMs <= 50, `${kbMs}ms`);
+  }
+
   /* 去抖：等待时间必须在总上限内（自适应去抖的回归门禁） */
   const waitMs = snap?.timing?.debounceMs;
   const maxWait = snap?.derived?.debounceMaxWaitMs;
@@ -358,6 +364,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 
