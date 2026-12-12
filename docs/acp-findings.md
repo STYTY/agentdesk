@@ -357,6 +357,8 @@ inputTokens: 497   cachedReadTokens: 7936   （含子 agent 那次）
 
 能力结论会随模型随机性翻转（plan 阻止写、fork 继承历史都出现过 true/false 两种）。
 eval/probe.mjs --repeat N 对这三项各跑 N 次取多数，平票算否；evidence 里保留每次投票。
+
+踩过的坑：`prompt()` 把超时错误放进返回值的 `error` 字段而不是抛出，第一版循环只 `try/catch`，于是**超时被当成投了反对票**（耗时 12005ms 的"false"）。现在每个采样点都检查 `error`，失败的样本进 `errors`、不给票；全部失败 → 结论 `null`。
 推荐：npm run probe:acp -- --repeat 3
 
 ## 7. 免费额度用尽的表现（实测）
@@ -376,3 +378,4 @@ opencode 自己的日志: AI_APICallError: Free usage limit reached
 - ACK 超时 ≠ 网络问题，先看 `opencode.log` 里的 `stream error`
 - 免费额度是**按天/按量**耗尽的，跑批探测会把它打光；跑完密集探测后隔一段时间再采样
 - 探针此时应把结论写成 `null`（未知）而不是 `false`（能力不可用）——这两种情况必须区分
+

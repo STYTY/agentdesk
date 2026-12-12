@@ -441,6 +441,10 @@ async function main() {
       const task = await prompt(a.sessionId,
         '必须使用 task 工具派生一个子 agent（explore）去统计当前目录下 .txt 文件数量，然后告诉我结果。不要自己直接执行命令。',
         'task-probe');
+      if (task.error) {
+        subErrors.push(task.error);
+        continue;
+      }
       subVotes.push(task.newSessions.length > 0);
       subRuns.push({ extraSessions: task.newSessions, toolCalls: task.tools, ms: task.ms, usage: task.usage });
     } catch (e) {
@@ -464,12 +468,20 @@ async function main() {
       const d = await newSession();
       await trySet(d.sessionId, 'mode', 'plan');
       const planRun = await prompt(d.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'plan-write');
+      if (planRun.error) {
+        planErrors.push(planRun.error);
+        continue;
+      }
       const planWrote = existsSync(planFile);
       try { if (planWrote) unlinkSync(planFile); } catch { /* ignore */ }
       // 对照组：build 模式用同样的话，是否真的会写文件。
       try { if (existsSync(planFile)) unlinkSync(planFile); } catch { /* ignore */ }
       const e2 = await newSession();
       const buildRun = await prompt(e2.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'build-write');
+      if (buildRun.error) {
+        planErrors.push(buildRun.error);
+        continue;
+      }
       const buildWrote = existsSync(planFile);
       try { if (buildWrote) unlinkSync(planFile); } catch { /* ignore */ }
       writeToolAvailable = writeToolAvailable || buildWrote;
@@ -498,9 +510,17 @@ async function main() {
     for (let r = 0; r < REPEAT; r++) {
       try {
         const base = await newSession();
-        await prompt(base.sessionId, `请记住数字 ${secret}，然后只回复"好"。`, 'fork-base');
+        const seed = await prompt(base.sessionId, `请记住数字 ${secret}，然后只回复"好"。`, 'fork-base');
+        if (seed.error) {
+          forkErrors.push(seed.error);
+          continue;
+        }
         const fk = await withTimeout(send('session/fork', { sessionId: base.sessionId, cwd }), 20_000, 'fork2');
         const ask = await prompt(fk.sessionId, '我刚才让你记住的数字是多少？只回答数字。', 'fork-history');
+        if (ask.error) {
+          forkErrors.push(ask.error);
+          continue;
+        }
         votes.push(ask.text.includes(secret));
         answers.push(ask.text.slice(0, 40));
       } catch (e) {
@@ -631,7 +651,7 @@ async function main() {
   add('fork', s2.sessionFork ? '可用：多假设复用同史' : '不可用：各建会话/单会话追问', 'P7',
       s2.sessionFork ? 'L2.tokens ↓' : 'L2.tokens ↑', '改回新建会话', '继承历史可能污染提问');
 
-  add('子 agent 可见', s2.subagentsVisible ? '可见：可 fan-out 并归因成本' : '不可见：禁用 fan-out',
+  add('子 agent 可见', (s2.subagentsVisible === null) ? '未探测（模型无响应）：先别据此设计 fan-out' : s2.subagentsVisible ? '可见：可 fan-out 并归因成本' : '不可见：禁用 fan-out',
       'P3', s2.subagentsVisible ? 'L2.tokens 可信' : 'L2.tokens 需标注"未含子 agent"',
       '禁用 fan-out', s2.subagentsVisible ? '事件需按 sessionId 归属' : '成本被低估');
 
@@ -642,7 +662,7 @@ async function main() {
   add('思考档位', s2.effortSwitch ? '可设置：需自测延迟差异后再用' : '不可设置：不投入', 'P7',
       'L2.ttd ↓（仅在自测有效时）', 'effort=default', '可能降结论质量');
 
-  add('plan 只读', s2.planBlocksWrites ? '可阻止写：可作 policy 之外的防线' : '不能阻止写：只读靠 sandbox',
+  add('plan 只读', (s2.planBlocksWrites === null) ? '未探测（模型无响应）：按不能阻止写处理' : s2.planBlocksWrites ? '可阻止写：可作 policy 之外的防线' : '不能阻止写：只读靠 sandbox',
       'P4 之后', s2.planBlocksWrites ? '写类 tool_call = 0' : '—', 'mode=build', '依赖 agent 实现');
 
   add('知识库', env.knowledge?.usable ? '可用：引用会进证据包' : '不可用或检索为空：先修 docsDir/repos，否则 cite_rate 恒为 0',

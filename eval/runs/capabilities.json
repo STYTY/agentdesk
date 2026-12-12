@@ -1,21 +1,152 @@
 {
-  "probedAt": "2026-12-12T16:44:00.782Z",
-  "agent": null,
-  "capabilities": null,
-  "configOptions": null,
-  "supports": {},
-  "evidence": {},
-  "implications": [],
-  "acpProbedAt": "2026-12-12T15:53:39.064Z",
+  "probedAt": "2026-12-12T16:55:40.297Z",
+  "agent": {
+    "name": "OpenCode",
+    "version": "1.19.4"
+  },
+  "capabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true
+    },
+    "sessionCapabilities": {
+      "close": {},
+      "fork": {},
+      "list": {},
+      "resume": {}
+    }
+  },
+  "configOptions": [
+    {
+      "id": "model",
+      "category": "model",
+      "currentValue": "opencode/deepseek-v4.1-flash-free",
+      "options": [
+        "opencode/big-pickle",
+        "opencode/deepseek-v4.1-flash-free",
+        "opencode/flint-v1.1-free",
+        "opencode/hy4-flash-free",
+        "opencode/iceman-free",
+        "opencode/mimo-v2.6-flash-free",
+        "opencode/muse-ember-1.1-free",
+        "opencode/nemotron-3.5-lightning-free",
+        "opencode/nemotron-3.5-super-vl-free",
+        "opencode/subq-savant-1.4-free",
+        "opencode/tidepool-alpha-free"
+      ]
+    },
+    {
+      "id": "effort",
+      "category": "thought_level",
+      "currentValue": "low",
+      "options": [
+        "low",
+        "high",
+        "max",
+        "default"
+      ]
+    },
+    {
+      "id": "mode",
+      "category": "mode",
+      "currentValue": "build",
+      "options": [
+        "build",
+        "plan"
+      ]
+    }
+  ],
+  "supports": {
+    "concurrentSessions": true,
+    "sessionFork": true,
+    "sessionForkAdvertised": true,
+    "modeSwitch": true,
+    "effortSwitch": true,
+    "modelSwitch": true,
+    "toolCalls": false,
+    "permissionRequests": false,
+    "subagentsVisible": null,
+    "writeToolAvailable": null,
+    "planBlocksWrites": null,
+    "forkInheritsHistory": null
+  },
+  "evidence": {
+    "concurrentSessions": {
+      "sessionA": "ses_d94d2e31effeSf4fRJGphLOeen",
+      "sessionB": "ses_d94d2e317ffeprd7a0cjpyd8Z3"
+    },
+    "sessionFork": {
+      "sessionId": "ses_d94d2e312ffe4BSxPG5ieMKFZP"
+    },
+    "modelSwitch": {
+      "tried": [
+        {
+          "value": "opencode/big-pickle",
+          "ok": true,
+          "applied": "opencode/big-pickle",
+          "error": null
+        }
+      ]
+    },
+    "toolCalls": {
+      "count": 0,
+      "permissionRequests": 0,
+      "ms": 8005
+    },
+    "subagents": {
+      "votes": [],
+      "runs": [],
+      "errors": [
+        "task-probe timeout",
+        "task-probe timeout",
+        "task-probe timeout"
+      ],
+      "repeat": 3
+    },
+    "planMode": {
+      "votes": [],
+      "runs": [],
+      "errors": [
+        "plan-write timeout",
+        "plan-write timeout",
+        "plan-write timeout"
+      ],
+      "repeat": 3
+    },
+    "forkHistory": {
+      "votes": [],
+      "answers": [],
+      "errors": [
+        "fork-base timeout",
+        "fork-base timeout",
+        "fork-base timeout"
+      ],
+      "repeat": 3
+    }
+  },
+  "implications": [
+    "子 agent 可见性：探测未完成（模型无响应），结论未知",
+    "思考档位可设置 —— 但需实测其延迟差异是否真实存在（见 docs/acp-findings.md）",
+    "agent 不主动请求权限：策略引擎不是拦截器，真正的边界是 sandbox cwd",
+    "fork 可用：多假设可复用同史，省 token",
+    "plan 只读：探测未完成，结论未知（不要据此设计防线）",
+    "fork 继承历史：探测未完成，结论未知"
+  ],
+  "acpProbedAt": "2026-12-12T16:54:07.129Z",
   "environment": {
     "node": "v24.22.1",
     "platform": "win32 x64",
     "engine": {
       "reachable": true,
       "base": "http://127.0.0.1:8021",
-      "mode": "skill",
+      "mode": "opencode",
       "policy": "never_ask",
-      "agentMode": "skill",
+      "agentMode": "opencode",
       "promptVersion": "v2"
     },
     "workspace": {
@@ -36,13 +167,13 @@
     "snapshot": {
       "dir": "C:\\Users\\70700\\Documents\\deepseek-harness\\default-workspace\\desk\\workspace\\snapshots",
       "exists": true,
-      "count": 18
+      "count": 20
     },
     "apis": {
       "/api/health": {
         "ok": true,
         "status": 200,
-        "ms": 1
+        "ms": 0
       },
       "/api/config": {
         "ok": true,
@@ -52,7 +183,7 @@
       "/api/schema": {
         "ok": true,
         "status": 200,
-        "ms": 0
+        "ms": 1
       },
       "/api/logs": {
         "ok": true,
@@ -79,8 +210,72 @@
   },
   "recommendations": [
     {
+      "branch": "工具调用",
+      "decision": "不可用：客户端必须预取全部证据",
+      "stage": "P1 / P4",
+      "metric": "L1.evidence_coverage = 100%",
+      "rollback": "promptVersion=v1",
+      "risk": "证据不足时结论靠猜"
+    },
+    {
+      "branch": "权限请求",
+      "decision": "不会来：改文案 + 靠 sandbox，不要把拦截写进承诺",
+      "stage": "P4 之后",
+      "metric": "policy 计数不作指标",
+      "rollback": "—",
+      "risk": "误以为写操作被拦"
+    },
+    {
+      "branch": "并发会话",
+      "decision": "可用：Semaphore + 多会话并行",
+      "stage": "P3",
+      "metric": "L2.ttd p95 ↓",
+      "rollback": "maxConcurrentJobs=1",
+      "risk": "多假设只能串行"
+    },
+    {
+      "branch": "fork",
+      "decision": "可用：多假设复用同史",
+      "stage": "P7",
+      "metric": "L2.tokens ↓",
+      "rollback": "改回新建会话",
+      "risk": "继承历史可能污染提问"
+    },
+    {
+      "branch": "子 agent 可见",
+      "decision": "不可见：禁用 fan-out",
+      "stage": "P3",
+      "metric": "L2.tokens 需标注\"未含子 agent\"",
+      "rollback": "禁用 fan-out",
+      "risk": "成本被低估"
+    },
+    {
+      "branch": "模型切换",
+      "decision": "可用：按阶段分层（缓存可用值）",
+      "stage": "P7",
+      "metric": "L2.tokens ↓ 且 L3.rootcause 不降",
+      "rollback": "单模型",
+      "risk": "列表会漂移"
+    },
+    {
+      "branch": "思考档位",
+      "decision": "可设置：需自测延迟差异后再用",
+      "stage": "P7",
+      "metric": "L2.ttd ↓（仅在自测有效时）",
+      "rollback": "effort=default",
+      "risk": "可能降结论质量"
+    },
+    {
+      "branch": "plan 只读",
+      "decision": "不能阻止写：只读靠 sandbox",
+      "stage": "P4 之后",
+      "metric": "—",
+      "rollback": "mode=build",
+      "risk": "依赖 agent 实现"
+    },
+    {
       "branch": "引擎",
-      "decision": "可达（skill）",
+      "decision": "可达（opencode）",
       "stage": "P0",
       "metric": "eval 能跑",
       "rollback": "—",
@@ -96,7 +291,7 @@
     },
     {
       "branch": "快照",
-      "decision": "已有 18 份",
+      "decision": "已有 20 份",
       "stage": "P0",
       "metric": "能产出基线",
       "rollback": "snapshotEnabled=false",
