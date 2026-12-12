@@ -326,6 +326,45 @@ async function main() {
     }
   }
 
+  // 能力探测的时效与采样证据：写进报告，而不是只留在终端
+  const capFile = path.join(root, 'eval', 'runs', 'capabilities.json');
+  let capabilities = null;
+  if (existsSync(capFile)) {
+    capabilities = JSON.parse(readFileSync(capFile, 'utf8'));
+    const ageDays = (Date.now() - statSync(capFile).mtimeMs) / 86_400_000;
+    record(
+      'L1.probe.freshness',
+      'advisory',
+      ageDays <= 7,
+      `能力画像 ${ageDays.toFixed(1)} 天前（>7 天建议重跑 npm run probe:acp）`,
+    );
+
+    const voteOf = (key) => {
+      const ev =
+        key === 'planBlocksWrites'
+          ? capabilities?.evidence?.planMode
+          : key === 'forkInheritsHistory'
+            ? capabilities?.evidence?.forkHistory
+            : capabilities?.evidence?.subagents;
+      return ev?.votes ?? null;
+    };
+    for (const key of ['planBlocksWrites', 'forkInheritsHistory', 'subagentsVisible']) {
+      if (capabilities?.acpSkipped) {
+        record(`L2.probe.${key}`, 'advisory', false, '本次只有环境探测（--env-only），ACP 能力未采样');
+        continue;
+      }
+      const votes = voteOf(key);
+      record(
+        `L2.probe.${key}`,
+        'advisory',
+        Array.isArray(votes) && votes.length >= 3,
+        Array.isArray(votes)
+          ? `${votes.length} 次采样 ${votes.map((v) => (v ? '✓' : '✗')).join('')}`
+          : '未采样（单次结果不可靠，用 --repeat 3）',
+      );
+    }
+  }
+
   // 汇总断言
   const ids = [...new Set(results.map((r) => r.id))];
   const assertions = ids.map((id) => {
@@ -347,15 +386,6 @@ async function main() {
   else if (criticalFails.length) verdict = `❌ Block：${criticalFails.map((a) => a.id).join(', ')} 未通过`;
   else if (advisoryFails.length) verdict = `✅ Pass（有 ${advisoryFails.length} 项建议项未达标）`;
   else verdict = '✅ Pass';
-
-  // 能力探测结果（若有，且不超过 7 天）
-  let capabilities = null;
-  const capFile = path.join(root, 'eval', 'runs', 'capabilities.json');
-  if (existsSync(capFile)) {
-    capabilities = JSON.parse(readFileSync(capFile, 'utf8'));
-    const ageDays = (Date.now() - statSync(capFile).mtimeMs) / 86_400_000;
-    if (ageDays > 7) console.log(`[eval] 注意：能力探测结果已 ${ageDays.toFixed(1)} 天，建议重跑 npm run probe:acp`);
-  }
 
   const report = {
     at: new Date().toISOString(),
@@ -385,7 +415,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
-
 
 
 

@@ -358,3 +358,21 @@ inputTokens: 497   cachedReadTokens: 7936   （含子 agent 那次）
 能力结论会随模型随机性翻转（plan 阻止写、fork 继承历史都出现过 true/false 两种）。
 eval/probe.mjs --repeat N 对这三项各跑 N 次取多数，平票算否；evidence 里保留每次投票。
 推荐：npm run probe:acp -- --repeat 3
+
+## 7. 免费额度用尽的表现（实测）
+
+`npm run probe:acp` 与 ACP 诊断同时开始超时，但**不是初始化慢**：
+
+```text
+engine: acp spawn failed: initialize timed out
+stderr: Error: Unexpected error / Unknown: FileSystem.open (...opencode.log)
+opencode 自己的日志: AI_APICallError: Free usage limit reached
+```
+
+前两行会把人引向网络/权限方向（我一开始就去查了 ACL 和文件锁，都正常）。真正的线索在 opencode 自己的日志：
+`%USERPROFILE%\.local\share\opencode\log\opencode.log`。
+
+结论：
+- ACK 超时 ≠ 网络问题，先看 `opencode.log` 里的 `stream error`
+- 免费额度是**按天/按量**耗尽的，跑批探测会把它打光；跑完密集探测后隔一段时间再采样
+- 探针此时应把结论写成 `null`（未知）而不是 `false`（能力不可用）——这两种情况必须区分
