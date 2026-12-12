@@ -131,6 +131,12 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
+  /* 快路径：首结论时间必须有值，且 2 秒内（确定性规则不需要等模型） */
+  const ttfi = snap?.timing?.ttfi;
+  if (typeof ttfi === 'number') {
+    record('L1.ttfi.present', 'advisory', ttfi <= 2000, `${ttfi}ms`);
+  }
+
   /* 检索延迟：索引命中时应该在个位数毫秒；超过 50ms 说明缓存没生效 */
   const kbMs = snap?.timing?.kbMs;
   if (typeof kbMs === 'number') {
@@ -186,6 +192,8 @@ function analyse(snap, file) {
     kind,
     promptVersion: version,
     ttd: snap?.timing?.ttd ?? null,
+    ttfi: snap?.timing?.ttfi ?? null,
+    provisional: snap?.result?.provisional ?? null,
     toolCalls: snap?.timing?.toolCalls ?? 0,
     ttfc: snap?.timing?.ttfc ?? null,
     state: snap?.result?.state,
@@ -205,6 +213,7 @@ function summarise(rows) {
     snapshots: rows.length,
     byKind: rows.reduce((m, r) => ((m[r.kind || 'unknown'] = (m[r.kind || 'unknown'] ?? 0) + 1), m), {}),
     ttdP50: pct(ttds, 0.5),
+    ttfiP50: pct(rows.filter((x) => typeof x.ttfi === 'number').map((x) => x.ttfi).sort((a, b) => a - b), 0.5),
     ttdP95: pct(ttds, 0.95),
     toolCallRate: rows.length ? withTools.length / rows.length : 0,
     ttfcRate: rows.length ? ttfcTrue.length / rows.length : 0,
@@ -223,6 +232,7 @@ function renderMarkdown(report) {
   lines.push('| 指标 | 值 |');
   lines.push('|---|---|');
   lines.push(`| TTD p50 | ${report.summary.ttdP50 ?? '-'} ms |`);
+  lines.push(`| TTFI p50 | ${report.summary.ttfiP50 ?? '-'} ms |`);
   lines.push(`| TTD p95 | ${report.summary.ttdP95 ?? '-'} ms |`);
   lines.push(`| 有工具调用的比例 | ${(report.summary.toolCallRate * 100).toFixed(0)}% |`);
   lines.push(`| 先结论后工具的比例 | ${(report.summary.ttfcRate * 100).toFixed(0)}% |`);
@@ -352,7 +362,7 @@ async function main() {
   writeFileSync(path.join(root, 'eval', 'runs', `${stamp}.md`), renderMarkdown(report) + '\n', 'utf8');
 
   console.log(`\n[eval] 快照 ${report.summary.snapshots} 份  (${dir})`);
-  console.log(`[eval] TTD p50=${report.summary.ttdP50 ?? '-'}ms  p95=${report.summary.ttdP95 ?? '-'}ms`);
+  console.log(`[eval] TTD p50=${report.summary.ttdP50 ?? '-'}ms  p95=${report.summary.ttdP95 ?? '-'}ms  TTFI p50=${report.summary.ttfiP50 ?? '-'}ms`);
   for (const a of assertions) {
     const mark = a.pass === a.total ? '✓' : a.level === 'critical' ? '✗' : '!';
     console.log(`  ${mark} ${a.id.padEnd(28)} ${a.pass}/${a.total}`);
@@ -364,6 +374,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 

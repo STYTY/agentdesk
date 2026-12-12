@@ -113,6 +113,10 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── fast path ── */
+    /// 快路径：确定性结论先出（TTFI），agent 结果随后覆盖
+    pub fast_path: bool,
+
     /* ── knowledge ── */
     /// 检索索引（按 mtime/size 增量重建）；关闭则每次全量扫描
     pub kb_index: bool,
@@ -186,6 +190,7 @@ impl Default for Config {
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
+            fast_path: true,
             kb_index: true,
             debounce_adaptive: true,
             debounce_attachment_ms: 800,
@@ -427,6 +432,9 @@ impl Config {
         if let Some(v) = patch.get("maxConcurrentJobs").and_then(|v| v.as_u64()) {
             self.max_concurrent_jobs = v as u32;
         }
+        if let Some(v) = patch.get("fastPath").and_then(|v| v.as_bool()) {
+            self.fast_path = v;
+        }
         if let Some(v) = patch.get("kbIndex").and_then(|v| v.as_bool()) {
             self.kb_index = v;
         }
@@ -492,6 +500,7 @@ impl SourceCursor {
         }
     }
 }
+
 
 
 

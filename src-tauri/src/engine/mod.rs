@@ -915,7 +915,6 @@ impl Engine {
             );
         }
 
-        /* 6. result */
         let severity = skills::worst_severity(&findings);
         let root = if findings.is_empty() {
             format!("skill「{}」未在日志中命中任何已知故障特征。", skill.name)
@@ -949,6 +948,26 @@ impl Engine {
         );
 
         let (root, was_redacted) = access::maybe_redact(&self.config(), &root);
+
+        /* 5.5 快路径：确定性证据已经够了，先给一个初步结论（TTFI） */
+        let first_at = now_ms();
+        let cfg_fast = self.config();
+        let is_acp = self.mode() == AgentMode::Opencode;
+        self.patch_job(job_id, |j| {
+            j.ttfi_ms = Some((first_at - j.started_at.unwrap_or(first_at)).max(0) as u64);
+            if is_acp && cfg_fast.fast_path {
+                j.verdict = Some(format!("【初步】{root}"));
+                j.severity = Some(severity.to_string());
+                j.provisional = true;
+            }
+        });
+        if is_acp && cfg_fast.fast_path {
+            self.emit(
+                job_id,
+                model::ev_result_provisional(severity, &root, &actions),
+            );
+        }
+
 
         self.emit(
             job_id,
@@ -989,6 +1008,7 @@ impl Engine {
             j.progress = 1.0;
             j.redacted = was_redacted;
             j.kind = "log".into();
+            j.provisional = false;
             j.perception = Some(perception);
             j.citations = pack.citations.clone();
         });
@@ -1776,6 +1796,7 @@ pub fn run_rollback() {
         }
     }
 }
+
 
 
 

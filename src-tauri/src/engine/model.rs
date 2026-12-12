@@ -139,6 +139,12 @@ pub struct Job {
     /// triage 结论：分数/档位/理由/实体（进快照、界面、阈值调参）
     #[serde(default)]
     pub triage: Option<super::triage::Triage>,
+    /// 首个结论的时间（开工 → 初步结论），毫秒；`L2.ttfi` 的来源
+    #[serde(default)]
+    pub ttfi_ms: Option<u64>,
+    /// 结论是否还只是初步（快路径先给了一份，agent 还在跑）
+    #[serde(default)]
+    pub provisional: bool,
     /// 从第一条消息到开工的等待（毫秒）：验证自适应去抖是否真的生效
     #[serde(default)]
     pub debounce_ms: Option<u64>,
@@ -199,6 +205,8 @@ impl Job {
             citations: vec![],
             triage: None,
             debounce_ms: None,
+            ttfi_ms: None,
+            provisional: false,
             feedback: None,
             perception: None,
         }
@@ -479,6 +487,20 @@ pub fn ev_result(
         "actions": actions,
         "attachments": attachments,
         "policyNote": policy_note,
+    })
+}
+
+/// 快路径的初步结论：agent 还在跑，先把确定性规则的结论给出来。
+pub fn ev_result_provisional(severity: &str, root_cause: &str, actions: &[Value]) -> Value {
+    json!({
+        "type": "result",
+        "provisional": true,
+        "severity": severity,
+        "title": "初步结论（确定性规则；agent 仍在分析）",
+        "rootCause": root_cause,
+        "actions": actions,
+        "attachments": Vec::<String>::new(),
+        "policyNote": "快路径：确定性证据已足够，先给结论；最终结论可能补充",
     })
 }
 

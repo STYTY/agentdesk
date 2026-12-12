@@ -1161,6 +1161,36 @@ mod pipeline {
     #[test]
     #[test]
     #[test]
+    #[test]
+    fn fast_path_records_ttfi_and_the_provisional_event_is_flagged() {
+        // 1) 事件构造器必须明确标 provisional，否则前端会把初步结论当最终结论
+        let ev = agentdesk_lib::engine::model::ev_result_provisional("critical", "连接池打满", &[agentdesk_lib::engine::model::action("P0", "扩容", "值班")]);
+        assert_eq!(ev["provisional"], true);
+        assert_eq!(ev["type"], "result");
+        assert!(ev["title"].as_str().unwrap().contains("初步"));
+
+        // 2) 任务必须落 ttfi（skill 模式下首结论就是最终结论）
+        let dir = temp_dir("ttfi");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/a.log"), LOG).unwrap();
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        e.ingest(job_with_log(&e, "t1", "a.log"));
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done);
+        let ttfi = done.ttfi_ms.expect("必须记录首结论时间");
+        assert!(ttfi <= 2_000, "确定性规则不该超过 2 秒，实际 {ttfi}ms");
+        assert!(!done.provisional, "最终结论不能还是初步态");
+
+        let path = dir.join(format!("snapshots/{}.json", done.id));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("snapshot")).unwrap();
+        assert!(v["timing"]["ttfi"].is_number(), "快照必须带 ttfi");
+    }
+
     fn knowledge_index_rebuilds_only_changed_files() {
         let dir = temp_dir("kb-index");
         let docs = dir.join("docs");
@@ -1426,6 +1456,7 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
+
 
 
 

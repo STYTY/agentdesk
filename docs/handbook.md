@@ -485,6 +485,7 @@ npm run eval                                           # 断言 + 报告
 | 去抖 | `debounceMs`（4000）`debounceAdaptive`（true）`debounceAttachmentMs`（800）`debounceMaxWaitMs`（10000） |
 | logpack | `logpackEnabled`（默认 true） |
 | 评测 | `snapshotEnabled` |
+| 快路径 | `fastPath`（默认 true：确定性结论先出，agent 结果随后覆盖） |
 
 ### 5.2 加一个配置项（三步）
 
@@ -513,7 +514,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `input.{messages,attachments,question}` | 输入样本 |
 | `derived.{skillId,kind,logLines,citations,toolCalls}` | 用了哪些证据 |
 | `prompt.{version,chars,text}` | **原文**，离线重放（skill 模式为空是合法的） |
-| `timing.{ttd,toolCalls,ttfc}` | 过程指标 |
+| `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标 |
 | `result.{state,severity,verdict}` | 结论 |
 | `feedback` | 人工标注，初始 null |
 
@@ -529,6 +530,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L2.evidence_consistency` | 结论标识能否在证据中找到（幻觉代理） | advisory |
 | `L2.debounce` | 去抖等待 ≤ 总上限（自适应去抖回归门禁） | advisory |
 | `L2.kb_latency` | 检索耗时 ≤ 50ms（索引命中检查） | advisory |
+| `L1.ttfi.present` | 首结论时间存在且 ≤ 2s | advisory |
 | `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
 | `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
 
@@ -627,6 +629,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 
