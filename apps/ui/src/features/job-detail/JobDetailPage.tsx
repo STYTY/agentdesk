@@ -174,6 +174,48 @@ export function JobDetailPage() {
         <span>{job.channel}</span>
       </div>
 
+      {job.perception && job.perception.risks.length > 0 && (
+        <div className="notice notice--warn" style={{ marginBottom: 12 }}>
+          <Icon name="alert" size={14} />
+          <div>
+            <b>输入关联有风险（结论可信度下降）</b>
+            <ul style={{ margin: '6px 0 0 16px', padding: 0 }}>
+              {job.perception.risks.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {job.perception && job.perception.attachments.length > 0 && (
+        <div className="toolbar" style={{ marginBottom: 12 }}>
+          <span className="meta-sm">识别到的日志</span>
+          {job.perception.attachments.map((a) => (
+            <span
+              className="tag"
+              key={a.name}
+              title={`${a.lines} 行 · ${a.errors} 条错误 · 问题词命中 ${Math.round(
+                (job.perception?.entityOverlap ?? 0) * 100,
+              )}%`}
+            >
+              {a.name} · {a.kind}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {job.citations.length > 0 && (
+        <div className="toolbar" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+          <span className="meta-sm">参考资料</span>
+          {job.citations.slice(0, 6).map((c) => (
+            <span className="tag" key={`${c.path}:${c.line}`} title={c.snippet}>
+              {c.path}:{c.line}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="ph" style={{ marginBottom: 14 }}>
         <div className="ph__text">
           <h1 style={{ fontSize: 16 }}>
@@ -445,3 +487,5 @@ export function JobDetailPage() {
     </div>
   );
 }
+
+

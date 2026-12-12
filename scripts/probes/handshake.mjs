@@ -1,21 +1,33 @@
 /**
- * ACP handshake probe against a real agent (`opencode acp`).
+ * ACP 握手探针：把每一帧原样打出来。
  *
- * Sends initialize → session/new → session/prompt and dumps every frame, so the
- * client implementation matches reality instead of the spec we assumed.
+ * 用途：客户端实现要对着真实帧写，而不是对着规范猜。这是最早的一个探针，
+ * 保留它是因为"看原始帧"在排查协议兼容性时仍然最快。
  *
- * Usage: node scripts/probe-acp.mjs [cwd]
+ * 用法：node scripts/probes/handshake.mjs [cwd]
  */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { resolveOpencode, describeSearchPaths } from '../apps/engine/src/agent/opencode-path.mjs';
+
+function resolveOpencode() {
+  if (process.env.OPENCODE_BIN && existsSync(process.env.OPENCODE_BIN)) {
+    return process.env.OPENCODE_BIN;
+  }
+  const home = process.env.USERPROFILE || process.env.HOME || '';
+  const candidates = [
+    path.join(home, 'Apps', 'npm-global', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    path.join(process.env.APPDATA || '', 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    path.join(home, '.local', 'bin', 'opencode'),
+    '/usr/local/bin/opencode',
+  ];
+  for (const p of candidates) if (p && existsSync(p)) return p;
+  return null;
+}
 
 const bin = resolveOpencode();
 console.log('[probe] opencode binary:', bin ?? 'NOT FOUND');
-if (!bin) {
-  console.log('[probe] searched:', describeSearchPaths());
-  process.exit(1);
-}
+if (!bin) process.exit(1);
 
 const cwd = process.argv[2] ?? path.resolve('.');
 console.log('[probe] cwd:', cwd);
@@ -62,7 +74,11 @@ send(
   'initialize',
   {
     protocolVersion: 1,
-    clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+    clientCapabilities: {
+      fs: { readTextFile: true, writeTextFile: false },
+      terminal: false,
+      subagents: true,
+    },
     clientInfo: { name: 'agentdesk', version: '0.1.0' },
   },
   1,

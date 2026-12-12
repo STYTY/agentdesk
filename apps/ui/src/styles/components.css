@@ -1178,3 +1178,20 @@ textarea.inp {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
+
+/* 感知层风险提示（JobDetailPage） */
+.notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.notice--warn {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--text-2);
+}
+

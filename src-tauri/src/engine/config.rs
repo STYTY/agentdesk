@@ -113,6 +113,13 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── evaluation ── */
+    /// prompt 模板版本："v2"（证据包，默认）或 "v1"（旧格式，回退用）
+    pub prompt_version: String,
+
+    /// 任务终态时落一份快照到 `workspace/snapshots/`，供评测与离线重放。
+    pub snapshot_enabled: bool,
+
     /* ── shutdown ── */
     /// How long `/restart` and `/shutdown` wait for running jobs before forcing
     /// the exit. A fixed 15s was wrong in both directions: too short for a long
@@ -149,6 +156,8 @@ impl Default for Config {
             reply_command: None,
             update_endpoint: None,
             shutdown_drain_ms: 15_000,
+            snapshot_enabled: true,
+            prompt_version: "v2".into(),
         }
     }
 }
@@ -210,6 +219,10 @@ impl Config {
         if self.knowledge_max_files == 0 {
             notes.push("knowledgeMaxFiles 为 0，已回退为 400".into());
             self.knowledge_max_files = 400;
+        }
+        if !matches!(self.prompt_version.as_str(), "v1" | "v2") {
+            notes.push(format!("promptVersion «{}» 非法，已回退为 v2", self.prompt_version));
+            self.prompt_version = "v2".into();
         }
         if self.shutdown_drain_ms > 300_000 {
             let old = self.shutdown_drain_ms;
@@ -343,6 +356,12 @@ impl Config {
         if let Some(v) = patch.get("shutdownDrainMs").and_then(|v| v.as_u64()) {
             self.shutdown_drain_ms = v;
         }
+        if let Some(v) = patch.get("snapshotEnabled").and_then(|v| v.as_bool()) {
+            self.snapshot_enabled = v;
+        }
+        if let Some(v) = patch.get("promptVersion").and_then(|v| v.as_str()) {
+            self.prompt_version = v.to_ascii_lowercase();
+        }
     }
 
     pub fn is_admin(&self, user_id: &str) -> bool {
@@ -381,3 +400,5 @@ impl SourceCursor {
         }
     }
 }
+
+

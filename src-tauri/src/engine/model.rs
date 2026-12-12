@@ -132,6 +132,9 @@ pub struct Job {
     /// Whether the stored verdict had sensitive fragments masked.
     #[serde(default)]
     pub redacted: bool,
+    /// 感知层结论：日志类型与关联风险（前端「输入关联」用）
+    #[serde(default)]
+    pub perception: Option<super::perception::Perception>,
     /// Sources the answer was derived from (knowledge path).
     #[serde(default)]
     pub citations: Vec<Citation>,
@@ -181,6 +184,7 @@ impl Job {
             message_count: 1,
             redacted: false,
             citations: vec![],
+            perception: None,
         }
     }
 }
@@ -388,9 +392,15 @@ pub fn ev_file(facts: &FileFacts) -> Value {
 }
 
 pub fn ev_tool_call(call_id: &str, name: &str, class: &str, arg: &str) -> Value {
+    ev_tool_call_src(call_id, name, class, arg, "engine")
+}
+
+/// `source` 区分「agent 通过 ACP 调用的工具」与「引擎自己的处理步骤」。
+/// 评测里 `L2.tool_calls` 只统计前者——后者恒为 1（读日志），会把指标带偏。
+pub fn ev_tool_call_src(call_id: &str, name: &str, class: &str, arg: &str, source: &str) -> Value {
     json!({
         "type": "tool_call", "callId": call_id, "name": name,
-        "toolClass": class, "arg": arg
+        "toolClass": class, "arg": arg, "source": source
     })
 }
 
@@ -459,3 +469,7 @@ pub fn ev_result(
 pub fn action(level: &str, text: &str, owner: &str) -> Value {
     json!({ "level": level, "text": text, "owner": owner })
 }
+
+
+
+

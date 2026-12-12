@@ -23,3 +23,10 @@ dist-portable/
 dist/
 agentdesk-data/
 
+# 评测/探测产物：报告是运行产物，能力画像要提交（异地交接依赖它）
+eval/runs/*
+!eval/runs/capabilities.json
+# 评测样例日志（异地跑 probe/eval 需要）
+!eval/data/
+!eval/data/*.log
+

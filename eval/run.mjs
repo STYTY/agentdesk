@@ -1,0 +1,324 @@
+/**
+ * 评测跑批器（L1 断言 + L2 指标）。
+ *
+ * 默认不调用模型、不需要标注：直接对**已落盘的快照**做断言。
+ * 这是最划算的一层——它能在每次提交时跑，且能立刻发现"证据没进 prompt"这类退化。
+ *
+ * 用法：
+ *   node eval/run.mjs                        # 读快照，出报告
+ *   node eval/run.mjs --from <dir>           # 指定快照目录
+ *   node eval/run.mjs --strict               # 有 critical 失败则退出码 1（CI 用）
+ *   node eval/run.mjs --live http://127.0.0.1:8021   # 先驱动引擎跑用例，再评测
+ *
+ * 产物：eval/runs/<ts>.json 与 <ts>.md
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/* ── 参数 ─────────────────────────────────────────────────────────── */
+
+const argv = process.argv.slice(2);
+const flag = (name) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const has = (name) => argv.includes(name);
+
+const strict = has('--strict');
+const live = flag('--live');
+const fromArg = flag('--from');
+
+function resolveSnapshotDir() {
+  if (fromArg) return path.resolve(fromArg);
+  const candidates = [
+    process.env.AGENTDESK_SNAPSHOTS,
+    path.join(root, 'workspace', 'snapshots'),
+    path.join(root, 'desk', 'workspace', 'snapshots'),
+    path.join(root, 'src-tauri', 'target', 'debug', 'workspace', 'snapshots'),
+    path.join(root, 'src-tauri', 'target', 'release', 'workspace', 'snapshots'),
+  ].filter(Boolean);
+  for (const c of candidates) if (existsSync(c)) return c;
+  return candidates[1];
+}
+
+/* ── --live：驱动引擎跑用例 ───────────────────────────────────────── */
+
+async function runLive(baseUrl) {
+  const casesDir = path.join(root, 'eval', 'cases');
+  if (!existsSync(casesDir)) {
+    console.log('[eval] 没有 eval/cases，跳过 --live');
+    return;
+  }
+  const files = readdirSync(casesDir).filter((f) => f.endsWith('.jsonl'));
+  for (const f of files) {
+    for (const line of readFileSync(path.join(casesDir, f), 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      const c = JSON.parse(line);
+      const res = await fetch(`${baseUrl}/api/chat/send`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: c.text,
+          channel: c.channel ?? '#ops-db',
+          author: c.author ?? { id: 'U-eval', name: 'eval' },
+        }),
+      });
+      console.log(`[live] ${c.id}: ${res.status}`);
+    }
+  }
+  // 等任务进入终态（客户端多会话下可能不止一个）
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    const jobs = await (await fetch(`${baseUrl}/api/jobs`)).json();
+    const active = (jobs.jobs ?? []).filter((j) => ['running', 'queued', 'matched', 'received'].includes(j.state));
+    if (active.length === 0) break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
+/* ── 断言与指标 ───────────────────────────────────────────────────── */
+
+const results = [];
+const record = (id, level, ok, detail) => results.push({ id, level, ok, detail });
+
+function analyse(snap, file) {
+  const version = snap?.prompt?.version ?? 'none';
+  const logLines = snap?.derived?.logLines ?? [];
+  const citations = snap?.derived?.citations ?? [];
+  const verdict = snap?.result?.verdict ?? '';
+  const promptText = snap?.prompt?.text ?? '';
+  const kind = snap?.derived?.kind ?? '';
+
+  /* 契约完整性 */
+  const missing = ['input', 'derived', 'prompt', 'timing', 'result'].filter((k) => !snap?.[k]);
+  record('L1.snapshot.contract', 'critical', missing.length === 0,
+    missing.length ? `缺少段落: ${missing.join(',')}` : 'ok');
+
+  /* prompt：ACP 必须原文；skill/knowledge 允许为空 */
+  if (version === 'v1') {
+    record('L1.prompt.saved', 'critical', promptText.length > 50, `${promptText.length} 字符`);
+  } else {
+    record('L1.prompt.saved', 'advisory', true, `version=${version}（不调模型，合法为空）`);
+  }
+
+  /* 日志行：有附件就必须选出行，且有界 */
+  if (kind === 'log') {
+    record('L1.loglines.present', 'critical', logLines.length > 0, `${logLines.length} 行`);
+    record('L1.loglines.bounded', 'critical', logLines.length <= 40, `${logLines.length} ≤ 40`);
+    const withLineNo = logLines.every((l) => l && l.line !== undefined && l.text !== undefined);
+    record('L1.loglines.numbered', 'critical', withLineNo, withLineNo ? 'ok' : '有行缺少 line/text');
+    const hasError = logLines.some((l) => /ERROR|FATAL|panic|Exception|Traceback/i.test(String(l.text)));
+    record('L1.loglines.has_error', 'advisory', hasError, hasError ? 'ok' : '未选中任何错误行（选行策略待改进）');
+  }
+
+  /* 结论与引用 */
+  if (verdict) {
+    const cited = /[\w./\\-]+\.\w+:\d+/.test(verdict) || /第\s*\d+\s*行/.test(verdict) || /行\s*\d+/.test(verdict);
+    record('L2.cite_rate', 'advisory', cited, cited ? '结论带引用' : '结论未引用行号/path:line');
+  }
+
+  /* 幻觉代理：结论里的"具体标识"必须能在证据中找到 */
+  const hay = [promptText, verdict, ...logLines.map((l) => l.text ?? ''), ...citations.map((c) => `${c.path}:${c.line}`)]
+    .join('\n')
+    .toLowerCase();
+  const specific = (verdict.match(/[A-Za-z][\w.-]*\d[\w.-]*|\b[A-Z]{3,}[A-Z0-9_]*\b/g) ?? [])
+    .filter((t) => t.length >= 3);
+  const unheard = specific.filter((t) => !hay.includes(t.toLowerCase()));
+  const consistency = specific.length ? 1 - unheard.length / specific.length : 1;
+  record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
+    `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
+
+  /* 知识路径必须有引用 */
+  if (kind === 'knowledge') {
+    record('L1.citations.present', 'advisory', citations.length > 0, `${citations.length} 条`);
+  }
+
+  return {
+    file: path.basename(file),
+    jobId: snap?.jobId,
+    kind,
+    promptVersion: version,
+    ttd: snap?.timing?.ttd ?? null,
+    toolCalls: snap?.timing?.toolCalls ?? 0,
+    ttfc: snap?.timing?.ttfc ?? null,
+    state: snap?.result?.state,
+  };
+}
+
+/* ── 报告 ─────────────────────────────────────────────────────────── */
+
+function summarise(rows) {
+  const nums = (pred) => rows.filter(pred).map((r) => r.ttd).filter((v) => typeof v === 'number').sort((a, b) => a - b);
+  const pct = (arr, p) => (arr.length ? arr[Math.min(arr.length - 1, Math.floor(arr.length * p))] : null);
+  const ttds = nums(() => true);
+  const withTools = rows.filter((r) => r.toolCalls > 0);
+  const ttfcTrue = rows.filter((r) => r.ttfc === true);
+
+  return {
+    snapshots: rows.length,
+    byKind: rows.reduce((m, r) => ((m[r.kind || 'unknown'] = (m[r.kind || 'unknown'] ?? 0) + 1), m), {}),
+    ttdP50: pct(ttds, 0.5),
+    ttdP95: pct(ttds, 0.95),
+    toolCallRate: rows.length ? withTools.length / rows.length : 0,
+    ttfcRate: rows.length ? ttfcTrue.length / rows.length : 0,
+  };
+}
+
+function renderMarkdown(report) {
+  const lines = [];
+  lines.push(`# 评测报告 ${report.at}`);
+  lines.push('');
+  lines.push(`快照目录：\`${report.source}\``);
+  lines.push(`样本数：${report.summary.snapshots}`);
+  lines.push('');
+  lines.push('## 指标');
+  lines.push('');
+  lines.push('| 指标 | 值 |');
+  lines.push('|---|---|');
+  lines.push(`| TTD p50 | ${report.summary.ttdP50 ?? '-'} ms |`);
+  lines.push(`| TTD p95 | ${report.summary.ttdP95 ?? '-'} ms |`);
+  lines.push(`| 有工具调用的比例 | ${(report.summary.toolCallRate * 100).toFixed(0)}% |`);
+  lines.push(`| 先结论后工具的比例 | ${(report.summary.ttfcRate * 100).toFixed(0)}% |`);
+  lines.push('');
+  lines.push('## 断言');
+  lines.push('');
+  lines.push('| 断言 | 级别 | 通过 | 通过率 | 明细 |');
+  lines.push('|---|---|---|---|---|');
+  for (const a of report.assertions) {
+    lines.push(`| ${a.id} | ${a.level} | ${a.pass}/${a.total} | ${a.total ? ((a.pass / a.total) * 100).toFixed(0) : 0}% | ${a.details.slice(0, 3).join('；')} |`);
+  }
+  if (report.capabilities) {
+    lines.push('');
+    lines.push('## ACP 能力（来自 eval/runs/capabilities.json）');
+    lines.push('');
+    lines.push('| 能力 | 支持 |');
+    lines.push('|---|---|');
+    for (const [k, v] of Object.entries(report.capabilities.supports ?? {})) {
+      lines.push(`| ${k} | ${v} |`);
+    }
+  }
+  if (report.capabilities?.environment) {
+    const e = report.capabilities.environment;
+    lines.push('');
+    lines.push('## 环境能力（来自 probe）');
+    lines.push('');
+    lines.push('| 项 | 值 |');
+    lines.push('|---|---|');
+    lines.push(`| node | ${e.node} |`);
+    lines.push(`| platform | ${e.platform} |`);
+    lines.push(`| 引擎可达 | ${e.engine?.reachable ? `是（${e.engine.mode}）` : '否'} |`);
+    lines.push(`| 知识库可用 | ${e.knowledge?.usable ? '是' : '否'} |`);
+    lines.push(`| 快照数 | ${e.snapshot?.count ?? 0} |`);
+    if (e.apis) {
+      const bad = Object.entries(e.apis).filter(([, v]) => !v.ok).map(([k]) => k);
+      lines.push(`| 接口探测 | ${bad.length ? `异常：${bad.join(', ')}` : '全部可用'} |`);
+    }
+  }
+
+  if (report.capabilities?.recommendations?.length) {
+    lines.push('');
+    lines.push('## 优化推演（按能力画像）');
+    lines.push('');
+    lines.push('| 分支 | 结论 | 阶段 | 验收 | 回退 |');
+    lines.push('|---|---|---|---|---|');
+    for (const r of report.capabilities.recommendations) {
+      lines.push(`| ${r.branch} | ${r.decision} | ${r.stage} | ${r.metric} | ${r.rollback} |`);
+    }
+  }
+
+  lines.push('');
+  lines.push('## 判定');
+  lines.push('');
+  lines.push(report.verdict);
+  return lines.join('\n');
+}
+
+/* ── main ─────────────────────────────────────────────────────────── */
+
+async function main() {
+  if (live) {
+    console.log(`[eval] --live：驱动 ${live} 跑用例…`);
+    await runLive(live);
+  }
+
+  const dir = resolveSnapshotDir();
+  if (!existsSync(dir)) {
+    console.error(`[eval] 找不到快照目录：${dir}`);
+    console.error('[eval] 先跑一次诊断（例如 POST /api/chat/demo），或用 --from 指定目录');
+    process.exit(2);
+  }
+
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => path.join(dir, f));
+  const rows = [];
+  for (const f of files) {
+    try {
+      rows.push(analyse(JSON.parse(readFileSync(f, 'utf8')), f));
+    } catch (e) {
+      record('L1.snapshot.parse', 'critical', false, `${path.basename(f)}: ${e.message}`);
+    }
+  }
+
+  // 汇总断言
+  const ids = [...new Set(results.map((r) => r.id))];
+  const assertions = ids.map((id) => {
+    const rs = results.filter((r) => r.id === id);
+    return {
+      id,
+      level: rs[0].level,
+      pass: rs.filter((r) => r.ok).length,
+      total: rs.length,
+      details: rs.filter((r) => !r.ok).map((r) => r.detail),
+    };
+  });
+
+  const criticalFails = assertions.filter((a) => a.level === 'critical' && a.pass < a.total);
+  const advisoryFails = assertions.filter((a) => a.level === 'advisory' && a.pass < a.total);
+
+  let verdict;
+  if (files.length === 0) verdict = '⚠️ 没有快照，无法评测';
+  else if (criticalFails.length) verdict = `❌ Block：${criticalFails.map((a) => a.id).join(', ')} 未通过`;
+  else if (advisoryFails.length) verdict = `✅ Pass（有 ${advisoryFails.length} 项建议项未达标）`;
+  else verdict = '✅ Pass';
+
+  // 能力探测结果（若有，且不超过 7 天）
+  let capabilities = null;
+  const capFile = path.join(root, 'eval', 'runs', 'capabilities.json');
+  if (existsSync(capFile)) {
+    capabilities = JSON.parse(readFileSync(capFile, 'utf8'));
+    const ageDays = (Date.now() - statSync(capFile).mtimeMs) / 86_400_000;
+    if (ageDays > 7) console.log(`[eval] 注意：能力探测结果已 ${ageDays.toFixed(1)} 天，建议重跑 npm run probe:acp`);
+  }
+
+  const report = {
+    at: new Date().toISOString(),
+    source: dir,
+    summary: summarise(rows),
+    assertions,
+    jobs: rows,
+    capabilities,
+    verdict,
+  };
+
+  mkdirSync(path.join(root, 'eval', 'runs'), { recursive: true });
+  const stamp = report.at.replace(/[:.]/g, '-');
+  writeFileSync(path.join(root, 'eval', 'runs', `${stamp}.json`), JSON.stringify(report, null, 2) + '\n', 'utf8');
+  writeFileSync(path.join(root, 'eval', 'runs', `${stamp}.md`), renderMarkdown(report) + '\n', 'utf8');
+
+  console.log(`\n[eval] 快照 ${report.summary.snapshots} 份  (${dir})`);
+  console.log(`[eval] TTD p50=${report.summary.ttdP50 ?? '-'}ms  p95=${report.summary.ttdP95 ?? '-'}ms`);
+  for (const a of assertions) {
+    const mark = a.pass === a.total ? '✓' : a.level === 'critical' ? '✗' : '!';
+    console.log(`  ${mark} ${a.id.padEnd(28)} ${a.pass}/${a.total}`);
+  }
+  console.log(`\n[eval] ${verdict}`);
+  console.log(`[eval] 报告：eval/runs/${stamp}.md`);
+
+  if (strict && criticalFails.length) process.exit(1);
+}
+
+main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
+

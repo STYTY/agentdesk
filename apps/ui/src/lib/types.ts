@@ -63,6 +63,29 @@ export interface Job {
   messageCount: number;
   redacted: boolean;
   citations: Citation[];
+  /** 感知层：识别到的日志类型与关联风险（后端 perception 模块） */
+  perception?: Perception | null;
+}
+
+/** 单个附件的感知结果 */
+export interface PerceptionAttachment {
+  name: string;
+  /** alert | fault | ops | blackbox | debug | unknown */
+  kind: string;
+  lines: number;
+  errors: number;
+}
+
+/** 感知层结论：类型识别 + 关联风险 */
+export interface Perception {
+  attachments: PerceptionAttachment[];
+  /** 问题关键词在日志中出现的比例（0~1），0 表示可能贴错日志 */
+  entityOverlap: number;
+  duplicatePairs: number;
+  /** 合并消息的时间跨度（毫秒） */
+  spanMs: number;
+  /** 需要人注意的风险，空数组表示看起来是一件事 */
+  risks: string[];
 }
 
 /* ── job event stream ──────────────────────────────────────────── */
@@ -392,3 +415,4 @@ export interface DecisionsResponse {
 export interface TriggerRulesResponse {
   rules: TriggerRule[];
 }
+

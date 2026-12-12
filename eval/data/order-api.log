@@ -1,0 +1,8 @@
+2026-12-11T13:57:58Z INFO  order-api boot pid=4412 version=2.4.1
+2026-12-11T13:58:01Z WARN  hikari pool order-db saturation 94% active=188 max=200
+2026-12-11T13:58:02Z ERROR remaining connection slots are reserved for superuser
+2026-12-11T13:58:03Z WARN  request trace=a3f9c1 waiting for connection elapsed=8200ms
+2026-12-11T13:58:04Z WARN  idle in transaction for 132s application_name=cron
+2026-12-11T13:58:05Z ERROR remaining connection slots are reserved for superuser
+2026-12-11T13:58:07Z ERROR request trace=a3f9c1 timed out after 12000ms
+2026-12-11T13:58:08Z INFO  http 502 request trace=a3f9c1 path=/api/orders

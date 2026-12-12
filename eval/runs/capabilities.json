@@ -1,0 +1,122 @@
+{
+  "probedAt": "2026-12-12T15:56:04.634Z",
+  "agent": null,
+  "capabilities": null,
+  "configOptions": null,
+  "supports": {},
+  "evidence": {},
+  "implications": [],
+  "acpProbedAt": "2026-12-12T15:53:39.064Z",
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "win32 x64",
+    "engine": {
+      "reachable": true,
+      "base": "http://127.0.0.1:8021",
+      "mode": "skill",
+      "policy": "never_ask",
+      "agentMode": "skill",
+      "promptVersion": "v2"
+    },
+    "workspace": {
+      "path": "C:\\Users\\70700\\Documents\\deepseek-harness\\default-workspace\\desk\\workspace",
+      "exists": true,
+      "snapshotEnabled": true
+    },
+    "knowledge": {
+      "roots": [
+        {
+          "kind": "docs",
+          "resolved": "C:\\Users\\70700\\Documents\\deepseek-harness\\default-workspace\\desk\\docs"
+        }
+      ],
+      "sampleHit": 3,
+      "usable": true
+    },
+    "snapshot": {
+      "dir": "C:\\Users\\70700\\Documents\\deepseek-harness\\default-workspace\\desk\\workspace\\snapshots",
+      "exists": true,
+      "count": 3
+    },
+    "apis": {
+      "/api/health": {
+        "ok": true,
+        "status": 200,
+        "ms": 0
+      },
+      "/api/config": {
+        "ok": true,
+        "status": 200,
+        "ms": 2
+      },
+      "/api/schema": {
+        "ok": true,
+        "status": 200,
+        "ms": 0
+      },
+      "/api/logs": {
+        "ok": true,
+        "status": 200,
+        "ms": 3
+      },
+      "/api/knowledge/health": {
+        "ok": true,
+        "status": 200,
+        "ms": 0
+      },
+      "/api/candidates": {
+        "ok": false,
+        "status": 404,
+        "ms": 1
+      }
+    },
+    "logFormats": [
+      {
+        "file": "order-api.log",
+        "kind": "debug"
+      }
+    ]
+  },
+  "recommendations": [
+    {
+      "branch": "引擎",
+      "decision": "可达（skill）",
+      "stage": "P0",
+      "metric": "eval 能跑",
+      "rollback": "—",
+      "risk": "连不上就没有任何指标"
+    },
+    {
+      "branch": "知识库",
+      "decision": "可用",
+      "stage": "P1",
+      "metric": "L2.cite_rate ≥ 80%",
+      "rollback": "docsDir=null",
+      "risk": "配了目录但检索为空是常见故障"
+    },
+    {
+      "branch": "快照",
+      "decision": "已有 3 份",
+      "stage": "P0",
+      "metric": "能产出基线",
+      "rollback": "snapshotEnabled=false",
+      "risk": "没有快照就无法评测"
+    },
+    {
+      "branch": "日志格式",
+      "decision": "debug",
+      "stage": "P4",
+      "metric": "每类 parser 命中",
+      "rollback": "—",
+      "risk": "真实格式与样例不符时 parser 要重写"
+    },
+    {
+      "branch": "ACP 能力",
+      "decision": "未探测（--env-only 不调模型）",
+      "stage": "P2/P3/P7",
+      "metric": "—",
+      "rollback": "—",
+      "risk": "需要时跑不带参数的 probe"
+    }
+  ]
+}

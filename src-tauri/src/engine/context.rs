@@ -1,0 +1,392 @@
+//! 证据包（P1）。
+//!
+//! 之前 prompt 里只有「技能描述 + 日志前 40 行」——**前 40 行不一定是问题所在**，
+//! 而我们已经算出来的技能命中、知识引用、错误行排序全都白扔了。
+//!
+//! 这里把它们组装成一份紧凑的证据包：
+//!
+//! ```text
+//! 现象摘要 / 技能命中（含次数与严重度）/ 按异常度排序的关键日志行（带行号）
+//! / 代码与文档引用 / 可用工具 / 约束
+//! ```
+//!
+//! 三条设计原则：
+//! 1. **排序而不是截断**：优先 ERROR/FATAL/堆栈 + 命中技能正则的行，并带 ±1 上下文
+//! 2. **给行号**：结论必须能引用具体行，`L2.cite_rate` 才可能上去
+//! 3. **约束写事实**：不承诺"写操作会被拦"（实测策略引擎可能根本没被询问）
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::model::{Citation, Finding, Skill};
+use super::{knowledge, skills, Engine};
+
+/// 送给模型的关键日志行上限
+pub const MAX_LOG_LINES: usize = 20;
+/// 知识引用上限
+pub const MAX_CITATIONS: usize = 5;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLine {
+    /// 原始文件中的行号（1 起）
+    pub line: u32,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextPack {
+    pub summary: String,
+    pub question: String,
+    pub findings: Vec<Finding>,
+    pub log_lines: Vec<LogLine>,
+    pub citations: Vec<Citation>,
+    /// 日志总行数
+    pub log_total: usize,
+    /// 日志中的错误行数（用于提示"全貌"）
+    pub log_errors: usize,
+    /// 检索耗时（毫秒），进快照做 L2
+    pub kb_ms: Option<i64>,
+    pub tools: Vec<String>,
+}
+
+fn is_error(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    ["error", "fatal", "panic", "exception", "traceback", "timeout", "refused"]
+        .iter()
+        .any(|k| lower.contains(k))
+}
+
+fn is_warn(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("warn")
+}
+
+/// 按异常度给日志行排序，返回带原始行号的子集。
+///
+/// 打分：ERROR/致命类 5 分，命中技能正则 4 分，与问题词重叠 2 分，WARN 1 分。
+/// 选中行会带上 ±1 行上下文（单独的堆栈行没有意义）。
+pub fn rank_lines(skill: &Skill, log: &str, question: &str, k: usize) -> Vec<LogLine> {
+    let all: Vec<&str> = log.lines().collect();
+    if all.is_empty() || k == 0 {
+        return vec![];
+    }
+
+    let patterns: Vec<Regex> = skill
+        .steps
+        .iter()
+        .filter_map(|s| Regex::new(&s.pattern).ok())
+        .collect();
+
+    let terms: Vec<String> = question
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|t| t.chars().count() >= 2)
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
+
+    let mut scored: Vec<(usize, u32)> = all
+        .iter()
+        .enumerate()
+        .map(|(i, raw)| {
+            let mut score = 0;
+            if is_error(raw) {
+                score += 5;
+            }
+            if patterns.iter().any(|p| p.is_match(raw)) {
+                score += 4;
+            }
+            let lower = raw.to_ascii_lowercase();
+            if terms.iter().any(|t| lower.contains(t)) {
+                score += 2;
+            }
+            if is_warn(raw) {
+                score += 1;
+            }
+            (i, score)
+        })
+        .collect();
+
+    let mut picked: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    for (idx, score) in scored.iter() {
+        if *score == 0 || picked.len() >= k {
+            break;
+        }
+        picked.insert(*idx);
+    }
+
+    if picked.is_empty() {
+        // 整段日志没有明显异常：退回前 k 行，保证模型至少看到开头
+        return all
+            .iter()
+            .take(k)
+            .enumerate()
+            .map(|(i, t)| LogLine {
+                line: i as u32 + 1,
+                text: (*t).to_string(),
+            })
+            .collect();
+    }
+
+    // ±1 行上下文，避免只给一行孤立的堆栈
+    let mut with_ctx: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    for idx in picked.iter() {
+        for d in [idx.saturating_sub(1), *idx, idx + 1] {
+            if d < all.len() {
+                with_ctx.insert(d);
+            }
+        }
+    }
+
+    let cap = k * 2;
+    with_ctx
+        .iter()
+        .take(cap)
+        .map(|i| LogLine {
+            line: *i as u32 + 1,
+            text: all[*i].to_string(),
+        })
+        .collect()
+}
+
+/// 组装证据包。知识检索失败不影响主流程（引用为空即可）。
+pub fn build(engine: &Engine, skill: &Skill, question: &str, log: &str) -> ContextPack {
+    let started = super::model::now_ms();
+    let findings = skills::analyze(skill, log);
+
+    // 检索词 = 问题 + 技能名（技能名通常就是故障域，如"连接池耗尽"）
+    let query = if question.trim().is_empty() {
+        format!("{} {}", skill.name, skill.description)
+    } else {
+        format!("{} {}", question, skill.name)
+    };
+    let citations = knowledge::search(engine, &query, MAX_CITATIONS);
+    let kb_ms = super::model::now_ms() - started;
+
+    let log_total = log.lines().count();
+    let log_errors = log.lines().filter(|l| is_error(l)).count();
+    let log_lines = rank_lines(skill, log, question, MAX_LOG_LINES);
+
+    ContextPack {
+        summary: if question.trim().is_empty() {
+            format!("{}（无用户描述，仅提供日志）", skill.name)
+        } else {
+            question.chars().take(500).collect()
+        },
+        question: question.to_string(),
+        findings,
+        log_lines,
+        citations,
+        log_total,
+        log_errors,
+        kb_ms: Some(kb_ms),
+        // 只列只读工具：写操作是否被拦取决于 agent，不在这里承诺
+        tools: vec![
+            "read：读取文件".into(),
+            "grep：按正则检索".into(),
+            "glob：列出文件".into(),
+            "bash：只读命令（ls/df/ps/journalctl 等）".into(),
+        ],
+    }
+}
+
+/// 渲染成 prompt。`version` 决定用 v2（证据包）还是 v1（旧格式）。
+pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
+    if version != "v2" {
+        return render_v1(pack, skill);
+    }
+
+    let hits = if pack.findings.is_empty() {
+        "- （无规则命中，日志里可能没有本技能已知的特征）".to_string()
+    } else {
+        pack.findings
+            .iter()
+            .map(|f| format!("- {} · 命中 {} 次 · 严重度 {}", f.title, f.hits, f.severity))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let logs = if pack.log_lines.is_empty() {
+        "（没有可用的日志行）".to_string()
+    } else {
+        pack.log_lines
+            .iter()
+            .map(|l| format!("{}: {}", l.line, l.text))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let cites = if pack.citations.is_empty() {
+        "- （未检索到相关文档或代码）".to_string()
+    } else {
+        pack.citations
+            .iter()
+            .map(|c| {
+                format!(
+                    "- {}:{} — {}",
+                    c.path,
+                    c.line,
+                    c.snippet.chars().take(160).collect::<String>()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let guidance = if skill.prompt.is_empty() {
+        "请依据日志证据给出根因与按优先级排序的处理建议。".to_string()
+    } else {
+        skill.prompt.clone()
+    };
+
+    format!(
+        "你正在执行一次生产故障诊断。\n\
+         \n## 现象\n{summary}\n\
+         \n## 已知特征（确定性分析结果，可信）\n{hits}\n\
+         \n## 关键日志（按异常度排序，已选中 {shown} 行；全文 {total} 行，其中错误行 {errors} 行；行首数字为原始行号）\n```\n{logs}\n```\n\
+         \n## 参考资料（在代码/文档中检索到）\n{cites}\n\
+         \n## 可用工具\n{tools}\n\
+         \n## 约束\n\
+         - 当前工作目录是临时沙箱，只包含本次诊断的日志副本。\n\
+         - 请只用只读方式分析；确需写操作时先说明理由并停止，等待人工确认。\n\
+         - 工具调用不保证被拦截，请自行遵守只读约束。\n\
+         \n## 要求\n{guidance}\n\
+         - 结论必须引用具体日志行号（如「第 12 行」），或参考资料里的 `path:line`。\n",
+        summary = pack.summary,
+        hits = hits,
+        shown = pack.log_lines.len(),
+        total = pack.log_total,
+        errors = pack.log_errors,
+        logs = logs,
+        cites = cites,
+        tools = pack
+            .tools
+            .iter()
+            .map(|t| format!("- {t}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        guidance = guidance,
+    )
+}
+
+/// v1：保留旧格式，用于 A/B 对比与回退。
+fn render_v1(pack: &ContextPack, skill: &Skill) -> String {
+    let excerpt = pack
+        .log_lines
+        .iter()
+        .map(|l| l.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let guidance = if skill.prompt.is_empty() {
+        "请依据日志证据给出根因与按优先级排序的处理建议。只做只读分析，不要修改任何文件，也不要执行任何写操作。".to_string()
+    } else {
+        skill.prompt.clone()
+    };
+    format!(
+        "你正在执行一次生产故障诊断。\n\n## 诊断技能\n{}\n{}\n\n## 技能判定的已知特征\n{}\n\n## 日志\n```\n{}\n```\n\n## 要求\n{}\n注意：工具调用不保证被拦截，请自行遵守只读约束。",
+        skill.name,
+        skill.description,
+        skill
+            .steps
+            .iter()
+            .map(|s| format!("- {}: {}", s.title, s.message))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        excerpt,
+        guidance
+    )
+}
+
+/// 供快照使用：把选中的日志行转成 JSON
+pub fn log_lines_json(pack: &ContextPack) -> Vec<Value> {
+    pack.log_lines
+        .iter()
+        .map(|l| json!({ "line": l.line, "text": l.text }))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::model::SkillStep;
+
+    fn skill() -> Skill {
+        Skill {
+            id: "t".into(),
+            name: "连接池".into(),
+            description: "d".into(),
+            matches: vec!["连接池".into()],
+            steps: vec![SkillStep {
+                id: "s1".into(),
+                title: "槽位耗尽".into(),
+                pattern: r"remaining connection slots".into(),
+                severity: "critical".into(),
+                message: "m".into(),
+            }],
+            prompt: String::new(),
+        }
+    }
+
+    #[test]
+    fn ranking_prefers_error_lines_and_keeps_line_numbers() {
+        let log = "INFO boot\nINFO ping\nERROR remaining connection slots are reserved\nINFO tick\n";
+        let picked = rank_lines(&skill(), log, "连接池", 5);
+        assert!(
+            picked.iter().any(|l| l.line == 3 && l.text.contains("remaining")),
+            "必须选中错误行且带原始行号: {picked:?}"
+        );
+        assert!(picked.iter().all(|l| l.line >= 1 && l.line <= 4));
+    }
+
+    #[test]
+    fn ranking_falls_back_to_head_when_no_signal() {
+        let log = "INFO a\nINFO b\nINFO c\n";
+        let picked = rank_lines(&skill(), log, "无关问题", 2);
+        assert_eq!(picked.len(), 2);
+        assert_eq!(picked[0].line, 1);
+    }
+
+    #[test]
+    fn ranking_respects_the_cap() {
+        let mut log = String::new();
+        for i in 0..200 {
+            log.push_str(&format!("ERROR line {i}\n"));
+        }
+        let picked = rank_lines(&skill(), &log, "x", 20);
+        assert!(picked.len() <= 40, "上下文扩展后不得超过 2k: {}", picked.len());
+    }
+
+    #[test]
+    fn v2_prompt_contains_every_required_section() {
+        let pack = ContextPack {
+            summary: "接口 502".into(),
+            question: "接口 502".into(),
+            findings: vec![],
+            log_lines: vec![LogLine { line: 12, text: "ERROR boom".into() }],
+            citations: vec![],
+            log_total: 100,
+            log_errors: 3,
+            kb_ms: Some(5),
+            tools: vec!["read".into()],
+        };
+        let p = render(&pack, &skill(), "v2");
+        for marker in ["## 现象", "## 已知特征", "## 关键日志", "## 参考资料", "## 可用工具", "## 约束", "## 要求"] {
+            assert!(p.contains(marker), "prompt 缺 {marker}");
+        }
+        assert!(p.contains("12: ERROR boom"), "必须带行号");
+        assert!(
+            p.contains("工具调用不保证被拦截"),
+            "约束必须是事实，不能承诺拦截"
+        );
+    }
+
+    #[test]
+    fn v1_still_renders_for_rollback() {
+        let pack = ContextPack::default();
+        let p = render(&pack, &skill(), "v1");
+        assert!(p.contains("## 诊断技能"));
+        assert!(!p.contains("## 可用工具"));
+    }
+}

@@ -290,3 +290,22 @@ export function setLogLevel(level: LogLevel): Promise<{ ok: boolean; level: LogL
   });
 }
 
+/* ── 配置（系统页展示优化开关） ───────────────────────────────── */
+
+export interface ConfigView {
+  promptVersion?: string;
+  snapshotEnabled?: boolean;
+  agentMode?: string;
+  logLevel?: string;
+  docsDir?: string | null;
+}
+
+export interface ConfigResponse {
+  config: ConfigView;
+  workspace: string;
+  skillsDir?: string | null;
+}
+
+export function fetchConfig(): Promise<ConfigResponse> {
+  return request<ConfigResponse>('/api/config');
+}

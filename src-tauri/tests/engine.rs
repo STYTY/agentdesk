@@ -1002,6 +1002,80 @@ mod pipeline {
     }
 
     #[test]
+    fn every_terminal_job_leaves_a_snapshot() {
+        // 快照是评测与离线重放的共同输入，缺了它，任何"有没有变好"都无法判断。
+        let dir = temp_dir("snapshot");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/order-api.log"), LOG).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        e.ingest(job_with_log(&e, "m1", "order-api.log"));
+        e.flush_conversations();
+
+        let job = e.db.jobs().into_iter().next().expect("应创建任务");
+        let done = wait_for_terminal(&e, &job.id, 12_000);
+        assert_eq!(done.state, JobState::Done);
+
+        let path = dir.join("snapshots").join(format!("{}.json", job.id));
+        let listed: Vec<String> = std::fs::read_dir(dir.join("snapshots"))
+            .map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect())
+            .unwrap_or_default();
+        assert!(
+            path.is_file(),
+            "终态必须落快照: {}（目录内容: {:?}，state={}）",
+            path.display(),
+            listed,
+            done.state.as_str()
+        );
+
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+
+        assert_eq!(v["schemaVersion"], 1);
+        assert_eq!(v["jobId"], job.id);
+        for section in ["input", "derived", "prompt", "timing", "result"] {
+            assert!(!v[section].is_null(), "快照缺少 {section} 段");
+        }
+        // skill 模式不调模型 → prompt 为空是**合法**的；ACP 模式必须原文保存
+        let version = v["prompt"]["version"].as_str().unwrap();
+        assert!(
+            ["skill", "v1", "knowledge"].contains(&version),
+            "未知的 prompt 版本: {version}"
+        );
+        if version == "v1" {
+            assert!(
+                v["prompt"]["text"].as_str().unwrap().chars().count() > 50,
+                "ACP 模式必须保存 prompt 原文，否则无法离线重放"
+            );
+        }
+        // 选中的日志行必须带行号
+        let lines = v["derived"]["logLines"].as_array().unwrap();
+        assert!(!lines.is_empty(), "应记录选中的日志行");
+        assert!(lines[0].get("line").is_some() && lines[0].get("text").is_some());
+        assert!(v["timing"].get("ttfc").is_some(), "缺 ttfc");
+        assert_eq!(v["result"]["state"], "done");
+    }
+
+    #[test]
+    fn snapshot_can_be_disabled_by_config() {
+        let dir = temp_dir("snapshot-off");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/order-api.log"), LOG).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({ "snapshotEnabled": false }));
+        e.ingest(job_with_log(&e, "m1", "order-api.log"));
+        e.flush_conversations();
+
+        let job = e.db.jobs().into_iter().next().unwrap();
+        wait_for_terminal(&e, &job.id, 12_000);
+        let path = dir.join("snapshots").join(format!("{}.json", job.id));
+        assert!(!path.is_file(), "关闭后不应落盘");
+    }
+
+    #[test]
     fn draining_waits_for_running_jobs() {
         let e = engine("drain");
         // nothing running → returns immediately
@@ -1107,4 +1181,6 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
+
+
 

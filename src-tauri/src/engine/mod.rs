@@ -5,6 +5,7 @@ pub mod access;
 pub mod acp;
 pub mod commands;
 pub mod config;
+pub mod context;
 pub mod conversation;
 pub mod db;
 pub mod error;
@@ -13,11 +14,13 @@ pub mod knowledge;
 pub mod logging;
 pub mod migrate;
 pub mod model;
+pub mod perception;
 pub mod policy;
 pub mod restart;
 pub mod rules;
 pub mod sink;
 pub mod skills;
+pub mod snapshot;
 pub mod source;
 pub mod trigger;
 pub mod update;
@@ -89,6 +92,9 @@ pub struct Engine {
     pub config_notes: Mutex<Vec<String>>,
     /// Appends every record to `workspace/logs/agentdesk.jsonl` with rotation.
     pub logger: Arc<logging::Logger>,
+    /// Prompt/证据的暂存区，任务终态时取出写进快照。
+    /// 放内存而不是 Job 里，避免 Job 列表接口带上整段 prompt。
+    pub captures: Mutex<HashMap<String, snapshot::Capture>>,
 }
 
 impl Engine {
@@ -177,6 +183,7 @@ impl Engine {
             paused: AtomicFlag::new(false),
             config_notes: Mutex::new(config_notes),
             logger,
+            captures: Mutex::new(HashMap::new()),
         });
 
         // Anything that was running when the previous process died will never
@@ -394,6 +401,18 @@ impl Engine {
         );
     }
 
+    /// 记录本次任务的 prompt 与选中的日志行，供快照使用。
+    pub fn remember_capture(&self, job_id: &str, cap: snapshot::Capture) {
+        self.captures
+            .lock()
+            .unwrap()
+            .insert(job_id.to_string(), cap);
+    }
+
+    pub fn take_capture(&self, job_id: &str) -> Option<snapshot::Capture> {
+        self.captures.lock().unwrap().remove(job_id)
+    }
+
     /// Structured log: file + SQLite + live SSE, in that order.
     pub fn log_ctx(
         &self,
@@ -527,7 +546,10 @@ impl Engine {
         job.duration_ms = Some(job.finished_at.unwrap_or(0) - job.created_at);
         job.progress = 1.0;
         job.state = final_state;
-        self.touch_job(&job);
+
+        // 快照必须在「终态对外可见」之前写好：外部（eval / UI / 轮询脚本）
+        // 看到 done 就应当能读到快照，否则是竞态。
+        snapshot::write(&self, &job, &conv);
 
         let settle = if final_state == JobState::Done {
             "recovered"
@@ -561,6 +583,10 @@ impl Engine {
         // hand the conclusion back to chat — a diagnosis nobody sees is useless
         sink::deliver_all(&self, &job);
 
+        // 终态最后才对外可见：DB 里出现 done 时，快照与回写都已经完成。
+        // 之前顺序反了，导致「看到 done 立刻读 outbox/快照」会偶发读不到。
+        self.touch_job(&job);
+
         self.active.lock().unwrap().remove(&job_id);
         self.log(
             "info",
@@ -577,6 +603,7 @@ impl Engine {
         /* 1. attachments → parsed facts */
         let mut log_text = String::new();
         let mut log_name = String::new();
+        let mut files: Vec<(String, String)> = Vec::new();
 
         for att in &conv.attachments() {
             let path = self.workspace.join(&att.path);
@@ -591,7 +618,11 @@ impl Engine {
             let facts = skills::parse_file(&att.name, &att.path, &content);
             self.emit(job_id, ev_file(&facts));
             self.emit(job_id, ev_state(JobState::Matched));
-            log_text = content;
+            files.push((att.name.clone(), content.clone()));
+            if !log_text.is_empty() {
+                log_text.push('\n');
+            }
+            log_text.push_str(&content);
             log_name = att.name.clone();
         }
 
@@ -602,6 +633,7 @@ impl Engine {
         if log_text.is_empty() {
             return self.run_knowledge(job_id, conv, cancel);
         }
+
 
         /* 2. the agent reasons about context and decides to diagnose */
         let reason = format!(
@@ -664,12 +696,49 @@ impl Engine {
             j.progress = 0.55;
         });
 
+        /* 4.5 感知：日志类型 + 关联风险 */
+        let perception = perception::analyze(conv, &files, &log_text);
+        for risk in &perception.risks {
+            self.emit(job_id, ev_notice("warn", risk.clone()));
+        }
+        if !perception.risks.is_empty() {
+            self.log_ctx(
+                logging::Level::Warn,
+                "perception",
+                "input association risks detected",
+                Some(job_id),
+                None,
+                json!({ "risks": perception.risks, "attachments": perception.attachments }),
+            );
+        }
+
+        /* 4.6 证据包：排序后的日志行 + 技能命中 + 知识引用 + 只读工具 */
+        let question = conv.text();
+        let pack = context::build(self, &skill, &question, &log_text);
+        let is_acp = self.mode() == AgentMode::Opencode;
+        let version = self.config().prompt_version.clone();
+        self.remember_capture(
+            job_id,
+            snapshot::Capture {
+                version: if is_acp { version.clone() } else { "skill".into() },
+                text: if is_acp {
+                    context::render(&pack, &skill, &version)
+                } else {
+                    String::new()
+                },
+                log_lines: context::log_lines_json(&pack),
+                kb_ms: pack.kb_ms,
+                perception: Some(perception.clone()),
+                citations: pack.citations.clone(),
+            },
+        );
+
         if cancel.load(Ordering::SeqCst) {
             return Ok(JobState::Canceled);
         }
 
         /* 5. optional real ACP turn */
-        if self.mode() == AgentMode::Opencode && !self.run_acp(job_id, &skill, &log_text, cancel) {
+        if self.mode() == AgentMode::Opencode && !self.run_acp(job_id, &skill, &pack, cancel) {
             self.emit(
                 job_id,
                 ev_notice(
@@ -706,7 +775,7 @@ impl Engine {
             .collect();
 
         let note = format!(
-            "确定性 skill「{}」产出，{} 步规则命中 {} 项；never-ask 策略下写操作全部自动拒绝，0 次人工介入。",
+            "确定性 skill「{}」产出，{} 步规则命中 {} 项；只读约束由沙箱工作目录保证（agent 未上报的写操作不会进入策略统计）。",
             skill.name,
             skill.steps.len(),
             findings.len()
@@ -730,12 +799,31 @@ impl Engine {
             ),
         );
 
+        // 结论带上使用的日志行号：既可复核，也是 cite_rate 的来源
+        let cited: Vec<String> = pack
+            .log_lines
+            .iter()
+            .filter(|l| {
+                let t = l.text.to_ascii_lowercase();
+                t.contains("error") || t.contains("fatal") || t.contains("panic")
+            })
+            .take(3)
+            .map(|l| format!("第 {} 行", l.line))
+            .collect();
+        let root = if cited.is_empty() {
+            root
+        } else {
+            format!("{}（依据日志 {}）", root, cited.join("、"))
+        };
+
         self.patch_job(job_id, |j| {
             j.verdict = Some(root);
             j.severity = Some(severity.to_string());
             j.progress = 1.0;
             j.redacted = was_redacted;
             j.kind = "log".into();
+            j.perception = Some(perception);
+            j.citations = pack.citations.clone();
         });
 
         Ok(JobState::Done)
@@ -749,6 +837,18 @@ impl Engine {
         cancel: &AtomicBool,
     ) -> Result<JobState, String> {
         let question = conv.text();
+    // 咨询路径没有 prompt 组装，但快照仍要记录"问题是什么"，便于评测检索质量
+    self.remember_capture(
+        job_id,
+        snapshot::Capture {
+            version: "knowledge".into(),
+            text: question.clone(),
+            log_lines: Vec::new(),
+            kb_ms: None,
+            perception: None,
+            citations: Vec::new(),
+        },
+    );
 
         self.emit(
             job_id,
@@ -854,7 +954,7 @@ impl Engine {
         self: &Arc<Self>,
         job_id: &str,
         skill: &Skill,
-        log_text: &str,
+        pack: &context::ContextPack,
         cancel: &AtomicBool,
     ) -> bool {
         let Some((program, base_args)) = self.acp_command() else {
@@ -868,7 +968,9 @@ impl Engine {
         }
         .to_string_lossy()
         .to_string();
-        let prompt = build_prompt(skill, log_text);
+        // 证据包在 run_turn 里已经组装并记进快照，这里只负责渲染
+        let version = self.config().prompt_version.clone();
+        let prompt = context::render(pack, skill, &version);
 
         let on_update: acp::UpdateHandler = {
             let engine = Arc::clone(self);
@@ -1017,7 +1119,7 @@ impl Engine {
                     .map(String::from)
                     .unwrap_or_else(|| raw.to_string());
                 let class = policy::tool_class(&title, &arg).to_string();
-                self.emit(job_id, ev_tool_call(&id, &title, &class, &arg));
+                self.emit(job_id, ev_tool_call_src(&id, &title, &class, &arg, "agent"));
             }
             "tool_call_update" => {
                 let id = u
@@ -1345,28 +1447,6 @@ impl Engine {
     }
 }
 
-fn build_prompt(skill: &Skill, log_text: &str) -> String {
-    let excerpt: String = log_text.lines().take(40).collect::<Vec<_>>().join("\n");
-    let guidance = if skill.prompt.is_empty() {
-        "请依据日志证据给出根因与按优先级排序的处理建议。只做只读分析，不要修改任何文件，也不要执行任何写操作。".to_string()
-    } else {
-        skill.prompt.clone()
-    };
-    format!(
-        "你正在执行一次生产故障诊断。\n\n## 诊断技能\n{}\n{}\n\n## 技能判定的已知特征\n{}\n\n## 日志\n```\n{}\n```\n\n## 要求\n{}\n注意：任何写操作都会被策略引擎拒绝，请只用只读方式取证。",
-        skill.name,
-        skill.description,
-        skill
-            .steps
-            .iter()
-            .map(|s| format!("- {}: {}", s.title, s.message))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        excerpt,
-        guidance
-    )
-}
-
 fn new_job_id(db: &db::Db) -> String {
     let next = db
         .kv_get("job_seq")
@@ -1527,3 +1607,13 @@ pub fn run_rollback() {
         }
     }
 }
+
+
+
+
+
+
+
+
+
+

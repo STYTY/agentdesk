@@ -55,6 +55,19 @@ pm ci / --locked、有意升级流程 | 要保证装出同样东西的人 |
 | [extending.md](extending.md) | 9 个扩展点的具体操作 + 3 条不变量 + 目录职责速查 | 二次开发 |
 | [framework-research.md](framework-research.md) | 为什么不用现成模板 / 现成 ACP 客户端调研 | 做技术决策的人 |
 
+## 规划与实测
+
+| 文档 | 内容 | 读者 |
+|---|---|---|
+| **[handbook.md](handbook.md)** | **实施手册**：先探什么、能改/不能改、怎么验证、常见任务配方、交接清单 | **动手的人先读这份** |
+| **[optimization.md](optimization.md)** | **完整实施入口**：目标、实测约束、度量标准、五块核心设计、P0–P8 路线 | 要动手的人 |
+| [roadmap.md](roadmap.md) | 能力演进方向：三档触发、上下文包、Incident、知识图谱 | 定方向的人 |
+| [research-latency.md](research-latency.md) | 业界怎么解决「想太多」与「没先验」，47 条引用 + 可信度分级 | 要外部依据的人 |
+| [optimization-plan.md](optimization-plan.md) | P0–P8 执行级路线：改动点、验收、回退、风险 | 要动手的人 |
+| [eval.md](eval.md) | 评测标准：L0–L3 分层、指标 ID、判定规则、阈值 | 要做验收的人 |
+| [log-analysis.md](log-analysis.md) | 多日志（操作/告警/黑匣子/故障/debug）定位分析设计 | 做诊断链路的人 |
+| [acp-findings.md](acp-findings.md) | **本地实测**：并行能力、子 agent 可见性、策略引擎边界 | 做架构决策的人 |
+
 ---
 
 ## 三条最容易踩的约定

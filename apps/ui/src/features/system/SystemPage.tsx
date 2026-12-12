@@ -6,7 +6,7 @@ import { Empty, SkeletonRows } from '@/components/ui/Empty';
 import { useSystemQuery } from './useSystem';
 import { useAgentQuery, useSetAgentMode } from '@/features/agent/useAgent';
 import { useQuery } from '@tanstack/react-query';
-import { fetchSchema } from '@/lib/api';
+import { fetchConfig, fetchSchema } from '@/lib/api';
 import { formatClock, formatElapsed, formatNumber, relativeTime } from '@/lib/format';
 
 export function SystemPage() {
@@ -14,6 +14,7 @@ export function SystemPage() {
   const agent = useAgentQuery();
   const setMode = useSetAgentMode();
   const schema = useQuery({ queryKey: ['schema'], queryFn: fetchSchema, refetchInterval: 15_000 });
+  const cfg = useQuery({ queryKey: ['config'], queryFn: fetchConfig, refetchInterval: 15_000 });
 
   if (isLoading) {
     return (
@@ -372,6 +373,32 @@ export function SystemPage() {
         </Card>
 
         <Card>
+          <CardHeader title="优化开关" sub="异地调参前先确认这几个值" />
+          <div className="health">
+            <div className="h-row">
+              <span className="h-row__k">prompt 模板</span>
+              <span className="h-row__v mono">{cfg.data?.config.promptVersion ?? '-'}</span>
+              <span className="h-row__ok">v2 = 证据包</span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">诊断快照</span>
+              <span className="h-row__v">{cfg.data?.config.snapshotEnabled ? '开启' : '关闭'}</span>
+              <span className="h-row__ok">评测依赖</span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">agent 模式</span>
+              <span className="h-row__v mono">{cfg.data?.config.agentMode ?? '-'}</span>
+              <span className="h-row__ok">skill / opencode</span>
+            </div>
+            <div className="h-row">
+              <span className="h-row__k">日志级别</span>
+              <span className="h-row__v mono">{cfg.data?.config.logLevel ?? '-'}</span>
+              <span className="h-row__ok">{cfg.data?.workspace ? '数据目录已解析' : '数据目录未知'}</span>
+            </div>
+          </div>
+        </Card>
+
+        <Card>
           <CardHeader title="引擎信息" />
           <div className="health">
             <div className="h-row">
@@ -400,3 +427,4 @@ export function SystemPage() {
     </div>
   );
 }
+
