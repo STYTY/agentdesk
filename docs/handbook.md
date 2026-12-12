@@ -482,6 +482,7 @@ npm run eval                                           # 断言 + 报告
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
 | 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |`n| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
+| logpack | `logpackEnabled`（默认 true） |
 | 评测 | `snapshotEnabled` |
 
 ### 5.2 加一个配置项（三步）
@@ -553,9 +554,16 @@ npm run eval -- --from <旧快照目录>
 
 ## 8. 任务配方
 
-### 8.1 加一个日志 parser
+### 8.1 加一个日志 parser（P4 已落地）
 
-`logpack/parsers/` 新建 → 注册到 `logpack/mod.rs` → `eval/data/` 放样例 + 单测断言行数/错误数 → `npm run check`。
+现在只有 `engine/logpack/mod.rs` 一个文件，五类格式共用一套解析（按 `Format` 分派）。加一种格式：
+
+1. 在 `Format` 里加变体，并在 `detect()` 里加识别规则（文件名 → 内容特征 → 兜底）
+2. 在 `parse()` 的 `match format` 里加分支：填 `ts`/`level`/`text`
+3. `eval/data/` 放一份真实样例，`logpack::tests` 加断言（行数、时间戳、关联键）
+4. `npm run check`，再看 `npm run eval` 的 `L1.logpack.present`
+
+**别做的事**：不要在 `detect()` 里放宽到"含冒号就算 key:value"——时间戳 `2026-12-11T13:58:03Z` 也含冒号，会整份日志被误判成黑匣子（已踩过，`looks_like_kv` 就是为此加的）。
 解析失败必须进 `meta.omitted`，**不静默丢弃**。
 
 ### 8.2 改 prompt 模板
@@ -614,6 +622,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

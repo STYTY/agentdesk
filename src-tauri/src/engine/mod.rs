@@ -7,6 +7,7 @@ pub mod commands;
 pub mod config;
 pub mod context;
 pub mod gate;
+pub mod logpack;
 pub mod triage;
 pub mod conversation;
 pub mod db;
@@ -867,7 +868,7 @@ impl Engine {
 
         /* 4.6 证据包：排序后的日志行 + 技能命中 + 知识引用 + 只读工具 */
         let question = conv.text();
-        let pack = context::build(self, &skill, &question, &log_text);
+        let pack = context::build(self, &skill, &question, &log_text, &files);
         let is_acp = self.mode() == AgentMode::Opencode;
         let version = self.config().prompt_version.clone();
         self.remember_capture(
@@ -883,6 +884,7 @@ impl Engine {
                 kb_ms: pack.kb_ms,
                 perception: Some(perception.clone()),
                 citations: pack.citations.clone(),
+                logpack: pack.logpack.clone(),
             },
         );
 
@@ -1000,6 +1002,7 @@ impl Engine {
             kb_ms: None,
             perception: None,
             citations: Vec::new(),
+            logpack: None,
         },
     );
 
@@ -1760,6 +1763,9 @@ pub fn run_rollback() {
         }
     }
 }
+
+
+
 
 
 

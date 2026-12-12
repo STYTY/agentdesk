@@ -1149,6 +1149,78 @@ mod pipeline {
 
     #[test]
     #[test]
+    #[test]
+    fn logpack_parses_two_sources_into_a_timeline() {
+        let dir = temp_dir("logpack");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "2026-12-11T13:58:01Z ERROR req=abc123 timeout\n2026-12-11T13:58:03Z ERROR req=abc123 again\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("logs/alerts.json"),
+            r#"{"labels":{"alertname":"ConnPoolDown","severity":"critical"},"annotations":{"summary":"pool exhausted"},"startsAt":"2026-12-11T13:58:02Z"}"#.to_string() + "\n",
+        )
+        .unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = job_with_log(&e, "lp", "app.log");
+        m.attachments.push(Attachment {
+            name: "alerts.json".into(),
+            path: "logs/alerts.json".into(),
+            size_bytes: 100,
+            mime: "application/json".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 1);
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done);
+
+        let path = dir.join(format!("snapshots/{}.json", done.id));
+        let raw = std::fs::read_to_string(&path).expect("snapshot");
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let lp = &v["derived"]["logpack"];
+        let formats = lp["formats"].as_array().expect("formats");
+        assert_eq!(formats.len(), 2, "两个附件都要被识别");
+        let names: Vec<String> = formats
+            .iter()
+            .map(|f| format!("{}={}", f[0].as_str().unwrap(), f[1].as_str().unwrap()))
+            .collect();
+        assert!(names.iter().any(|n| n.starts_with("app.log=debug")), "{names:?}");
+        assert!(names.iter().any(|n| n.starts_with("alerts.json=alert")), "{names:?}");
+        assert!(!lp["timeline"].as_array().unwrap().is_empty(), "多源必须合并出时间线");
+        let corr = lp["correlation"].as_array().unwrap();
+        assert!(
+            corr.iter().any(|c| c[0].as_str().unwrap().contains("req=abc123")),
+            "关联键要能看出同一个请求: {:?}",
+            corr
+        );
+    }
+
+    #[test]
+    fn logpack_can_be_disabled() {
+        let dir = temp_dir("logpack-off");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/app.log"), "2026-12-11T13:58:01Z ERROR boom\n").unwrap();
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({ "logpackEnabled": false }));
+        e.ingest(job_with_log(&e, "lpoff", "app.log"));
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        let path = dir.join(format!("snapshots/{}.json", done.id));
+        let raw = std::fs::read_to_string(&path).expect("snapshot");
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(v["derived"]["logpack"].is_null(), "关闭后不应解析");
+    }
+
     fn concurrency_limit_assigns_real_slots() {
         // 「4 槽位」曾经是 active.len() % 4 的显示值。现在 slot 必须来自真实闸门：
         // max=1 时所有任务的 slot 只能是 0，且结束后不能有槽位泄漏。

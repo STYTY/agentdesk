@@ -50,6 +50,8 @@ pub struct ContextPack {
     /// 检索耗时（毫秒），进快照做 L2
     pub kb_ms: Option<i64>,
     pub tools: Vec<String>,
+    /// 多日志流水线视图（开关关闭或没有附件时为 None）
+    pub logpack: Option<super::logpack::LogPack>,
 }
 
 fn is_error(line: &str) -> bool {
@@ -152,7 +154,13 @@ pub fn rank_lines(skill: &Skill, log: &str, question: &str, k: usize) -> Vec<Log
 }
 
 /// 组装证据包。知识检索失败不影响主流程（引用为空即可）。
-pub fn build(engine: &Engine, skill: &Skill, question: &str, log: &str) -> ContextPack {
+pub fn build(
+    engine: &Engine,
+    skill: &Skill,
+    question: &str,
+    log: &str,
+    files: &[(String, String)],
+) -> ContextPack {
     let started = super::model::now_ms();
     let findings = skills::analyze(skill, log);
 
@@ -168,6 +176,11 @@ pub fn build(engine: &Engine, skill: &Skill, question: &str, log: &str) -> Conte
     let log_total = log.lines().count();
     let log_errors = log.lines().filter(|l| is_error(l)).count();
     let log_lines = rank_lines(skill, log, question, MAX_LOG_LINES);
+    let logpack = if engine.config().logpack_enabled && !files.is_empty() {
+        Some(super::logpack::build(files, 30))
+    } else {
+        None
+    };
 
     ContextPack {
         summary: if question.trim().is_empty() {
@@ -182,6 +195,7 @@ pub fn build(engine: &Engine, skill: &Skill, question: &str, log: &str) -> Conte
         log_total,
         log_errors,
         kb_ms: Some(kb_ms),
+        logpack,
         // 只列只读工具：写操作是否被拦取决于 agent，不在这里承诺
         tools: vec![
             "read：读取文件".into(),
@@ -240,6 +254,7 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
     } else {
         skill.prompt.clone()
     };
+    let pack_sections = render_logpack(pack);
 
     format!(
         "你正在执行一次生产故障诊断。\n\
@@ -247,6 +262,7 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
          \n## 已知特征（确定性分析结果，可信）\n{hits}\n\
          \n## 关键日志（按异常度排序，已选中 {shown} 行；全文 {total} 行，其中错误行 {errors} 行；行首数字为原始行号）\n```\n{logs}\n```\n\
          \n## 参考资料（在代码/文档中检索到）\n{cites}\n\
+         {pack_sections}\
          \n## 可用工具\n{tools}\n\
          \n## 约束\n\
          - 当前工作目录是临时沙箱，只包含本次诊断的日志副本。\n\
@@ -268,7 +284,63 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         guidance = guidance,
+        pack_sections = pack_sections,
     )
+}
+
+/// 多日志流水线的可读摘要：来源格式 / 合并时间线 / 关联键 / 黑匣子变化。
+fn render_logpack(pack: &ContextPack) -> String {
+    let Some(lp) = &pack.logpack else {
+        return String::new();
+    };
+    if lp.formats.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n## 日志来源（按类型解析）\n");
+    for (name, format) in &lp.formats {
+        out.push_str(&format!("- {} · {}\n", name, format.as_str()));
+    }
+    if lp.unstructured > 0 {
+        out.push_str(&format!("- 另有 {} 行无法结构化，已保留原文\n", lp.unstructured));
+    }
+
+    if lp.timeline.len() > 1 && lp.formats.len() > 1 {
+        out.push_str("\n## 合并时间线（多源按时间排序，最多 30 条）\n");
+        for l in lp.timeline.iter().take(30) {
+            let ts = l
+                .ts
+                .map(|t| {
+                    let secs = t / 1000;
+                    let h = (secs / 3600) % 24;
+                    let m = (secs / 60) % 60;
+                    let s = secs % 60;
+                    format!("{h:02}:{m:02}:{s:02} ")
+                })
+                .unwrap_or_default();
+            let lv = l.level.as_deref().unwrap_or("-");
+            out.push_str(&format!(
+                "- {ts}[{lv}] {} ({}:{})\n",
+                l.text.chars().take(180).collect::<String>(),
+                l.src,
+                l.line
+            ));
+        }
+    }
+
+    if !lp.correlation.is_empty() {
+        out.push_str("\n## 关联键（重复出现，可能是同一次请求/连接）\n");
+        for (k, n) in lp.correlation.iter().take(8) {
+            out.push_str(&format!("- {} ×{}\n", k, n));
+        }
+    }
+
+    if !lp.blackbox_diff.is_empty() {
+        out.push_str("\n## 黑匣子变化（两份快照的差异）\n");
+        for (k, before, after) in lp.blackbox_diff.iter().take(20) {
+            out.push_str(&format!("- {}: {} → {}\n", k, before, after));
+        }
+    }
+    out
 }
 
 /// v1：保留旧格式，用于 A/B 对比与回退。
@@ -369,6 +441,7 @@ mod tests {
             log_total: 100,
             log_errors: 3,
             kb_ms: Some(5),
+            logpack: None,
             tools: vec!["read".into()],
         };
         let p = render(&pack, &skill(), "v2");
@@ -390,3 +463,4 @@ mod tests {
         assert!(!p.contains("## 可用工具"));
     }
 }
+

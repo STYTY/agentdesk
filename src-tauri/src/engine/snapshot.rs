@@ -34,6 +34,9 @@ pub struct Capture {
     /// 感知层结论：日志类型与关联风险
     #[serde(default)]
     pub perception: Option<super::perception::Perception>,
+    /// 多日志流水线视图（格式/时间线/关联键/黑匣子 diff）
+    #[serde(default)]
+    pub logpack: Option<super::logpack::LogPack>,
     /// 本次证据包里检索到的知识引用（ACP 路径不会写进 job.citations）
     #[serde(default)]
     pub citations: Vec<Citation>,
@@ -118,6 +121,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             },
             "toolCalls": tool_calls,
             "triage": job.triage,
+            "logpack": capture.logpack,
             "slot": job.slot,
             "maxConcurrentJobs": engine.config().max_concurrent_jobs,
             "perception": capture.perception,
@@ -173,6 +177,8 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
+
 
 
 

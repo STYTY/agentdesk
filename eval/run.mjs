@@ -131,6 +131,14 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
+  /* logpack：多附件时必须把每个来源识别出来并合并出时间线 */
+  const atts = snap?.input?.attachments ?? [];
+  const lp = snap?.derived?.logpack;
+  if (atts.length >= 2) {
+    const ok = !!lp && (lp.formats ?? []).length === atts.length && (lp.timeline ?? []).length > 0;
+    record('L1.logpack.present', 'advisory', ok, `${atts.length} 个附件 → ${(lp?.formats ?? []).length} 个来源`);
+  }
+
   /* triage：档位必须在三档内，分数必须在 0..1 */
   const tri = snap?.derived?.triage;
   if (tri) {
@@ -343,6 +351,8 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
+
 
 
 
