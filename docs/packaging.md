@@ -10,8 +10,8 @@
 ## 0. 产物与验收
 
 ```
-src-tauri/target/release/bundle/nsis/AgentDesk_0.3.0_x64-setup.exe   3.56 MB
-    sha256 CDEBB216203DC6FC3044CBF62409A637BB1B0C8AC8C1DFB76E6AF33D3440E352
+src-tauri/target/release/bundle/nsis/AgentDesk_0.3.0_x64-setup.exe   3.57 MB
+    sha256 C51E6782D8BF199FF529B1ECC477E8F50DB695430DB9AD1071268D27F84A07A7
 
 dist/AgentDesk-0.3.0-portable-win64.zip                            4.6 MB
   ├─ AgentDesk.exe              11 MB（release，引擎+界面同一进程）
@@ -259,7 +259,7 @@ AgentDesk.exe --rollback
 | 限制 | 影响 | 方向 |
 |---|---|---|
 | NSIS 安装器不签名 | SmartScreen 会警告 | 购买代码签名证书，配 `bundle.windows.certificateThumbprint` |
-| 自动更新未接 | 需要手动下载新包 | `tauri-plugin-updater` + 签名私钥 + 静态 JSON |
+| 自动更新的**安装**未实现 | 检查能力已有（`/api/update/check`），安装需签名私钥 | 见 [updates.md](updates.md) |
 | ~~回滚只恢复最新备份~~ | 已实现 `--rollback-to <name>`，会列出可用备份 | — |
 | ~~迁移无 dry-run~~ | 已实现 `--migrate-dry-run`，只列步骤不改数据 | — |
 | 只有 Windows 打包目标 | macOS/Linux 未配置 | 加 `targets: ["dmg","deb"]` + 对应图标 |
@@ -310,6 +310,8 @@ Start-Process .\AgentDesk_0.3.0_x64-setup.exe -ArgumentList '/S', '/D=C:\path\to
 
 安装器不会动 `%LOCALAPPDATA%\AgentDesk\workspace`，所以**覆盖安装不丢数据**；
 卸载默认只删程序目录，用户数据保留。
+
+
 
 
 

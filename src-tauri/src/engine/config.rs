@@ -112,6 +112,12 @@ pub struct Config {
     /* ── updates ── */
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
+
+    /* ── shutdown ── */
+    /// How long `/restart` and `/shutdown` wait for running jobs before forcing
+    /// the exit. A fixed 15s was wrong in both directions: too short for a long
+    /// diagnosis, too long for a lab that wants an instant restart.
+    pub shutdown_drain_ms: u64,
 }
 
 impl Default for Config {
@@ -142,6 +148,7 @@ impl Default for Config {
             log_keep: 5,
             reply_command: None,
             update_endpoint: None,
+            shutdown_drain_ms: 15_000,
         }
     }
 }
@@ -203,6 +210,13 @@ impl Config {
         if self.knowledge_max_files == 0 {
             notes.push("knowledgeMaxFiles 为 0，已回退为 400".into());
             self.knowledge_max_files = 400;
+        }
+        if self.shutdown_drain_ms > 300_000 {
+            let old = self.shutdown_drain_ms;
+            self.shutdown_drain_ms = 300_000;
+            notes.push(format!(
+                "shutdownDrainMs {old} 过长，已限制为 300000"
+            ));
         }
 
         // duplicate repo names would collide in workspace/repos/<name>
@@ -325,6 +339,9 @@ impl Config {
                 Some(s) if !s.trim().is_empty() => Some(s.to_string()),
                 _ => None,
             };
+        }
+        if let Some(v) = patch.get("shutdownDrainMs").and_then(|v| v.as_u64()) {
+            self.shutdown_drain_ms = v;
         }
     }
 

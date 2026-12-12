@@ -37,8 +37,13 @@ pub const EXIT_RESTART: i32 = 42;
 pub const EXIT_STOP: i32 = 0;
 /// Env var the watchdog sets on its child.
 pub const SUPERVISED_ENV: &str = "AGENTDESK_SUPERVISED";
-/// How long to let running jobs finish before forcing the exit.
+/// How long to let running jobs finish before forcing the exit (default; the
+/// operator can raise or lower it with `config.shutdownDrainMs`).
 pub const DRAIN_MS: u64 = 15_000;
+
+fn drain_budget(engine: &Engine) -> u64 {
+    engine.config().shutdown_drain_ms.min(300_000)
+}
 
 pub fn marker_path(workspace: &std::path::Path) -> PathBuf {
     workspace.join("restart.json")
@@ -155,21 +160,22 @@ pub fn request(
 /// cancel, and whatever is still running after a short grace period is dropped —
 /// a restart that never completes is worse than one that loses a job.
 pub fn graceful_exit(engine: &Engine, code: i32) {
+    let budget = drain_budget(engine);
     if engine.active_count() > 0 {
         engine.log_ctx(
             super::logging::Level::Warn,
             "shutdown",
             format!(
                 "waiting up to {}s for {} running job(s)",
-                DRAIN_MS / 1000,
+                budget / 1000,
                 engine.active_count()
             ),
             None,
             None,
-            serde_json::json!({ "jobs": engine.active_ids() }),
+            serde_json::json!({ "jobs": engine.active_ids(), "budgetMs": budget }),
         );
 
-        let left = engine.drain(DRAIN_MS);
+        let left = engine.drain(budget);
         if left > 0 {
             let ids = engine.active_ids();
             let n = engine.cancel_all();
@@ -221,7 +227,7 @@ pub fn request_stop(engine: &Engine, requester: &Requester) -> (String, bool) {
         format!(
             "@{} 正在停机…\n会先等运行中的任务结束（最多 {}s）。守护进程不会再拉起。",
             requester.name,
-            DRAIN_MS / 1000
+            drain_budget(engine) / 1000
         ),
         true,
     )

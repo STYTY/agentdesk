@@ -354,5 +354,6 @@ skills/<id>/SKILL.md
 | `desktop:build` 的窗口 URL | 打包后仍指向 `127.0.0.1:5183` | 非 dev 时改用 `WebviewUrl::App("index.html")` |
 | ACP 一 job 一线程 | 并发上限 = 线程数 | 换 tokio 任务 + 信号量 |
 | Rust 直拉 opencode 失败 | 已默认走 Node 桥绕过 | 见 [build.md](build.md#已知环境问题) |
-| 无自动化测试 | 三个 P0 接缝只有手工验证 | 先补 folder source 的集成测试 |
+| ~~无自动化测试~~ | 已有 68 个用例（含端到端与并发），见 [testing.md](testing.md) | — |
 | Webhook 依赖 `curl` | 目标机无 curl 时静默跳过 | 换 `ureq`（多约 30 个 crate） |
+

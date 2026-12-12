@@ -233,10 +233,11 @@ nssm start AgentDesk
 |---|---|---|
 | 只守护一个子进程 | 多实例要多个 watchdog | 用 `AGENTDESK_WORKSPACE` 区分 + 各起一个 watchdog |
 | GUI 模式重启会重开窗口 | 窗口闪一下 | 桌面场景建议只对引擎做热重启 |
-| drain 预算是硬编码 15s | 超长任务会被取消 | 挪进配置项 |
+| ~~drain 预算硬编码~~ | 已可配置：`config.shutdownDrainMs`（默认 15000，上限 300000） | — |
 | 守护进程不写业务日志 | 只有 `watchdog.log` 一行行文本 | 它存在的意义就是引擎不在，保持极简 |
 | 自动更新的**安装**部分未实现 | 只能手工装新包 | 需要你的签名私钥，见 [updates.md](updates.md) |
 
 已经做掉的（原先列在这张表里）：优雅停机、`/shutdown`、退出码 0 语义、
 孤儿任务收敛、`--rollback-to`、`--migrate-dry-run`。
+
 

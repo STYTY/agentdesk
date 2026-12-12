@@ -621,8 +621,22 @@ mod data_safety {
     }
 
     #[test]
-    fn config_repair_clamps_and_reports() {
+    fn shutdown_drain_budget_is_configurable_with_a_ceiling() {
         let mut cfg = config::Config::default();
+        assert_eq!(cfg.shutdown_drain_ms, 15_000, "默认 15s");
+
+        cfg.apply_patch(&serde_json::json!({ "shutdownDrainMs": 3_000 }));
+        assert_eq!(cfg.shutdown_drain_ms, 3_000);
+
+        // an absurd value must not keep a restart hanging for hours
+        cfg.apply_patch(&serde_json::json!({ "shutdownDrainMs": 999_999 }));
+        let notes = cfg.validate_and_repair();
+        assert_eq!(cfg.shutdown_drain_ms, 300_000);
+        assert!(!notes.is_empty(), "被限制时要有可读的说明");
+    }
+
+    #[test]
+    fn config_repair_clamps_and_reports() {        let mut cfg = config::Config::default();
         cfg.debounce_ms = 5;
         cfg.result_visibility = "nonsense".into();
         cfg.repos = vec![

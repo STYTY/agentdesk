@@ -146,6 +146,7 @@ workspace/                                运行期数据（SQLite、日志、in
 | `AGENTDESK_DATA_DIR` | WebView2 profile 目录 | `%LOCALAPPDATA%\AgentDesk` |
 | `AGENTDESK_UI_URL` | 窗口加载的 URL | `http://127.0.0.1:5183` |
 | `AGENTDESK_NO_NOTIFY` | 置任意值可禁用通知插件 | 未设置 |
+| `AGENTDESK_DEBUG_WS` | 置任意值可打印数据目录的每一跳选择理由 | 未设置 |
 | `OPENCODE_BIN` | 指定 opencode 路径 | 探测 PATH / npm global |
 
 ### 端口
@@ -169,7 +170,7 @@ workspace/                                运行期数据（SQLite、日志、in
 | `Blocking waiting for file lock on package cache` | 有残留 `cargo` 进程 | `taskkill /F /T /PID <pid>`，删 `~/.cargo/.package-cache*` |
 | `failed to remove file …agentdesk.exe: 拒绝访问` | 旧实例还占着 exe | 先 kill 所有 `agentdesk` 进程再编 |
 | `Failed to setup app: 拒绝访问 (os error 5)` | WebView2 默认 profile 目录不可写 | 已修：显式 `.data_directory()`，可用 `AGENTDESK_DATA_DIR` 覆盖 |
-| 窗口白屏 | 启动时 UI 服务器没起来 | 先起 5183；`tauri dev` 会自动等 `devUrl` |
+| 窗口白屏 | 打包版的窗口应加载内嵌 UI，白屏说明内嵌资源缺失 | 确认 `frontendDist` 指向 `apps/ui/dist` 并先 `npm run build`；开发时先起 5183 |
 | 窗口内容被放大、右侧裁切 | 用 DPI-unaware 方式截图造成的假象（渲染其实正确） | 用 CDP 截图：`node scripts/cdp.mjs shot out.png` |
 | 关窗后引擎还在跑 | 故意行为 | 托盘菜单里「退出 AgentDesk」才真的退 |
 | `[acp] Unknown: FileSystem.open (…opencode.log)` | Rust 直拉 Bun 编译的 opencode 时的环境 quirk | 已默认走 Node 桥；`AGENTDESK_ACP_CMD` 可覆盖 |
@@ -209,3 +210,4 @@ python scripts/gen-icons.py
 | 窗口 URL 写死 `AGENTDESK_UI_URL`（默认 5183） | `tauri build` 出的包在没有 dev server 时白屏 | 非 dev 分支改用 `WebviewUrl::App("index.html")` |
 | 引擎未作为 sidecar 打包 | 安装包需要用户自带 Node 才能跑 ACP 桥 | Node SEA 打成单 exe，塞进 `bundle.externalBin` |
 | 通知插件在部分环境会拒绝初始化 | 已可 `AGENTDESK_NO_NOTIFY` 关掉 | 保持可选即可 |
+
