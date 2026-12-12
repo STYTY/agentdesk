@@ -73,8 +73,16 @@ received · matched · queued · running · done · failed · blocked · cancele
 | 29 | GET | `/api/conversations` | 正在聚合的对话 |
 | 30 | GET | `/api/knowledge/search` | 检索代码/文档 |
 | 31 | GET | `/api/knowledge/health` | 知识库配置是否可用 |
-| 32 | POST | `/api/commands` | 出带执行操作员命令 |
+| 32 | POST | `/api/commands` | 带外执行操作员命令 |
 | 33 | GET | `/api/update/check` | 对比更新清单 |
+| 34 | GET | `/api/logs` | 结构化日志查询（level / q / limit） |
+| 35 | GET | `/api/logs/tail` | 原始文件最后 N 行 |
+| 36 | GET | `/api/logs/files` | 日志目录与轮转文件列表 |
+| 37 | GET | `/api/logs/file/{name}` | 下载某个日志文件 |
+| 38 | POST | `/api/logs/level` | 运行时切换日志级别 |
+| 39 | GET | `/api/schema` | 数据版本、备份列表、上次迁移、配置修复记录 |
+| 40 | POST | `/api/schema/validate` | 立刻校验库完整性 |
+| 41 | POST | `/api/schema/backup` | 手动打一个备份 |
 
 ---
 
@@ -624,9 +632,117 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 | `/conversations` | 正在聚合的对话 |
 | `/pause` `/resume` | 暂停/恢复自动触发 |
 | `/flush` | 立刻结算所有对话 |
+| `/restart [原因]` | 等运行中任务结束后重启（需守护模式），回执由新进程发 |
+| `/shutdown` | 停机且不再拉起（exit 0），需守护模式 |
 
 ---
 
+## 33-38. 日志
+
+### `GET /api/logs?level=&q=&limit=`
+
+结构化记录（走 SQLite，可筛选、可持久化）：
+
+```json
+{
+  "items": [
+    { "at": 1797000887861, "level": "info", "target": "job",
+      "msg": "job finished · done", "jobId": "JOB-2401", "sessionId": "-",
+      "fields": { "state": "done", "severity": "critical", "durationMs": 20059 } }
+  ],
+  "count": 1,
+  "level": "info",
+  "file": "…\\logs\\agentdesk.jsonl"
+}
+```
+
+`level` 取 `debug|info|warn|error`（`all` 或不传＝不过滤）；`q` 对消息与结构化字段做子串匹配。
+`limit` 默认 200，上限 2000。
+
+### `GET /api/logs/tail?lines=400`
+
+```json
+{ "lines": ["{…}", "{…}"], "count": 2, "file": "…\\agentdesk.jsonl" }
+```
+
+原始文件最后 N 行——最快的「刚刚发生了什么」。
+
+### `GET /api/logs/files`
+
+```json
+{ "dir": "…\\logs", "level": "info",
+  "files": [ { "name": "agentdesk.jsonl", "bytes": 874, "modifiedAt": 1797000887886, "current": true } ] }
+```
+
+### `GET /api/logs/file/{name}`
+
+返回该文件的原始 NDJSON。文件名做校验（只允许 `agentdesk*.jsonl`，拒绝路径分隔符与 `..`）。
+
+### `POST /api/logs/level`
+
+```json
+{ "level": "debug" }
+```
+
+立即生效，无需重启；切换本身会写一条日志。
+
+---
+
+## 39-41. 数据版本
+
+### `GET /api/schema`
+
+```json
+{
+  "version": 3, "target": 3, "healthy": true,
+  "migration": { "from": 2, "to": 3, "applied": ["v3 · system_events.data — store the structured log record"],
+                 "backup": "…\\backups\\v2-1797002016838", "warnings": [], "errors": [], "restored": false },
+  "backups": [ { "name": "v3-1797002016838", "path": "…", "bytes": 151552 } ],
+  "configNotes": [],
+  "dbPath": "…\\agentdesk.db"
+}
+```
+
+`migration` 是**本次启动**做了什么，不是历史。`configNotes` 是启动时被自动修正的配置项。
+
+### `POST /api/schema/validate`
+
+```json
+{ "ok": true, "errors": [], "warnings": [] }
+```
+
+`errors` 非空说明数据损坏（会导致回滚）；`warnings` 只是提示（如缺少 `pr-default` 兜底规则）。
+
+### `POST /api/schema/backup`
+
+```json
+{ "ok": true, "path": "…\\backups\\v3-1797002016838" }
+```
+
+危险修改前手动打点。回滚用命令行：`AgentDesk.exe --rollback` 或 `--rollback-to <名字>`。
+
+---
+
+## 配置字段
+
+`GET /api/config` 返回 `config` 对象，`POST /api/config` 接受同一组字段的部分更新。
+括号内是默认值。
+
+| 字段 | 说明 |
+|---|---|
+| `agentMode` | `skill` / `opencode` |
+| `chatInbox` `chatOutbox` `chatPollMs` | 聊天源目录与轮询间隔 |
+| `debounceMs`（4000） | 多消息合并的静默窗口 |
+| `docsDir`（docs）`repos[]` `knowledgeMaxFiles`（400） | 知识检索范围 |
+| `resultVisibility`（channel）`restrictedChannels[]` `redactOutput`（true） | 结论可见性与脱敏 |
+| `adminUsers[]` `commandPrefix`（`/`） | 操作员命令的权限与前缀 |
+| `logLevel`（info）`logMaxMb`（8）`logKeep`（5） | 日志级别与轮转 |
+| `replyCommand` | 回写聊天工具的 argv 模板，如 `mcli send --to {channel} --text "{text}"` |
+| `updateEndpoint` | 更新清单地址（https 或本地路径） |
+| `shutdownDrainMs`（15000） | `/restart` `/shutdown` 等待运行中任务的预算，上限 300000 |
+| `webhookUrl` `mcpServers` `notifyOnBlocked` `paused` | 回写通道、MCP、通知、暂停开关 |
+
+---
 ## SSE 事件契约
 
 每个事件都是 JSON，至少含 `seq` 和 `at`。
@@ -636,6 +752,7 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 | `state` | 状态迁移 | `state` |
 | `conversation` | **多条消息合并** | `count,windowMs,messages[]` |
 | `knowledge` | **代码/文档检索** | `reason,count,citations[]` |
+| `command_reply` | 操作员命令回复 | `channel,text` |
 | `trigger` | 触发消息原文 | `message.{author,channel,text,mentions,attachments}` |
 | `context` | 上下文装配 | `items[].{kind,label,count}` |
 | `file` | 附件解析结果 | `file.{name,path,sizeBytes,lines,errorLines,warnLines,firstTs,lastTs,topSignatures}` |
@@ -729,6 +846,18 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 ## curl 速查
 
 ```bash
+# 最近 20 条错误日志
+curl -s 'localhost:8021/api/logs?level=error&limit=20' | jq '.items[] | {at,target,msg,jobId}'
+
+# 原始日志尾巴
+curl -s "localhost:8021/api/logs/tail?lines=50" | jq -r ".lines[]"
+
+# 数据版本与备份
+curl -s localhost:8021/api/schema | jq '{version,target,healthy,backups:(.backups|length)}'
+
+# 改日志级别（立即生效）
+curl -X POST localhost:8021/api/logs/level -H 'Content-Type: application/json' -d '{"level":"debug"}'
+
 # 触发内置事故场景，跑完整条链路
 curl -X POST localhost:8021/api/chat/demo
 
@@ -758,4 +887,6 @@ cat > workspace/chat/inbox/msg-1.json <<'EOF'
 EOF
 curl -X POST localhost:8021/api/chat/poll
 ```
+
+
 
