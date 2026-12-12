@@ -14,6 +14,7 @@
 npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，约 1~3 分钟）
 npm run probe:acp -- --env-only   # 只想体检环境时用这个：不调模型、秒级
 npm run probe:acp -- --repeat 3   # 要拿能力结论做架构决策时：跑 3 次取多数，消除翻转
+npm run probe:selftest         # 采样聚合逻辑的离线自检（不调模型）
 npm run check              # ② 确认基线绿（71 用例 + 类型 + 版本锁定）
 npm run eval               # ③ 拿当前基线指标
 ```
@@ -349,7 +350,7 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 > 反模式：因为一次探测失败就下"不支持"的结论，并据此改架构。**先怀疑探测值有问题。**
 
 > **探测本身有噪声**：同一环境连跑两次，`planBlocksWrites` 与 `forkInheritsHistory` 都出现过翻转。
-> 探针支持 --repeat N 取多数（平票算否），evidence 里保留每次投票。
+> 探针支持 --repeat N 取多数（平票算否），evidence 里保留每次投票；全部失败时结论写 null（未知）而不是 false——"测不了"和"没有"是两件事。
 > 对**会改变架构**的关键项（plan 只读、fork 继承、子 agent 可见），至少跑 3 次取多数，并把结论写成"实测 N/3"。
 
 ### 2.12 待验证项（会影响分支选型）
@@ -632,6 +633,8 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
+
 
 
 

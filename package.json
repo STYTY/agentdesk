@@ -26,10 +26,10 @@
     "check": "npm run verify:lock && npm run typecheck && npm run test",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "probe:selftest": "node eval/probe.mjs --selftest"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"
   }
 }
-

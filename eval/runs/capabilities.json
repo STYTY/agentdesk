@@ -1,5 +1,5 @@
 {
-  "probedAt": "2026-12-12T15:56:04.634Z",
+  "probedAt": "2026-12-12T16:44:00.782Z",
   "agent": null,
   "capabilities": null,
   "configOptions": null,
@@ -36,18 +36,18 @@
     "snapshot": {
       "dir": "C:\\Users\\70700\\Documents\\deepseek-harness\\default-workspace\\desk\\workspace\\snapshots",
       "exists": true,
-      "count": 3
+      "count": 18
     },
     "apis": {
       "/api/health": {
         "ok": true,
         "status": 200,
-        "ms": 0
+        "ms": 1
       },
       "/api/config": {
         "ok": true,
         "status": 200,
-        "ms": 2
+        "ms": 1
       },
       "/api/schema": {
         "ok": true,
@@ -62,12 +62,12 @@
       "/api/knowledge/health": {
         "ok": true,
         "status": 200,
-        "ms": 0
+        "ms": 1
       },
       "/api/candidates": {
-        "ok": false,
-        "status": 404,
-        "ms": 1
+        "ok": true,
+        "status": 200,
+        "ms": 2
       }
     },
     "logFormats": [
@@ -96,7 +96,7 @@
     },
     {
       "branch": "快照",
-      "decision": "已有 3 份",
+      "decision": "已有 18 份",
       "stage": "P0",
       "metric": "能产出基线",
       "rollback": "snapshotEnabled=false",
