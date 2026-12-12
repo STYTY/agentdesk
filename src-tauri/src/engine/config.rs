@@ -113,6 +113,10 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── concurrency ── */
+    /// 同时执行的诊断任务上限。超出会排队，而不是并发起 agent 会话。
+    pub max_concurrent_jobs: u32,
+
     /* ── evaluation ── */
     /// prompt 模板版本："v2"（证据包，默认）或 "v1"（旧格式，回退用）
     pub prompt_version: String,
@@ -157,6 +161,7 @@ impl Default for Config {
             update_endpoint: None,
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
+            max_concurrent_jobs: 4,
             prompt_version: "v2".into(),
         }
     }
@@ -223,6 +228,14 @@ impl Config {
         if !matches!(self.prompt_version.as_str(), "v1" | "v2") {
             notes.push(format!("promptVersion «{}» 非法，已回退为 v2", self.prompt_version));
             self.prompt_version = "v2".into();
+        }
+        if self.max_concurrent_jobs == 0 || self.max_concurrent_jobs > 16 {
+            let old = self.max_concurrent_jobs;
+            self.max_concurrent_jobs = old.clamp(1, 16);
+            notes.push(format!(
+                "maxConcurrentJobs {old} 越界，已修正为 {}",
+                self.max_concurrent_jobs
+            ));
         }
         if self.shutdown_drain_ms > 300_000 {
             let old = self.shutdown_drain_ms;
@@ -359,6 +372,9 @@ impl Config {
         if let Some(v) = patch.get("snapshotEnabled").and_then(|v| v.as_bool()) {
             self.snapshot_enabled = v;
         }
+        if let Some(v) = patch.get("maxConcurrentJobs").and_then(|v| v.as_u64()) {
+            self.max_concurrent_jobs = v as u32;
+        }
         if let Some(v) = patch.get("promptVersion").and_then(|v| v.as_str()) {
             self.prompt_version = v.to_ascii_lowercase();
         }
@@ -400,5 +416,6 @@ impl SourceCursor {
         }
     }
 }
+
 
 

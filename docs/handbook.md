@@ -371,8 +371,8 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 | 工具不可用 | `false` | P1：预取全部证据；P4 logpack 必做 | `L1.evidence_coverage`=100% | 同上 | 证据不足时结论靠猜 |
 | 权限请求会来 | `true` | P4 后：policy 作真门禁 | 审计口径=裁决数 | — | 无 |
 | 权限请求不来 | `false` | 立即改文案 + 收紧 sandbox | policy 计数**不作**指标 | — | 误以为写操作被拦 |
-| 并发会话可用 | `true` | P3：Semaphore + 多会话 | `L2.ttd` p95↓ | `maxConcurrentJobs=1` | 会话争抢上游限流 |
-| 并发不可用 | `false` | P3：只做客户端并行取证 | 延迟不变 | — | 多假设只能串行 |
+| 并发会话可用 | `true` | **✅ 已实现** `gate.rs` 真限流 + 多会话 | `L1.concurrency.cap`=100%、`L2.ttd` p95↓ | `maxConcurrentJobs=1` | 会话争抢上游限流 |
+| 并发不可用 | `false` | 只做客户端并行取证（`gate.rs` 仍生效） | 延迟不变 | — | 多假设只能串行 |
 | fork 可用 | `true` | P7：多假设复用同史 | `L2.tokens`↓ | 改回新建会话 | 继承历史可能污染提问 |
 | fork 不可用 | `false` | 各建会话 / 单会话追问 | tokens↑ | — | 成本上升 |
 | 子 agent 可见 | `true` | 可 fan-out 并归因成本 | `L2.tokens` 可信 | 禁用 fan-out | 子会话事件要按 sessionId 归属 |
@@ -481,7 +481,7 @@ npm run eval                                           # 断言 + 报告
 | 结果 | `resultVisibility` `restrictedChannels[]` `redactOutput` `replyCommand` |
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
-| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |
+| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |
 | 评测 | `snapshotEnabled` |
 
 ### 5.2 加一个配置项（三步）
@@ -606,6 +606,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

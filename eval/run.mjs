@@ -131,6 +131,18 @@ function analyse(snap, file) {
   record('L2.evidence_consistency', 'advisory', consistency >= 0.9,
     `${(consistency * 100).toFixed(0)}% 可追溯${unheard.length ? `（未出现: ${unheard.slice(0, 5).join(',')}）` : ''}`);
 
+  /* 并发上限：槽位序号必须小于上限（旧的取模假象会在这里露馅） */
+  const maxConc = snap?.derived?.maxConcurrentJobs;
+  const slot = snap?.derived?.slot;
+  if (typeof maxConc === 'number' && typeof slot === 'number') {
+    record(
+      'L1.concurrency.cap',
+      'critical',
+      slot < maxConc,
+      `slot=${slot} max=${maxConc}`,
+    );
+  }
+
   /* 知识路径必须有引用 */
   if (kind === 'knowledge') {
     record('L1.citations.present', 'advisory', citations.length > 0, `${citations.length} 条`);
@@ -320,5 +332,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 

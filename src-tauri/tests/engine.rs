@@ -1076,6 +1076,54 @@ mod pipeline {
     }
 
     #[test]
+    #[test]
+    fn concurrency_limit_assigns_real_slots() {
+        // 「4 槽位」曾经是 active.len() % 4 的显示值。现在 slot 必须来自真实闸门：
+        // max=1 时所有任务的 slot 只能是 0，且结束后不能有槽位泄漏。
+        let dir = temp_dir("gate-limit");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/a.log"), LOG).unwrap();
+        std::fs::write(dir.join("logs/b.log"), LOG).unwrap();
+
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({ "maxConcurrentJobs": 1 }));
+
+        let mut a = job_with_log(&e, "g1", "a.log");
+        a.channel = "#ops-db".into();
+        let mut b = job_with_log(&e, "g2", "b.log");
+        b.channel = "#dev-pay".into();
+        b.author.id = "U-other".into();
+        b.author.name = "王凯".into();
+
+        e.ingest(a);
+        e.ingest(b);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 2, "两个频道两个人 → 两个任务");
+        for j in &jobs {
+            let done = wait_for_terminal(&e, &j.id, 15_000);
+            assert_eq!(done.state, JobState::Done);
+            assert_eq!(done.slot, 0, "max=1 时槽位只能是 0，实际 {}", done.slot);
+        }
+        assert_eq!(e.gate.running(), 0, "结束后不能泄漏槽位");
+        assert_eq!(e.gate.waiting(), 0);
+    }
+
+    #[test]
+    fn concurrency_config_is_clamped() {
+        let mut cfg = config::Config::default();
+        cfg.max_concurrent_jobs = 0;
+        let notes = cfg.validate_and_repair();
+        assert_eq!(cfg.max_concurrent_jobs, 1);
+        assert!(!notes.is_empty());
+
+        cfg.max_concurrent_jobs = 99;
+        cfg.validate_and_repair();
+        assert_eq!(cfg.max_concurrent_jobs, 16);
+    }
+
     fn draining_waits_for_running_jobs() {
         let e = engine("drain");
         // nothing running → returns immediately

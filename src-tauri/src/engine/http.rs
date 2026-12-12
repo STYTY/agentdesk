@@ -340,6 +340,10 @@ async fn health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
         "mode": e.mode().as_str(),
         "opencode": e.opencode_path,
         "uptimeMs": now_ms() - e.boot_at,
+            "slots": e.config().max_concurrent_jobs.max(1),
+            "running": e.gate.running(),
+            "waiting": e.gate.waiting(),
+            "active": e.active_count(),
     }))
 }
 
@@ -1280,4 +1284,5 @@ const DEMO_LOG: &str = "\
 2026-12-11T14:02:14.884Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms
 2026-12-11T14:02:31.007Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
 ";
+
 

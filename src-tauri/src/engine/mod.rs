@@ -6,6 +6,7 @@ pub mod acp;
 pub mod commands;
 pub mod config;
 pub mod context;
+pub mod gate;
 pub mod conversation;
 pub mod db;
 pub mod error;
@@ -92,6 +93,8 @@ pub struct Engine {
     pub config_notes: Mutex<Vec<String>>,
     /// Appends every record to `workspace/logs/agentdesk.jsonl` with rotation.
     pub logger: Arc<logging::Logger>,
+    /// 真并发闸门：超出 maxConcurrentJobs 的任务在这里排队，而不是并发起会话。
+    pub gate: gate::Gate,
     /// Prompt/证据的暂存区，任务终态时取出写进快照。
     /// 放内存而不是 Job 里，避免 Job 列表接口带上整段 prompt。
     pub captures: Mutex<HashMap<String, snapshot::Capture>>,
@@ -184,6 +187,7 @@ impl Engine {
             config_notes: Mutex::new(config_notes),
             logger,
             captures: Mutex::new(HashMap::new()),
+            gate: gate::Gate::new(),
         });
 
         // Anything that was running when the previous process died will never
@@ -525,10 +529,34 @@ impl Engine {
     }
 
     fn run_job(self: Arc<Self>, job_id: String, conv: Conversation, cancel: Arc<AtomicBool>) {
+        // 真限流：拿不到槽位就在这里排队（dispatch 已把任务记进 active，
+        // 所以排队期间 /api/jobs/{id}/cancel 仍然有效）。
+        let max = self.config().max_concurrent_jobs.max(1) as usize;
+        let slot = match self.gate.acquire(max, std::time::Duration::from_secs(600)) {
+            Some(s) => s,
+            None => {
+                self.emit(&job_id, ev_notice("warn", "排队超过 10 分钟，任务放弃"));
+                let mut job = self.db.job(&job_id).unwrap_or_else(|| Job::empty(&job_id));
+                job.state = JobState::Failed;
+                job.verdict = Some("并发队列等待超时，任务未执行".into());
+                job.finished_at = Some(now_ms());
+                self.touch_job(&job);
+                self.active.lock().unwrap().remove(&job_id);
+                return;
+            }
+        };
+        let slot_index = slot.index as u32;
+
+        // 排队期间可能已被取消：先确认再置 Running，避免把取消覆盖掉。
         let mut job = self.db.job(&job_id).unwrap_or_else(|| Job::empty(&job_id));
+        if job.state == JobState::Canceled || cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            self.active.lock().unwrap().remove(&job_id);
+            return;
+        }
+
         job.state = JobState::Running;
         job.started_at = Some(now_ms());
-        job.slot = self.active.lock().unwrap().len() as u32 % 4;
+        job.slot = slot_index;
         self.touch_job(&job);
         self.emit(&job_id, ev_state(JobState::Running));
 
@@ -1607,6 +1635,8 @@ pub fn run_rollback() {
         }
     }
 }
+
+
 
 
 
