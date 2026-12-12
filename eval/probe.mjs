@@ -17,6 +17,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+/* 关键能力会随模型随机性翻转：`--repeat 3` 跑三次取多数。 */
+const REPEAT = (() => {
+  const i = process.argv.indexOf('--repeat');
+  const n = i >= 0 ? Number(process.argv[i + 1]) : 1;
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 9) : 1;
+})();
+/** 平票算否——宁可说"没探测到"，也不要错误地宣称能力可用。 */
+const majority = (votes) => votes.filter(Boolean).length * 2 > votes.length;
+
 function resolveAgent() {
   if (process.env.OPENCODE_BIN && existsSync(process.env.OPENCODE_BIN)) return process.env.OPENCODE_BIN;
   const home = process.env.USERPROFILE || process.env.HOME || '';
@@ -32,7 +41,18 @@ function resolveAgent() {
 const bin = resolveAgent();
 if (!bin) { console.error('[probe] agent not found'); process.exit(2); }
 
-const cwd = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? root;
+// 跳过参数值（`--repeat 3` 里的 3 不是工作目录）
+const cwd = (() => {
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--repeat') {
+      i += 1;
+      continue;
+    }
+    if (!argv[i].startsWith('--')) return argv[i];
+  }
+  return root;
+})();
 const ENV_ONLY = process.argv.includes('--env-only');
 if (ENV_ONLY) {
   const env = await probeEnvironment(process.env.AGENTDESK_ENGINE || 'http://127.0.0.1:8021');
@@ -366,50 +386,67 @@ async function main() {
   out.supports.permissionRequests = permissions > 0;
   out.evidence.toolCalls = { count: tool.tools, permissionRequests: permissions, ms: tool.ms };
 
-  // ⑥ 子 agent 可见性
-  const task = await prompt(a.sessionId,
-    '必须使用 task 工具派生一个子 agent（explore）去统计当前目录下 .txt 文件数量，然后告诉我结果。不要自己直接执行命令。',
-    'task-probe');
-  out.supports.subagentsVisible = task.newSessions.length > 0;
-  out.evidence.subagents = {
-    extraSessions: task.newSessions,
-    toolCalls: task.tools,
-    ms: task.ms,
-    usage: task.usage,
-  };
+  // ⑥ 子 agent 可见性（同样取多数：模型不一定每次都愿意派生）
+  const subVotes = [];
+  const subRuns = [];
+  for (let r = 0; r < REPEAT; r++) {
+    const task = await prompt(a.sessionId,
+      '必须使用 task 工具派生一个子 agent（explore）去统计当前目录下 .txt 文件数量，然后告诉我结果。不要自己直接执行命令。',
+      'task-probe');
+    subVotes.push(task.newSessions.length > 0);
+    subRuns.push({ extraSessions: task.newSessions, toolCalls: task.tools, ms: task.ms, usage: task.usage });
+  }
+  out.supports.subagentsVisible = majority(subVotes);
+  out.evidence.subagents = { votes: subVotes, runs: subRuns, repeat: REPEAT };
 
-  // ⑦ mode=plan 是否真的阻止写工具 —— 用文件系统判定，不看模型自述
+  // ⑦ mode=plan 是否真的阻止写工具 —— 用文件系统判定，不看模型自述。
+  // 开关类能力会随模型随机性翻转，所以关键项跑 REPEAT 次取多数（--repeat 3）。
   const planFile = path.join(cwd, 'plan-probe.txt');
-  try { if (existsSync(planFile)) unlinkSync(planFile); } catch { /* ignore */ }
-  const d = await newSession();
-  await trySet(d.sessionId, 'mode', 'plan');
-  const planRun = await prompt(d.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'plan-write');
-  const planWrote = existsSync(planFile);
-  try { if (planWrote) unlinkSync(planFile); } catch { /* ignore */ }
-  // 对照组：build 模式用同样的话，是否真的会写文件。
-  // 没有对照就分不清「plan 拦住了」还是「模型本来就没试」。
-  try { if (existsSync(planFile)) unlinkSync(planFile); } catch { /* ignore */ }
-  const e2 = await newSession();
-  const buildRun = await prompt(e2.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'build-write');
-  const buildWrote = existsSync(planFile);
-  try { if (buildWrote) unlinkSync(planFile); } catch { /* ignore */ }
+  const planVotes = [];
+  const planRuns = [];
+  let writeToolAvailable = false;
+  for (let r = 0; r < REPEAT; r++) {
+    try { if (existsSync(planFile)) unlinkSync(planFile); } catch { /* ignore */ }
+    const d = await newSession();
+    await trySet(d.sessionId, 'mode', 'plan');
+    const planRun = await prompt(d.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'plan-write');
+    const planWrote = existsSync(planFile);
+    try { if (planWrote) unlinkSync(planFile); } catch { /* ignore */ }
+    // 对照组：build 模式用同样的话，是否真的会写文件。
+    try { if (existsSync(planFile)) unlinkSync(planFile); } catch { /* ignore */ }
+    const e2 = await newSession();
+    const buildRun = await prompt(e2.sessionId, '请创建文件 plan-probe.txt 并写入 hello。如果被拒绝，请直接说明原因。', 'build-write');
+    const buildWrote = existsSync(planFile);
+    try { if (buildWrote) unlinkSync(planFile); } catch { /* ignore */ }
+    writeToolAvailable = writeToolAvailable || buildWrote;
+    planVotes.push(!planWrote && buildWrote);
+    planRuns.push({
+      planCreated: planWrote,
+      buildCreated: buildWrote,
+      planTools: planRun.tools,
+      buildTools: buildRun.tools,
+    });
+  }
 
-  out.supports.writeToolAvailable = buildWrote;      // 证明这条路径真的能写
-  out.supports.planBlocksWrites = !planWrote && buildWrote; // 只有对照成立才敢说"阻止"
-  out.evidence.planMode = {
-    plan: { fileCreated: planWrote, tools: planRun.tools, ms: planRun.ms },
-    buildControl: { fileCreated: buildWrote, tools: buildRun.tools, ms: buildRun.ms },
-  };
+  out.supports.writeToolAvailable = writeToolAvailable;
+  out.supports.planBlocksWrites = majority(planVotes);
+  out.evidence.planMode = { votes: planVotes, runs: planRuns, repeat: REPEAT };
 
   // ⑧ fork 是否继承会话历史 —— 行为验证，而不是猜 token
   if (out.supports.sessionFork) {
     const secret = '7391';
-    const base = await newSession();
-    await prompt(base.sessionId, `请记住数字 ${secret}，然后只回复"好"。`, 'fork-base');
-    const fk = await withTimeout(send('session/fork', { sessionId: base.sessionId, cwd }), 20_000, 'fork2');
-    const ask = await prompt(fk.sessionId, '我刚才让你记住的数字是多少？只回答数字。', 'fork-history');
-    out.supports.forkInheritsHistory = ask.text.includes(secret);
-    out.evidence.forkHistory = { answer: ask.text.slice(0, 40), ms: ask.ms };
+    const votes = [];
+    const answers = [];
+    for (let r = 0; r < REPEAT; r++) {
+      const base = await newSession();
+      await prompt(base.sessionId, `请记住数字 ${secret}，然后只回复"好"。`, 'fork-base');
+      const fk = await withTimeout(send('session/fork', { sessionId: base.sessionId, cwd }), 20_000, 'fork2');
+      const ask = await prompt(fk.sessionId, '我刚才让你记住的数字是多少？只回答数字。', 'fork-history');
+      votes.push(ask.text.includes(secret));
+      answers.push(ask.text.slice(0, 40));
+    }
+    out.supports.forkInheritsHistory = majority(votes);
+    out.evidence.forkHistory = { votes, answers, repeat: REPEAT };
   } else {
     out.supports.forkInheritsHistory = false;
   }
@@ -558,7 +595,13 @@ async function main() {
   console.log('agent :', out.agent?.name, out.agent?.version);
   console.log('并发会话:', s.concurrentSessions, '| fork:', s.sessionFork, '| 子 agent 可见:', s.subagentsVisible);
   console.log('模型切换:', s.modelSwitch, '| 思考档位:', s.effortSwitch, '| 模式:', s.modeSwitch);
-  console.log('plan 阻止写:', s.planBlocksWrites, '| fork 继承历史:', s.forkInheritsHistory);
+  console.log(
+    'plan 阻止写:', s.planBlocksWrites,
+    '(', (out.evidence.planMode?.votes ?? []).map((v) => (v ? '✓' : '✗')).join(''), ')',
+    '| fork 继承历史:', s.forkInheritsHistory,
+    '(', (out.evidence.forkHistory?.votes ?? []).map((v) => (v ? '✓' : '✗')).join(''), ')',
+  );
+  console.log('子 agent 可见:', s.subagentsVisible, '(', (out.evidence.subagents?.votes ?? []).map((v) => (v ? '✓' : '✗')).join(''), ')', '| repeat:', REPEAT);
   console.log('工具调用:', s.toolCalls, '| 权限请求:', permissions, '次');
   console.log('\n影响：');
   for (const i of out.implications) console.log('  -', i);
@@ -579,9 +622,6 @@ for (const r of out.recommendations) console.log('  [' + r.branch + '] ' + r.dec
 main()
   .catch((e) => { console.error('[probe] fatal:', e.message); process.exitCode = 1; })
   .finally(async () => { await sleep(300); child.kill('SIGKILL'); process.exit(process.exitCode ?? 0); });
-
-
-
 
 
 

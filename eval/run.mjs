@@ -137,6 +137,17 @@ function analyse(snap, file) {
     record('L1.ttfi.present', 'advisory', ttfi <= 2000, `${ttfi}ms`);
   }
 
+  /* 证据覆盖率：可用证据里有多少真的进了 prompt（漏掉附件或错误行会掉分） */
+  const ev = snap?.derived?.evidence;
+  if (ev && typeof ev.coverage === 'number') {
+    record(
+      'L2.evidence_coverage',
+      'advisory',
+      ev.coverage >= 0.999,
+      `${Math.round(ev.coverage * 100)}% (${ev.attachmentsInPrompt}/${ev.attachments} 附件)`,
+    );
+  }
+
   /* 检索延迟：索引命中时应该在个位数毫秒；超过 50ms 说明缓存没生效 */
   const kbMs = snap?.timing?.kbMs;
   if (typeof kbMs === 'number') {
@@ -374,6 +385,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 

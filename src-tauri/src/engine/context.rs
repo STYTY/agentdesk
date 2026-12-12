@@ -54,6 +54,37 @@ pub struct ContextPack {
     pub tools: Vec<String>,
     /// 多日志流水线视图（开关关闭或没有附件时为 None）
     pub logpack: Option<super::logpack::LogPack>,
+    /// 证据覆盖率：可用证据里有多少真的进了 prompt
+    pub evidence: Evidence,
+}
+
+/// 「该进的证据是不是都进了」的量化口径。
+///
+/// 分母 = 附件数 + （日志里有错误行 ? 1 : 0）
+/// 分子 = 被识别/进入 prompt 的附件数 + （选中了错误行 ? 1 : 0）
+///
+/// 之所以不按"入选行数 / 全文行数"算：选 15 行是**故意的**（排序后只给关键行），
+/// 那样算出来的"覆盖率"永远很低，没有指导意义。这里关心的是漏没漏。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Evidence {
+    pub attachments: usize,
+    pub attachments_in_prompt: usize,
+    pub errors_in_log: usize,
+    pub error_line_selected: bool,
+    pub coverage: f32,
+}
+
+impl Default for Evidence {
+    fn default() -> Self {
+        Self {
+            attachments: 0,
+            attachments_in_prompt: 0,
+            errors_in_log: 0,
+            error_line_selected: false,
+            coverage: 1.0,
+        }
+    }
 }
 
 fn is_error(line: &str) -> bool {
@@ -195,6 +226,7 @@ pub fn build(
     } else {
         None
     };
+    let evidence = evidence_of(files.len(), &logpack, log_errors, &log_lines);
 
     ContextPack {
         summary: if question.trim().is_empty() {
@@ -211,6 +243,7 @@ pub fn build(
         kb_ms: Some(kb_ms),
         kb_rebuilt: Some(kb_stats.rebuilt),
         logpack,
+        evidence,
         // 只列只读工具：写操作是否被拦取决于 agent，不在这里承诺
         tools: vec![
             "read：读取文件".into(),
@@ -218,6 +251,35 @@ pub fn build(
             "glob：列出文件".into(),
             "bash：只读命令（ls/df/ps/journalctl 等）".into(),
         ],
+    }
+}
+
+/// 计算证据覆盖率。`logpack` 关掉时所有附件被合并进同一段文本，视为全部进入。
+pub fn evidence_of(
+    attachments: usize,
+    logpack: &Option<super::logpack::LogPack>,
+    errors_in_log: usize,
+    log_lines: &[LogLine],
+) -> Evidence {
+    let attachments_in_prompt = logpack
+        .as_ref()
+        .map(|lp| lp.formats.len())
+        .unwrap_or(attachments)
+        .min(attachments);
+    let error_line_selected = log_lines.iter().any(|l| is_error(&l.text));
+    let denominator = attachments + usize::from(errors_in_log > 0);
+    let numerator = attachments_in_prompt + usize::from(error_line_selected);
+    let coverage = if denominator == 0 {
+        1.0
+    } else {
+        (numerator.min(denominator) as f32) / (denominator as f32)
+    };
+    Evidence {
+        attachments,
+        attachments_in_prompt,
+        errors_in_log,
+        error_line_selected,
+        coverage,
     }
 }
 
@@ -458,6 +520,7 @@ mod tests {
             kb_ms: Some(5),
             kb_rebuilt: Some(0),
             logpack: None,
+            evidence: Evidence::default(),
             tools: vec!["read".into()],
         };
         let p = render(&pack, &skill(), "v2");
@@ -480,4 +543,57 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+    use crate::engine::logpack::{Format, LogPack};
 
+    fn lp(formats: usize) -> Option<LogPack> {
+        Some(LogPack {
+            formats: (0..formats)
+                .map(|i| (format!("f{i}.log"), Format::Debug))
+                .collect(),
+            ..Default::default()
+        })
+    }
+
+    fn line(text: &str) -> LogLine {
+        LogLine {
+            line: 1,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn all_sources_recognised_and_error_selected_is_full_coverage() {
+        let e = evidence_of(2, &lp(2), 3, &[line("ERROR boom")]);
+        assert_eq!(e.coverage, 1.0);
+        assert_eq!(e.attachments_in_prompt, 2);
+        assert!(e.error_line_selected);
+    }
+
+    #[test]
+    fn a_dropped_attachment_lowers_coverage() {
+        let e = evidence_of(2, &lp(1), 3, &[line("ERROR boom")]);
+        assert!((e.coverage - 2.0 / 3.0).abs() < 1e-6, "coverage={}", e.coverage);
+    }
+
+    #[test]
+    fn missing_error_line_lowers_coverage() {
+        let e = evidence_of(1, &lp(1), 3, &[line("INFO all good")]);
+        assert!((e.coverage - 0.5).abs() < 1e-6, "coverage={}", e.coverage);
+    }
+
+    #[test]
+    fn no_evidence_at_all_is_not_a_failure() {
+        let e = evidence_of(0, &None, 0, &[]);
+        assert_eq!(e.coverage, 1.0, "没有证据时不该判为漏证据");
+    }
+
+    #[test]
+    fn logpack_off_treats_all_attachments_as_used() {
+        let e = evidence_of(3, &None, 0, &[line("INFO x")]);
+        assert_eq!(e.attachments_in_prompt, 3);
+        assert_eq!(e.coverage, 1.0);
+    }
+}

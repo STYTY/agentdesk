@@ -897,6 +897,7 @@ impl Engine {
                 perception: Some(perception.clone()),
                 citations: pack.citations.clone(),
                 logpack: pack.logpack.clone(),
+                evidence: Some(pack.evidence.clone()),
             },
         );
 
@@ -1036,6 +1037,7 @@ impl Engine {
             perception: None,
             citations: Vec::new(),
             logpack: None,
+            evidence: None,
         },
     );
 
@@ -1796,6 +1798,7 @@ pub fn run_rollback() {
         }
     }
 }
+
 
 
 

@@ -34,6 +34,9 @@ pub struct Capture {
     /// 感知层结论：日志类型与关联风险
     #[serde(default)]
     pub perception: Option<super::perception::Perception>,
+    /// 证据覆盖率（附件/错误行是否都进了 prompt）
+    #[serde(default)]
+    pub evidence: Option<super::context::Evidence>,
     /// 本次检索重新解析的文件数（0 = 命中索引）
     #[serde(default)]
     pub kb_rebuilt: Option<usize>,
@@ -125,6 +128,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "toolCalls": tool_calls,
             "triage": job.triage,
             "logpack": capture.logpack,
+            "evidence": capture.evidence,
             "slot": job.slot,
             "maxConcurrentJobs": engine.config().max_concurrent_jobs,
             "debounceMaxWaitMs": engine.config().debounce_max_wait_ms,
@@ -183,6 +187,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
 
 
 

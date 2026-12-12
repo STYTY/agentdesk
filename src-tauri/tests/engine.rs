@@ -1233,6 +1233,42 @@ mod pipeline {
         assert!(!hits.is_empty(), "关掉索引后旧扫描路径仍要能用");
     }
 
+    #[test]
+    fn evidence_coverage_is_recorded_for_multi_attachment_jobs() {
+        let dir = temp_dir("evidence");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/app.log"), LOG).unwrap();
+        std::fs::write(
+            dir.join("logs/alerts.json"),
+            "{\"labels\":{\"alertname\":\"X\",\"severity\":\"warning\"},\"annotations\":{\"summary\":\"y\"},\"startsAt\":\"2026-12-11T13:58:02Z\"}\n",
+        )
+        .unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = job_with_log(&e, "ev", "app.log");
+        m.attachments.push(Attachment {
+            name: "alerts.json".into(),
+            path: "logs/alerts.json".into(),
+            size_bytes: 100,
+            mime: "application/json".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        let path = dir.join(format!("snapshots/{}.json", done.id));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("snapshot")).unwrap();
+        let ev = &v["derived"]["evidence"];
+        assert_eq!(ev["attachments"], 2);
+        assert_eq!(ev["attachmentsInPrompt"], 2, "两个附件都应被识别");
+        assert_eq!(ev["errorLineSelected"], true);
+        let cov = ev["coverage"].as_f64().unwrap();
+        assert!((cov - 1.0).abs() < 1e-6, "覆盖率应为 1.0，实际 {cov}");
+    }
+
     fn logpack_parses_two_sources_into_a_timeline() {
         let dir = temp_dir("logpack");
         std::fs::create_dir_all(dir.join("logs")).unwrap();

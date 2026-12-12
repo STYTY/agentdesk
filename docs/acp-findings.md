@@ -351,5 +351,10 @@ inputTokens: 497   cachedReadTokens: 7936   （含子 agent 那次）
 | 权限请求的触发条件 | 尝试 `edit` / `write` 工具，看是否触发 `request_permission` |
 | fork 是否继承缓存 | fork 后立即 prompt，看 `cachedReadTokens` |
 
+---
 
+## 6. 采样与稳定性
 
+能力结论会随模型随机性翻转（plan 阻止写、fork 继承历史都出现过 true/false 两种）。
+eval/probe.mjs --repeat N 对这三项各跑 N 次取多数，平票算否；evidence 里保留每次投票。
+推荐：npm run probe:acp -- --repeat 3
