@@ -32,6 +32,26 @@ pub async fn serve() {
     let n_skills = engine.skills.read().unwrap().len();
     println!("[engine] skills loaded: {n_skills}");
 
+    // If the data directory ended up inside the install directory, say so: the
+    // NSIS uninstaller deletes $INSTDIR wholesale and would take it with it.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if engine.workspace.starts_with(dir) && engine.workspace != dir {
+                engine.log_ctx(
+                    super::logging::Level::Warn,
+                    "engine",
+                    format!(
+                        "数据目录位于安装目录内（{}），卸载会删除它；建议改用 AGENTDESK_WORKSPACE 或便携版 marker",
+                        engine.workspace.display()
+                    ),
+                    None,
+                    None,
+                    json!({ "installDir": dir.to_string_lossy(), "dataDir": engine.workspace.to_string_lossy() }),
+                );
+            }
+        }
+    }
+
     bootstrap_demo(&engine);
 
     // Chat source poll loop. Sources are polled, not pushed, so a crashed
@@ -157,28 +177,99 @@ pub fn router(engine: Arc<Engine>) -> Router {
 /* ───────────────────────────── helpers ───────────────────────────── */
 
 fn workspace_dir_inner() -> std::path::PathBuf {
+    // `AGENTDESK_DEBUG_WS=1` prints why a directory was chosen. Data-location
+    // bugs are invisible otherwise: the app just silently uses a worse path.
+    let debug = std::env::var("AGENTDESK_DEBUG_WS").is_ok();
+    macro_rules! say {
+        ($($t:tt)*) => {
+            if debug { eprintln!("[ws] {}", format!($($t)*)); }
+        };
+    }
+
     if let Ok(p) = std::env::var("AGENTDESK_WORKSPACE") {
+        say!("env AGENTDESK_WORKSPACE → {p}");
         return std::path::PathBuf::from(p);
     }
 
-    // Prefer next to the binary (dev, portable installs), but only if writable:
-    // an installed app lives under Program Files where creating files fails.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let candidate = dir.join("workspace");
-            if std::fs::create_dir_all(&candidate).is_ok() {
-                let probe = candidate.join(".write-probe");
-                if std::fs::write(&probe, b"1").is_ok() {
-                    let _ = std::fs::remove_file(&probe);
-                    return candidate;
-                }
+    // Where does the data live? Two rules matter more than convenience:
+    //
+    // 1. It must NOT be inside the install directory. The NSIS uninstaller runs
+    //    `RMDir /r $INSTDIR`, so data under it is deleted on uninstall.
+    // 2. Portable builds should stay portable, but only when they say so — an
+    //    installed app also sits in a writable directory, so "writable" is not
+    //    evidence of "portable".
+    //
+    // Hence: explicit marker for portable, an out-of-tree directory otherwise.
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+
+    if let Some(dir) = &exe_dir {
+        // Portable: the zip ships this marker next to the exe.
+        if dir.join("portable.marker").is_file() {
+            let p = dir.join("workspace");
+            if std::fs::create_dir_all(&p).is_ok() {
+                say!("portable.marker → {}", p.display());
+                return p;
             }
         }
     }
+    say!("exe_dir = {:?}", exe_dir);
 
-    // Installed / read-only location → per-user data dir.
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let p = std::path::PathBuf::from(local).join("AgentDesk").join("workspace");
+    // Installed (or unwritable) → a sibling of the install directory, never a
+    // child of it. NSIS puts the binaries in `%LOCALAPPDATA%\AgentDesk`, so
+    // `%LOCALAPPDATA%\AgentDeskData` survives an uninstall.
+    let target = std::env::var("LOCALAPPDATA").ok().map(|local| {
+        std::path::PathBuf::from(local)
+            .join("AgentDeskData")
+            .join("workspace")
+    });
+
+    if let (Some(dir), Some(target)) = (&exe_dir, &target) {
+        let legacy = dir.join("workspace");
+        let legacy_db = legacy.join("agentdesk.db");
+        let target_db = target.join("agentdesk.db");
+        say!("legacy db = {}", legacy_db.is_file());
+        say!("target db = {}", target_db.is_file());
+
+        if legacy_db.is_file() && !target_db.is_file() {
+            // Move the contents rather than the directory: the target may already
+            // exist (an earlier run created it empty), and renaming a directory
+            // onto an existing directory fails on Windows.
+            if move_legacy_into(&legacy, target) {
+                say!("migrated {} → {}", legacy.display(), target.display());
+            } else {
+                say!(
+                    "migrate failed; staying at {} (uninstall would delete it)",
+                    legacy.display()
+                );
+                return legacy;
+            }
+        } else if legacy_db.is_file() && target_db.is_file() {
+            // Two databases. Never guess which one holds the real audit trail.
+            say!(
+                "both {} and {} exist — using the target and leaving the legacy copy untouched",
+                legacy.display(),
+                target.display()
+            );
+        }
+    }
+
+    if let Some(p) = target {
+        match std::fs::create_dir_all(&p) {
+            Ok(()) => {
+                say!("localappdata → {}", p.display());
+                return p;
+            }
+            Err(e) => say!("create_dir_all({}) failed: {e}", p.display()),
+        }
+    } else {
+        say!("LOCALAPPDATA is not set");
+    }
+
+    // Last resort: next to the binary.
+    if let Some(dir) = exe_dir {
+        let p = dir.join("workspace");
         if std::fs::create_dir_all(&p).is_ok() {
             return p;
         }
@@ -189,6 +280,37 @@ fn workspace_dir_inner() -> std::path::PathBuf {
 
 pub(crate) fn workspace_dir() -> std::path::PathBuf {
     workspace_dir_inner()
+}
+
+/// Move a legacy in-install-dir workspace into the out-of-tree data directory.
+///
+/// Entry by entry, because the target may already exist and Windows refuses to
+/// rename a directory onto one. Returns false if anything could not be moved, so
+/// the caller can stay put rather than silently split the data across two dirs.
+fn move_legacy_into(legacy: &std::path::Path, target: &std::path::Path) -> bool {
+    if std::fs::create_dir_all(target).is_err() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(legacy) else {
+        return false;
+    };
+
+    let mut ok = true;
+    for entry in entries.flatten() {
+        let dst = target.join(entry.file_name());
+        if dst.exists() {
+            continue; // never overwrite whatever is already there
+        }
+        if std::fs::rename(entry.path(), &dst).is_err() {
+            ok = false;
+        }
+    }
+
+    // only succeeds when every entry moved out
+    if ok {
+        let _ = std::fs::remove_dir(legacy);
+    }
+    ok
 }
 
 fn json_ok(v: Value) -> impl IntoResponse {

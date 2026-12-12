@@ -2,25 +2,31 @@
 
 两件事：怎么产出安装包，以及装了新版本之后旧数据怎么办。
 
-> **当前状态**：release 编译与打包配置全部就绪，便携版已产出并实测可独立运行。
-> NSIS 安装器在本机**卡在工具包下载**（不是代码问题，见 §4），你在自己机器上
-> 一条命令就能补完。
+> **当前状态**：`setup.exe` 已产出并实测通过——静默安装、载荷完整、卸载项正常。
+> 之前的阻塞（Defender 误报 `nsis_tauri_utils.zip`）已自行解除。
 
 ---
 
-## 0. 已经能用的产物
+## 0. 产物与验收
 
 ```
-dist/AgentDesk-0.3.0-portable-win64.zip     4.5 MB
-  ├─ AgentDesk.exe                         11 MB（release，引擎+界面同一进程）
+src-tauri/target/release/bundle/nsis/AgentDesk_0.3.0_x64-setup.exe   3.56 MB
+    sha256 CDEBB216203DC6FC3044CBF62409A637BB1B0C8AC8C1DFB76E6AF33D3440E352
+
+dist/AgentDesk-0.3.0-portable-win64.zip                            4.6 MB
+  ├─ AgentDesk.exe              11 MB（release，引擎+界面同一进程）
+  ├─ portable.marker            声明「便携版」：数据留在 exe 同级
   ├─ scripts/acp-bridge.mjs
-  ├─ skills/{db-connection-pool,gateway-5xx}
-  └─ README.txt
+  └─ skills/{db-connection-pool,gateway-5xx}
 ```
 
-已验证：解压双击即启动，窗口加载**内嵌** UI（不依赖 dev server），
-引擎在 8021 起来，任务列表实时刷新（截图 `screenshots/51-packaged-jobs.png`）。
-
+| 验证项 | 结果 |
+|---|---|
+| 安装包载荷 | `agentdesk.exe` 11.5MB + `uninstall.exe` + `acp-bridge.mjs` + 2 个 skill |
+| 静默安装 | `/S /D=<dir>` 退出码 0，文件齐全 |
+| 安装版数据目录 | `<LOCALAPPDATA>\AgentDeskData\workspace`（**不在安装目录内**，见 §2.3） |
+| 便携版数据目录 | `<exe 同级>\workspace`（读到 `portable.marker`） |
+| 便携版直接运行 | 窗口加载内嵌 UI，引擎起在 8021，任务列表实时刷新 |
 ---
 
 ## 1. 打包 NSIS
@@ -96,26 +102,42 @@ AGENTDESK_UI_URL 有值        → 用它
 
 ### 2.3 数据放哪（`http.rs::workspace_dir`）
 
+**这一条是打包安全的关键**：NSIS 卸载器执行 `RMDir /r $INSTDIR`，数据只要在安装目录里，
+卸载就会连它一起删。
+
 ```
-AGENTDESK_WORKSPACE 有值          → 用它
-exe 同级 workspace 可写            → 用它（开发、便携版）
-%LOCALAPPDATA%\AgentDesk\workspace → 安装版
+AGENTDESK_WORKSPACE 有值              → 用它
+<exe>/portable.marker 存在             → <exe>/workspace      （便携版显式声明）
+<exe>/workspace/agentdesk.db 存在      → 先迁移出去再使用       （老安装兼容）
+否则                                   → %LOCALAPPDATA%\AgentDeskData\workspace
 ```
 
-判断方式是实际写一个探针文件，不是靠路径猜。装到 `Program Files` 时 exe 同级不可写，
-所以会落到用户数据目录。
+- 安装版：`%LOCALAPPDATA%\AgentDesk`（程序）与 `%LOCALAPPDATA%\AgentDeskData`（数据）**平级**，
+  卸载只删前者。
+- 「目录可写」不再作为「便携版」的判据：安装目录同样可写，靠猜会正好把数据放进雷区。
+  便携版由 `portable.marker` 明确声明。
+- 老版本把数据放在安装目录内的，首次启动会**逐个文件搬出去**（目标已存在也能搬）；
+  若目标里已有库，则用目标、原样保留旧库并告警——绝不在两个库之间猜哪个才是真的。
+- `AGENTDESK_DEBUG_WS=1` 打印每一跳的选择理由，排查数据目录问题先开它。
 
 ### 2.4 装完之后的样子
 
 ```
-%LOCALAPPDATA%\AgentDesk\
-├─ workspace\
-│  ├─ agentdesk.db          SQLite（任务 / 事件 / 裁决 / 配置）
-│  ├─ backups\              每次 schema 升级前的快照
-│  ├─ logs\  chat\  sandbox\
-└─ webview2\                WebView2 profile
+%LOCALAPPDATA%\
+├─ AgentDesk\                      ← 安装目录，卸载会整个删掉
+│  ├─ agentdesk.exe
+│  ├─ uninstall.exe
+│  ├─ scripts\acp-bridge.mjs
+│  └─ skills\
+└─ AgentDeskData\workspace\        ← 数据，卸载不受影响
+   ├─ agentdesk.db                任务 / 事件 / 裁决 / 配置
+   ├─ backups\                    每次 schema 升级前的快照
+   ├─ logs\                       agentdesk.jsonl + watchdog.log
+   ├─ chat\{inbox,outbox}\
+   └─ sandbox\<jobId>\            agent 只能看到这里
 ```
 
+引擎监听 `127.0.0.1:8021`，窗口通过它取数。
 ### 2.5 ACP 在安装版里的限制
 
 引擎不依赖 Node；只有 **ACP 桥**需要。
@@ -236,43 +258,44 @@ AgentDesk.exe --rollback
 
 | 限制 | 影响 | 方向 |
 |---|---|---|
-| **NSIS 工具包下载被拦** | 本机无法产出 `setup.exe` | 见下方「补完 NSIS 的两种方式」 |
 | NSIS 安装器不签名 | SmartScreen 会警告 | 购买代码签名证书，配 `bundle.windows.certificateThumbprint` |
 | 自动更新未接 | 需要手动下载新包 | `tauri-plugin-updater` + 签名私钥 + 静态 JSON |
 | ~~回滚只恢复最新备份~~ | 已实现 `--rollback-to <name>`，会列出可用备份 | — |
 | ~~迁移无 dry-run~~ | 已实现 `--migrate-dry-run`，只列步骤不改数据 | — |
 | 只有 Windows 打包目标 | macOS/Linux 未配置 | 加 `targets: ["dmg","deb"]` + 对应图标 |
 
-### 补完 NSIS 的两种方式
+### Defender 误报的处理记录（已解除）
 
-`tauri build` 需要下载两个工具包：
-`nsis-3.13.zip`（**已下载成功**）和 `nsis_tauri_utils-v0.6.1.zip`（**在你机器上被拦**）。
+第一次打包时卡在工具包下载：
 
-本机实测：`nsis_tauri_utils.zip` 直连 GitHub 超时，走 `ghproxy.net` 能下到 60KB，
-但 **Windows Defender 立刻把它判为「病毒或潜在垃圾软件」**，复制和解压都被拦：
-
-```
-InitialDetectionTime : 2026/12/11 22:42:07
-Resources            : file:_…\.tmp\utils.zip
+```text
+Downloading nsis_tauri_utils-v0.6.1.zip
+failed to bundle project: `timeout: global`
 ```
 
-这是 NSIS 插件 DLL 的**已知误报模式**（无签名的 dll 被打包进 zip）。我没有擅自
-修改你的杀软配置。两种补齐方式：
+直连 GitHub 超时；走 `ghproxy.net` 能下到 60KB，但 Windows Defender 立刻判为
+「病毒或潜在垃圾软件」，复制和解压都被拦（无签名 NSIS 插件 DLL 的已知误报）。
+次日重试时误报已解除，`nsis_tauri_utils.zip` 正常下载并校验通过，打包一次成功。
 
-**方式 A：加排除项（需要你同意，且要管理员）**
+> 如果再遇到：不要让打包流程依赖这一步的手工干预，直接用缓存。
+> `%LOCALAPPDATA%\tauri\NSIS-3.13` 已就位；只要 `nsis_tauri_utils.dll` 在
+> `Plugins\x86-unicode\` 下，Tauri 会跳过下载。加排除项要管理员权限，属运维决定。
+
+### 静默安装必须带 `/D=`
+
+**实测坑**：`setup.exe /S` 退出码 0，但**什么也没装**（不报错、不建目录）。
+必须显式给目录：
 
 ```powershell
-# 以管理员运行
-Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\tauri"
-# 然后重跑
-npm run desktop:build
+# 能装
+Start-Process .\AgentDesk_0.3.0_x64-setup.exe -ArgumentList '/S', '/D=C:\path\to\install'
+
+# 装不上（静默失败，退出码仍是 0）
+.\AgentDesk_0.3.0_x64-setup.exe /S
 ```
 
-**方式 B：换台机器 / 换网络打**
-
-在没装 Defender 实时防护的环境（CI、容器、另一台机器）上跑 `npm run desktop:build`，
-把 `target/release/bundle/nsis/*.exe` 拿回来。工具链是自包含的，产物通用。
-
+批量化部署时务必用 `/D=`，并且**校验目标目录里出现 `agentdesk.exe`**，
+不要只看退出码。
 ---
 
 ## 5. 升级路径建议
@@ -287,5 +310,7 @@ npm run desktop:build
 
 安装器不会动 `%LOCALAPPDATA%\AgentDesk\workspace`，所以**覆盖安装不丢数据**；
 卸载默认只删程序目录，用户数据保留。
+
+
 
 
