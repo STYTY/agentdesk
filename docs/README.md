@@ -19,6 +19,7 @@
 | 你想改 | 看这篇 |
 |---|---|
 | 加聊天源 / 回写通道 / skill / 页面 / 事件卡片 | [extending.md](extending.md) |
+| 技能路由修复、诊断流程图、1 万条历史库接入 | [analysis-skill-routing-history.md](analysis-skill-routing-history.md) |
 | 调策略规则、理解 never-ask | [architecture.md §7](architecture.md#7-never-ask-策略语义) |
 | 改 UI 样式、加组件 | [frontend.md §4](frontend.md#4-界面元素是怎么来的) |
 | 加 HTTP 接口 | [api.md](api.md) + [extending.md](extending.md#加一个-http-接口) |
@@ -75,7 +76,6 @@ pm ci / --locked、有意升级流程 | 要保证装出同样东西的人 |
 1. **只有 `Engine::ingest` 是消息入口**。任何新渠道都必须经过它，否则幂等失效、重复消耗 agent 轮次。
 2. **`policy::evaluate` 必须同步且必然返回**。它是 `session/request_permission` 的实现，任何阻塞都会把 agent 挂到超时。
 3. **前端不许自己推断裁决**。`policy_decision` 事件是唯一数据源。
-
 
 
 
