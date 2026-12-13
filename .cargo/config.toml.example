@@ -1,0 +1,12 @@
+# 可选：把本文件复制成 .cargo/config.toml（去掉 .example）后生效。
+# 仓库默认不启用任何镜像——镜像属于环境配置，不该写进应用代码。
+#
+# crates.io 不可达时（例如国内网络），用下面的稀疏索引镜像：
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[registries.rsproxy]
+index = "sparse+https://rsproxy.cn/index/"

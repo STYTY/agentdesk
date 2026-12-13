@@ -68,12 +68,12 @@ cargo run -- --headless
 
 | 检查 | 为什么 | 现在怎么处理 |
 |---|---|---|
-| **编码是 UTF-8** | 引擎用 `read_to_string` 读附件；GBK/UTF-16 会读失败，任务**静默退化成无日志咨询** | 先转码；日志里会有一条「附件读取失败或为空，跳过」 |
-| **单文件不要太大** | 附件全量读入内存，后续要过 triage、logpack、排序 | 先 `tail`/分段；不要直接把几百 MB 丢进去 |
-| **日志类型在支持范围内** | `detect()` 目前只认 alert / fault / ops / blackbox / debug 五类 | 见 §8.1 加 parser；**JSON-lines 应用日志（`{"level":"error",...}`）当前会被判成 unknown** |
+| **编码** | 支持 UTF-8 / UTF-16(BOM) / GBK 自动识别；都识别不了时**任务直接 Failed**，结论写明「附件无法读取」，不会伪装成咨询 | 无需预处理；失败会有明确事件与结论 |
+| **单文件不要太大** | 超过 **8 MB** 只读尾部（丢弃半行），并给出截断提示 | 大文件优先给尾部；截断会写进事件流 |
+| **日志类型在支持范围内** | `detect()` 认 **json / alert / fault / ops / blackbox / debug** 六类（json 指 JSON-lines 应用日志） | 其它格式见 §8.1 加 parser；未知格式会进 `unstructured` 计数但保留原文 |
 | **脱敏** | 结论会回写到聊天频道 | `redactOutput` + `restrictedChannels`，见 §5.1 |
 
-另外：**cargo 镜像不在仓库里**（本机放在 `~/.cargo/config.toml`），换环境需要自备可达的 crates 源。
+另外：**cargo 镜像不随仓库生效**（示例见 `.cargo/config.toml.example`）。换环境需要自备可达的 crates 源；仓库不硬编码镜像，避免把某个地区的网络假设带进代码。
 
 ---
 
@@ -633,12 +633,15 @@ npm run eval -- --from <旧快照目录>
 
 ### 8.1 加一个日志 parser（P4 已落地）
 
-现在只有 `engine/logpack/mod.rs` 一个文件，五类格式共用一套解析（按 `Format` 分派）。加一种格式：
+现在只有 `engine/logpack/mod.rs` 一个文件，六类格式（含 JSON-lines）共用一套解析（按 `Format` 分派）。加一种格式：
 
 1. 在 `Format` 里加变体，并在 `detect()` 里加识别规则（文件名 → 内容特征 → 兜底）
 2. 在 `parse()` 的 `match format` 里加分支：填 `ts`/`level`/`text`
 3. `eval/data/` 放一份真实样例，`logpack::tests` 加断言（行数、时间戳、关联键）
 4. `npm run check`，再看 `npm run eval` 的 `L1.logpack.present`
+
+**现成模板**：`Format::Json` 就是最近一次按这套流程加的（JSON-lines 应用日志）——detect 判断、parse 抽 `ts/level/msg`、扁平字段进关联键、坏行进 `unstructured`，可以照着改。
+**附件读取**（编码/8MB 尾部裁剪）在 `engine/attachment.rs`，不在 logpack 里；新增格式不需要动它。
 
 **别做的事**：不要在 `detect()` 里放宽到"含冒号就算 key:value"——时间戳 `2026-12-11T13:58:03Z` 也含冒号，会整份日志被误判成黑匣子（已踩过，`looks_like_kv` 就是为此加的）。
 解析失败必须进 `meta.omitted`，**不静默丢弃**。
@@ -719,6 +722,9 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
+
+
 
 
 

@@ -22,6 +22,7 @@
 |---|---|---|
 | 操作日志 | `ops.log` / `audit.log` | 谁在什么时候改了什么、发布了什么 |
 | debug 日志 | `debug.log` / `app-debug.log` | 完整调用链、参数、耗时 |
+| JSON 应用日志 | `*.jsonl` / 每行一个 `{"level","msg"}` | 结构化程度最高，时间戳/级别/请求 id 都在字段里；**已由 `Format::Json` 支持** |
 | 告警日志 | `alerts.json` / `alertmanager.json` | 何时哪个指标超阈值 |
 | 黑匣子日志 | `blackbox.log` / `ring.log` | 环形缓冲里最近的运行状态 |
 | 故障日志 | `fault.log` / `crash.log` / `stderr.log` | panic、栈、退出原因 |
@@ -119,7 +120,7 @@ mod.rs       fn on_acp_update(&self, job_id: &str, u: Value) 忽略 sessionId
 统一结构：
 
 ```rust
-pub enum LogKind { Alert, Fault, Ops, Blackbox, Debug }
+pub enum LogKind { Alert, Fault, Ops, Blackbox, Debug }  // logpack::Format 另有 Json（JSON-lines）
 
 pub struct LogLine {
     pub ts: i64,                 // UTC 毫秒（已校正偏移）
@@ -516,4 +517,5 @@ let prompt = build_prompt(&skill, &evidence);
 **并行不是目的，"证据齐、可解释、少轮次"才是。**
 
 真正的并行应该发生在客户端的解析与关联（确定性、毫秒级），而不是让 agent 分头猜。子 agent 只在"单上下文装不下"时才有价值——而现在我们的问题是证据太少，不是太多。
+
 

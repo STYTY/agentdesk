@@ -98,6 +98,15 @@ pub fn classify(name: &str, content: &str) -> LogKind {
     if lower_name.contains("debug") || head.contains("[debug]") || head.contains(" trace=") {
         return LogKind::Debug;
     }
+    // JSON-lines 应用日志：{"level":"error","msg":...}。它没有空白分隔的级别词，
+    // 不在这里拦下就会一路掉到 unknown，触发"无法识别类型"的假风险。
+    if head.trim_start().starts_with('{')
+        && (head.contains("\"level\"")
+            || head.contains("\"severity\"")
+            || head.contains("\"msg\""))
+    {
+        return LogKind::Debug;
+    }
     // 兜底：带时间戳/级别词的就是普通应用日志。归到 Debug 而不是 Unknown——
     // 把一份正常的应用日志判成"无法识别"会产生假风险，削弱告警的可信度。
     let looks_like_log = ["error", "warn", "info", "debug"]
@@ -262,6 +271,12 @@ mod tests {
     }
 
     #[test]
+    fn json_lines_are_a_generic_application_log_not_unknown() {
+        let kind = classify("app.jsonl", "{\"level\":\"error\",\"msg\":\"boom\"}\n");
+        assert_eq!(kind, LogKind::Debug, "JSON-lines 应用日志不能被判成 unknown");
+    }
+
+    #[test]
     fn flags_mismatch_between_question_and_log() {
         let files = vec![("order-api.log".to_string(), "INFO all good\nINFO still good".to_string())];
         let mut conv = Conversation {
@@ -307,6 +322,4 @@ mod tests {
         assert!(!p.risks.is_empty());
     }
 }
-
-
 

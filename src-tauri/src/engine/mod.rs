@@ -4,6 +4,7 @@
 pub mod access;
 pub mod acp;
 pub mod acp_probe;
+pub mod attachment;
 pub mod commands;
 pub mod config;
 pub mod context;
@@ -867,16 +868,26 @@ impl Engine {
         let mut log_name = String::new();
         let mut files: Vec<(String, String)> = Vec::new();
 
+        let mut unreadable: Vec<String> = Vec::new();
         for att in &conv.attachments() {
             let path = self.workspace.join(&att.path);
-            let content = std::fs::read_to_string(&path).unwrap_or_default();
-            if content.is_empty() {
-                self.emit(
-                    job_id,
-                    ev_notice("info", format!("附件 {} 读取失败或为空，跳过", att.name)),
-                );
-                continue;
+            // 编码/大小都在 attachment::load 里处理；失败要显式记录，
+            // 不能让任务悄悄退化成"无日志咨询"。
+            let loaded = match attachment::load(&path) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.emit(
+                        job_id,
+                        ev_notice("warn", format!("附件 {} 无法读取：{}", att.name, e)),
+                    );
+                    unreadable.push(format!("{}（{}）", att.name, e));
+                    continue;
+                }
+            };
+            for note in &loaded.notes {
+                self.emit(job_id, ev_notice("warn", note.clone()));
             }
+            let content = loaded.text;
             let facts = skills::parse_file(&att.name, &att.path, &content);
             self.emit(job_id, ev_file(&facts));
             self.emit(job_id, ev_state(JobState::Matched));
@@ -886,6 +897,28 @@ impl Engine {
             }
             log_text.push_str(&content);
             log_name = att.name.clone();
+        }
+
+        // 有附件但一个都读不出来：这是失败，不是"没有日志"。
+        if log_text.is_empty() && !unreadable.is_empty() {
+            let reason = format!("附件无法读取：{}", unreadable.join("；"));
+            self.patch_job(job_id, |j| {
+                j.state = JobState::Failed;
+                j.verdict = Some(reason.clone());
+                j.finished_at = Some(now_ms());
+            });
+            self.emit(
+                job_id,
+                ev_result(
+                    "critical",
+                    "诊断失败 · 附件无法读取",
+                    &reason,
+                    json!([]),
+                    vec![],
+                    &reason,
+                ),
+            );
+            return Ok(JobState::Failed);
         }
 
         self.patch_job(job_id, |j| j.progress = 0.2);
@@ -1936,8 +1969,6 @@ pub fn run_rollback() {
         }
     }
 }
-
-
 
 
 

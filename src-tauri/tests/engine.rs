@@ -985,6 +985,87 @@ mod pipeline {
     #[test]
     #[test]
     #[test]
+    #[test]
+    fn gbk_attachment_is_decoded_instead_of_dropped() {
+        let dir = temp_dir("gbk-decode");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        // "订单库" 的 GBK 字节：B6A9 B5A5 BFE2
+        let mut bytes = vec![0xB6, 0xA9, 0xB5, 0xA5, 0xBF, 0xE2];
+        bytes.extend_from_slice(" ERROR remaining connection slots\n".as_bytes());
+        std::fs::write(dir.join("logs/gbk.log"), bytes).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = msg("g1", "#ops-gbk", "li", "@AgentDesk 看下附件日志 502", now_ms());
+        m.attachments.push(Attachment {
+            name: "gbk.log".into(),
+            path: "logs/gbk.log".into(),
+            size_bytes: 40,
+            mime: "text/plain".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done, "GBK 应当能解码而不是失败");
+        assert!(!done.verdict.clone().unwrap_or_default().is_empty());
+    }
+
+    #[test]
+    fn unreadable_attachment_fails_the_job_loudly() {
+        let dir = temp_dir("bad-encoding");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("logs/junk.log"), vec![0xFFu8; 2048]).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = msg("b1", "#ops-bad", "li", "@AgentDesk 看下附件 502", now_ms());
+        m.attachments.push(Attachment {
+            name: "junk.log".into(),
+            path: "logs/junk.log".into(),
+            size_bytes: 2048,
+            mime: "text/plain".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Failed, "读不出来必须失败，不能伪装成咨询");
+        let v = done.verdict.unwrap_or_default();
+        assert!(v.contains("附件无法读取"), "结论要说清楚原因: {v}");
+    }
+
+    #[test]
+    fn json_lines_attachment_is_recognised_as_its_own_format() {
+        let dir = temp_dir("json-log");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let lines = "{\"ts\":\"2026-12-11T13:58:02Z\",\"level\":\"error\",\"msg\":\"remaining connection slots\",\"trace\":\"t1\"}\n{\"ts\":\"2026-12-11T13:58:03Z\",\"level\":\"warn\",\"msg\":\"pool saturation 91%\"}\n";
+        std::fs::write(dir.join("logs/app.jsonl"), lines).unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = msg("j1", "#ops-json", "li", "@AgentDesk 连接池打满 502，见附件", now_ms());
+        m.attachments.push(Attachment {
+            name: "app.jsonl".into(),
+            path: "logs/app.jsonl".into(),
+            size_bytes: lines.len() as u64,
+            mime: "application/json".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Done);
+        let path = dir.join(format!("snapshots/{}.json", done.id));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("snapshot")).unwrap();
+        let formats = v["derived"]["logpack"]["formats"].to_string();
+        assert!(formats.contains("json"), "快照要记录 json 格式: {formats}");
+    }
+
     fn incident_merge_groups_the_same_service_across_channels() {
         let dir = temp_dir("incident-on");
         std::fs::create_dir_all(dir.join("logs")).unwrap();

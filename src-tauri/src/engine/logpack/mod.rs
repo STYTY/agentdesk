@@ -29,6 +29,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Alert,
+    /// JSON-lines 应用日志：每行一个 JSON 对象
+    Json,
     Fault,
     Ops,
     Blackbox,
@@ -40,6 +42,7 @@ impl Format {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Alert => "alert",
+            Self::Json => "json",
             Self::Fault => "fault",
             Self::Ops => "ops",
             Self::Blackbox => "blackbox",
@@ -167,6 +170,33 @@ pub fn detect(name: &str, content: &str) -> Format {
     // 注意别把 `2026-12-11T13:58:03Z ERROR ...` 认成 key:value——
     // 冒号前是时间戳、键以数字开头，都不是合法配置键。
     let sample: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).take(12).collect();
+
+    // JSON-lines 应用日志（每行一个 {"level":..,"msg":..}）。真实环境很常见，
+    // 而它在黑匣子判定里会被冒号误伤，所以要排在 kv 之前。
+    if !sample.is_empty() {
+        let looks_json = sample
+            .iter()
+            .filter(|l| {
+                let t = l.trim();
+                if !t.starts_with('{') {
+                    return false;
+                }
+                serde_json::from_str::<serde_json::Value>(t)
+                    .map(|v| {
+                        v.is_object()
+                            && (v.get("level").is_some()
+                                || v.get("severity").is_some()
+                                || v.get("msg").is_some()
+                                || v.get("message").is_some())
+                    })
+                    .unwrap_or(false)
+            })
+            .count();
+        if looks_json * 2 >= sample.len() {
+            return Format::Json;
+        }
+    }
+
     if sample.len() >= 2 {
         let kv = sample.iter().filter(|l| looks_like_kv(l)).count();
         if kv * 2 >= sample.len() {
@@ -254,6 +284,8 @@ pub fn parse(name: &str, content: &str) -> Parsed {
         let mut ts = None;
         let mut level = None;
         let mut text = raw.trim().to_string();
+        // JSON 分支自己抽扁平字段；其它格式用正则从文本里捞。
+        let mut json_keys: Vec<(String, String)> = Vec::new();
 
         match format {
             Format::Alert => match serde_json::from_str::<serde_json::Value>(raw) {
@@ -287,6 +319,61 @@ pub fn parse(name: &str, content: &str) -> Parsed {
                     unstructured += 1;
                 }
             }
+            Format::Json => match serde_json::from_str::<serde_json::Value>(raw) {
+                Ok(v) => {
+                    let pt = |x: Option<&serde_json::Value>| -> Option<i64> {
+                        match x? {
+                            serde_json::Value::String(s) => parse_ts(s),
+                            serde_json::Value::Number(n) => n.as_i64().map(|n| {
+                                // 秒 vs 毫秒：10 位是秒，13 位是毫秒
+                                if n > 1_000_000_000_000 { n } else { n * 1000 }
+                            }),
+                            _ => None,
+                        }
+                    };
+                    ts = pt(v.get("ts"))
+                        .or_else(|| pt(v.get("time")))
+                        .or_else(|| pt(v.get("timestamp")))
+                        .or_else(|| pt(v.get("@timestamp")));
+                    level = v
+                        .get("level")
+                        .or_else(|| v.get("severity"))
+                        .or_else(|| v.get("lvl"))
+                        .or_else(|| v.get("loglevel"))
+                        .and_then(|x| x.as_str())
+                        .map(|s| s.to_ascii_lowercase());
+                    if let Some(m) = v
+                        .get("msg")
+                        .or_else(|| v.get("message"))
+                        .or_else(|| v.get("text"))
+                        .or_else(|| v.get("event"))
+                        .and_then(|x| x.as_str())
+                    {
+                        text = m.to_string();
+                    }
+                    // 扁平字段进关联键（trace/req/…）
+                    if let Some(obj) = v.as_object() {
+                        for (k, val) in obj {
+                            if json_keys.len() >= 6 {
+                                break;
+                            }
+                            match val {
+                                serde_json::Value::String(s) if s.len() <= 80 => {
+                                    json_keys.push((k.to_ascii_lowercase(), s.clone()));
+                                }
+                                serde_json::Value::Number(n) => {
+                                    json_keys.push((k.to_ascii_lowercase(), n.to_string()));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    if level.is_none() && ts.is_none() {
+                        unstructured += 1;
+                    }
+                }
+                Err(_) => unstructured += 1,
+            },
             _ => {
                 ts = parse_ts(&text[..text.len().min(32)]);
                 if ts.is_none() {
@@ -314,7 +401,11 @@ pub fn parse(name: &str, content: &str) -> Parsed {
             line: n,
             ts,
             level,
-            keys: keys_of(&text),
+            keys: if json_keys.is_empty() {
+                keys_of(&text)
+            } else {
+                json_keys
+            },
             text,
         });
     }
@@ -449,6 +540,31 @@ mod tests {
     }
 
     #[test]
+    fn json_lines_are_detected_and_parsed() {
+        let content = "{\"ts\":\"2026-12-11T13:58:02Z\",\"level\":\"error\",\"msg\":\"boom\",\"trace\":\"abc123\"}\n{\"ts\":\"2026-12-11T13:58:03Z\",\"level\":\"info\",\"msg\":\"ok\"}\n";
+        let p = parse("app.jsonl", content);
+        assert_eq!(p.format, Format::Json);
+        assert_eq!(p.lines.len(), 2);
+        assert!(p.lines[0].ts.is_some(), "ts 必须被解析");
+        assert_eq!(p.lines[0].level.as_deref(), Some("error"));
+        assert!(p.lines[0].text.contains("boom"));
+        assert!(
+            p.lines[0].keys.iter().any(|(k, _)| k == "trace"),
+            "扁平字段要进关联键: {:?}",
+            p.lines[0].keys
+        );
+    }
+
+    #[test]
+    fn json_log_with_a_bad_line_counts_it_as_unstructured() {
+        let content = "{\"level\":\"error\",\"msg\":\"boom\"}\nnot json\n";
+        let p = parse("app.jsonl", content);
+        assert_eq!(p.format, Format::Json);
+        assert_eq!(p.unstructured, 1);
+        assert_eq!(p.lines.len(), 2, "坏行保留原文");
+    }
+
+    #[test]
     fn alert_json_becomes_a_time_anchored_line() {
         let content = r#"{"labels":{"alertname":"ConnPoolDown","severity":"critical"},"annotations":{"summary":"pool exhausted"},"startsAt":"2026-12-11T13:58:00Z"}"#;
         let p = parse("alerts.json", content);
@@ -503,3 +619,5 @@ mod tests {
         assert_eq!(p.lines.len(), 2, "解析不出结构也要保留原文");
     }
 }
+
+
