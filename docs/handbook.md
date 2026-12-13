@@ -6,6 +6,54 @@
 
 ---
 
+## 当前状态（2026-12-13）
+
+一句话：**能跑、能评测、能交接**；主要缺口是"真实数据"而不是功能。
+
+### 已验证可用
+
+| 能力 | 状态 | 入口 |
+|---|---|---|
+| ACP 真实诊断 | ✅ 握手、工具调用、tokens、TTFI 都有数据 | `agentMode=opencode` |
+| 证据包 + 引用 | ✅ 排序日志行、`path:line` 引用、覆盖率 | prompt v2（默认） |
+| 快路径 | ✅ 确定性结论先出（实测 **TTFI 58–71ms** vs TTD 25–77s） | `fastPath=true` |
+| triage 三档 + 候选 | ✅ `/api/candidates`，promote/dismiss 写标注 | `triageMode` |
+| logpack 六类日志 | ✅ JSON-lines / alert / fault / ops / blackbox / debug | `logpackEnabled` |
+| 编码与大小 | ✅ UTF-8/UTF-16/GBK；>8MB 取尾部；不可读 **失败退出** | 自动 |
+| incident 归并 | ✅ 实体交集 + 时间窗，`/api/incidents` + 界面 | `incidentMerge`（默认 off） |
+| 历史库 | ✅ 10k 合成语料、离线评测、详情页案例卡、路由先验 | `historyMode`（默认 off） |
+| MCP | ✅ 客户端注入与 agent 预装两条路都实测可用 | `mcpServers` / 隔离配置 |
+| 诊断流程图 | ✅ 14 阶段 + 4 处分支，只高亮实际路径 | 详情页 |
+| 浅色主题 / 大字号 | ✅ 默认浅色、可切换；正文 15px、密度已调 | 标题栏 / CSS |
+| 并发闸门 / 突发 | ✅ 10 条突发峰值=上限，真正排队 | `maxConcurrentJobs` |
+
+### 指标基线
+
+| 指标 | 当前值 | 说明 |
+|---|---|---|
+| 用例 | **152**（70 单测 + 82 集成） | `npm run check` |
+| 评测 | **Pass**（5 项建议项未达标） | `npm run eval` |
+| 历史检索 Recall@3 | **69.0%**（合成 10k） | 未达 70% 门槛，故生产仍建议 `shadow` |
+| 人工标注 | **2 / 10** | `L3.precision` 尚不计算 |
+
+### 未达标 / 待办（按优先级）
+
+1. **真实语料**：`npm run history -- --file <真实 1 万条>`，看真实 Recall 再决定 `historyMode=on`。
+2. **标注到 10 条**：`npm run review -- --list`，否则 `L3.precision` 永远是"样本不足"。
+3. **`config-error` / `dns` / `upstream-timeout` 召回差**：需要同义表达或语义召回。
+4. `.gz` 压缩日志与轮转文件的自动发现（§8.6 已有规格，未实现）。
+
+### 默认开关
+
+```
+agentMode=skill（切 opencode 走 ACP）  triageMode=off
+incidentMerge=off（先 shadow）        historyMode=off（先 shadow）
+promptVersion=v2                      skillRouting=ambiguous
+fastPath=true  kbIndex=true  logpackEnabled=true  snapshotEnabled=true
+```
+
+---
+
 ## 0. 先做三件事
 
 换到新环境（新 agent、新模型、真实日志与配置）后，按顺序做：
@@ -15,7 +63,7 @@ npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，
 npm run probe:acp -- --env-only   # 只想体检环境时用这个：不调模型、秒级
 npm run probe:acp -- --repeat 3   # 要拿能力结论做架构决策时：跑 3 次取多数，消除翻转
 npm run probe:selftest         # 采样聚合逻辑的离线自检（不调模型）
-npm run check              # ② 确认基线绿（当前 134 用例：57 单测 + 77 集成 + 类型 + 版本锁定）
+npm run check              # ② 确认基线绿（当前 152 用例：70 单测 + 82 集成 + 类型 + 版本锁定）
 npm run eval               # ③ 拿当前基线指标
 ```
 
@@ -527,7 +575,7 @@ ACP 的 `session/new` 带 `mcpServers`，引擎把 `config.mcpServers` 原样透
 ## 3. 快速验证一个改动
 
 ```bash
-npm run check                                          # 当前 134 用例 + 类型 + 锁
+npm run check                                          # 当前 152 用例 + 类型 + 锁
 curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{"agentMode":"skill"}'
 curl -X POST localhost:8021/api/chat/demo              # skill 模式最快，不调模型
 ls workspace/snapshots/
@@ -878,7 +926,7 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 ## 10. 交接检查清单
 
-- [ ] `npm run check` 全绿（当前 134 用例，见输出）
+- [ ] `npm run check` 全绿（当前 152 用例，见输出）
 - [ ] `npm run probe:acp -- --repeat 3` 已跑，`eval/runs/capabilities.json` 里三项关键能力有 `votes`
 - [ ] `npm run burst` 通过（10 条突发，`running` 峰值 ≤ 上限、`waiting` 出现过）
 - [ ] `<workspace>/.opencode` 可写（否则 ACP 会 `reader EOF after 0 lines`）
