@@ -117,6 +117,14 @@ pub struct Config {
     /// 快路径：确定性结论先出（TTFI），agent 结果随后覆盖
     pub fast_path: bool,
 
+    /* ── entities / incident ── */
+    /// 实体别名：别名 → 规范名（订单库 → order-db）。triage 与 incident 共用。
+    pub entity_aliases: std::collections::BTreeMap<String, String>,
+    /// off：不归并；shadow：只记录"本应合并"；on：真的归并
+    pub incident_merge: String,
+    /// 归并时间窗（毫秒），默认 30 分钟
+    pub incident_window_ms: u64,
+
     /* ── knowledge ── */
     /// 检索索引（按 mtime/size 增量重建）；关闭则每次全量扫描
     pub kb_index: bool,
@@ -191,6 +199,9 @@ impl Default for Config {
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
             fast_path: true,
+            entity_aliases: std::collections::BTreeMap::new(),
+            incident_merge: "off".into(),
+            incident_window_ms: 30 * 60 * 1000,
             kb_index: true,
             debounce_adaptive: true,
             debounce_attachment_ms: 800,
@@ -274,6 +285,14 @@ impl Config {
         if self.debounce_max_wait_ms < self.debounce_ms {
             notes.push("debounceMaxWaitMs 小于 debounceMs，已抬到 debounceMs".into());
             self.debounce_max_wait_ms = self.debounce_ms;
+        }
+        if !matches!(self.incident_merge.as_str(), "off" | "shadow" | "on") {
+            notes.push(format!("incidentMerge «{}» 非法，已回退为 off", self.incident_merge));
+            self.incident_merge = "off".into();
+        }
+        if self.incident_window_ms < 60_000 {
+            notes.push("incidentWindowMs 小于 1 分钟，已抬到 1 分钟".into());
+            self.incident_window_ms = 60_000;
         }
         if !matches!(self.triage_mode.as_str(), "off" | "shadow" | "on") {
             notes.push(format!("triageMode «{}» 非法，已回退为 off", self.triage_mode));
@@ -435,6 +454,18 @@ impl Config {
         if let Some(v) = patch.get("fastPath").and_then(|v| v.as_bool()) {
             self.fast_path = v;
         }
+        if let Some(v) = patch.get("entityAliases").and_then(|v| v.as_object()) {
+            self.entity_aliases = v
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                .collect();
+        }
+        if let Some(v) = patch.get("incidentMerge").and_then(|v| v.as_str()) {
+            self.incident_merge = v.to_ascii_lowercase();
+        }
+        if let Some(v) = patch.get("incidentWindowMs").and_then(|v| v.as_u64()) {
+            self.incident_window_ms = v;
+        }
         if let Some(v) = patch.get("kbIndex").and_then(|v| v.as_bool()) {
             self.kb_index = v;
         }
@@ -500,6 +531,7 @@ impl SourceCursor {
         }
     }
 }
+
 
 
 

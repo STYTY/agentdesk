@@ -430,6 +430,22 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 
 ---
 
+### 2.16 Incident 归并（off / shadow / on）
+
+同一起故障常从多个渠道涌进来。规则很窄：**实体有交集 + 落在时间窗内** → 同一次 incident。
+
+- `off`（默认）：不归并
+- `shadow`：照常计算、日志记录"本应合并到哪个 incident"，但**不**给任务赋值——先观察误合并率
+- `on`：任务带上 `incidentId`，`GET /api/incidents` 按它分组
+
+实体由 `entity.rs` 抽取：别名优先（`entityAliases`：`订单库 → order-db`），再抽 ASCII 标识与中文服务名（`XX库/服务/网关/集群/缓存/数据库/队列/中间件`）；比较时按 `normalize()` 折叠大小写与 `-`/`_`，所以 `order-db`、`order_db`、`OrderDB` 是同一个实体。
+
+进程重启后内存里的打开 incident 会从时间窗内的任务重建，不需要额外持久化。
+
+**验收**：两个频道同时报同一服务 → `/api/incidents` 里 1 个 `merged:true` 的 incident、2 个 job；`shadow` 下两个 job 的 `incidentId` 都是空。
+
+---
+
 ## 3. 快速验证一个改动
 
 ```bash
@@ -487,6 +503,7 @@ npm run burst                                          # 并发压测：10 条�
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
 | 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |`n| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
 | 去抖 | `debounceMs`（4000）`debounceAdaptive`（true）`debounceAttachmentMs`（800）`debounceMaxWaitMs`（10000） |
+| 归并 | `incidentMerge`（off/shadow/on）`incidentWindowMs`（1800000）`entityAliases`（别名→规范名） |
 | logpack | `logpackEnabled`（默认 true） |
 | 评测 | `snapshotEnabled` |
 | 快路径 | `fastPath`（默认 true：确定性结论先出，agent 结果随后覆盖） |
@@ -653,6 +670,7 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

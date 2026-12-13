@@ -984,6 +984,59 @@ mod pipeline {
 
     #[test]
     #[test]
+    #[test]
+    fn incident_merge_groups_the_same_service_across_channels() {
+        let dir = temp_dir("incident-on");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({
+            "triageMode": "off",
+            "incidentMerge": "on",
+            "entityAliases": { "订单库": "order-db" }
+        }));
+
+        e.ingest(msg("i1", "#ops-db", "li", "@AgentDesk 订单库连接池打满 502", 1_700_000_000_000));
+        e.flush_conversations();
+        let first = e.db.jobs();
+        assert_eq!(first.len(), 1);
+        let _ = wait_for_terminal(&e, &first[0].id, 15_000);
+
+        e.ingest(msg("i2", "#dev-pay", "wang", "@AgentDesk order-db 也超时了 502", 1_700_000_001_000));
+        e.flush_conversations();
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 2, "两条消息仍然是两个任务（归并的是 incident，不是任务）");
+        let a = jobs[0].incident_id.clone().expect("第一个任务要有 incidentId");
+        let b = jobs[1].incident_id.clone().expect("第二个任务要有 incidentId");
+        assert_eq!(a, b, "同服务跨频道应归到同一个 incident: {a} vs {b}");
+    }
+
+    #[test]
+    fn incident_shadow_records_but_does_not_assign() {
+        let dir = temp_dir("incident-shadow");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let e = Engine::new(dir);
+        e.set_mode(AgentMode::Skill);
+        e.update_config(serde_json::json!({
+            "triageMode": "off",
+            "incidentMerge": "shadow"
+        }));
+        e.ingest(msg("s1", "#ops-db", "li", "@AgentDesk 订单库打满 502", 1_700_000_000_000));
+        e.flush_conversations();
+        let jobs = e.db.jobs();
+        assert_eq!(jobs.len(), 1);
+        assert!(jobs[0].incident_id.is_none(), "shadow 不能改变任务归属");
+    }
+
+    #[test]
+    fn invalid_incident_mode_falls_back_to_off() {
+        let mut cfg = config::Config::default();
+        cfg.incident_merge = "banana".into();
+        let notes = cfg.validate_and_repair();
+        assert_eq!(cfg.incident_merge, "off");
+        assert!(!notes.is_empty());
+    }
+
     fn triage_parks_unclear_messages_as_candidates() {
         let dir = temp_dir("triage-candidate");
         std::fs::create_dir_all(dir.join("logs")).unwrap();

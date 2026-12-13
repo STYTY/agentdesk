@@ -137,6 +137,17 @@ function analyse(snap, file) {
     record('L1.ttfi.present', 'advisory', ttfi <= 2000, `${ttfi}ms`);
   }
 
+  /* incident 归并：有 incidentId 时必须是 `INC-` 前缀（solo 的不记录） */
+  const incidentId = snap?.derived?.incidentId;
+  if (incidentId) {
+    record(
+      'L1.incident.assigned',
+      'advisory',
+      String(incidentId).startsWith('INC-'),
+      String(incidentId),
+    );
+  }
+
   /* 证据覆盖率：可用证据里有多少真的进了 prompt（漏掉附件或错误行会掉分） */
   const ev = snap?.derived?.evidence;
   if (ev && typeof ev.coverage === 'number') {
@@ -476,6 +487,7 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
 
 
 

@@ -139,6 +139,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/candidates", get(list_candidates))
         .route("/api/candidates/{id}/promote", post(promote_candidate))
         .route("/api/candidates/{id}/dismiss", post(dismiss_candidate))
+        .route("/api/incidents", get(list_incidents))
         .route("/api/policy/rules", get(policy_rules))
         .route("/api/policy/rules/{id}/toggle", post(toggle_policy_rule))
         .route("/api/policy/decisions", get(decisions))
@@ -353,6 +354,63 @@ async fn health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 async fn list_candidates(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     let jobs = e.candidates();
     json_ok(json!({ "candidates": jobs, "total": jobs.len() }))
+}
+
+/// 按 `incidentId` 分组；没有 incidentId 的任务各算一个 solo（`solo:JOB-x`）。
+///
+/// 不在这里做归并判断——归并在 ingest 时做完了，这个接口只负责"看得到"。
+async fn list_incidents(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    fn severity_rank(s: &str) -> usize {
+        match s {
+            "critical" => 4,
+            "high" => 3,
+            "medium" => 2,
+            "low" => 1,
+            _ => 0,
+        }
+    }
+
+    let mut groups: std::collections::BTreeMap<String, Vec<crate::engine::model::Job>> =
+        Default::default();
+    for j in e.db.jobs() {
+        let key = j
+            .incident_id
+            .clone()
+            .unwrap_or_else(|| format!("solo:{}", j.id));
+        groups.entry(key).or_default().push(j);
+    }
+
+    let incidents: Vec<Value> = groups
+        .into_iter()
+        .map(|(id, jobs)| {
+            let mut entities: Vec<String> = Vec::new();
+            for j in &jobs {
+                for e in j.triage.as_ref().map(|t| t.entities.clone()).unwrap_or_default() {
+                    if !entities.iter().any(|x| x == &e) {
+                        entities.push(e);
+                    }
+                }
+            }
+            let first = jobs.iter().map(|j| j.created_at).min().unwrap_or(0);
+            let last = jobs.iter().map(|j| j.created_at).max().unwrap_or(0);
+            let severity = jobs
+                .iter()
+                .filter_map(|j| j.severity.clone())
+                .max_by_key(|s| severity_rank(s));
+            json!({
+                "id": id,
+                "merged": jobs.len() > 1,
+                "jobs": jobs.len(),
+                "jobIds": jobs.iter().map(|j| j.id.clone()).collect::<Vec<_>>(),
+                "entities": entities,
+                "firstAt": first,
+                "lastAt": last,
+                "severity": severity,
+            })
+        })
+        .collect();
+
+    json_ok(json!({ "incidents": incidents, "total": incidents.len() }))
 }
 
 async fn promote_candidate(
@@ -1328,5 +1386,3 @@ const DEMO_LOG: &str = "\
 2026-12-11T14:02:14.884Z ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms
 2026-12-11T14:02:31.007Z ERROR jdbc: PostgreSQL: FATAL: remaining connection slots are reserved for non-replication superuser connections
 ";
-
-

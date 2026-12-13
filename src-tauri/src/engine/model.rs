@@ -136,6 +136,9 @@ pub struct Job {
     /// Whether the stored verdict had sensitive fragments masked.
     #[serde(default)]
     pub redacted: bool,
+    /// 归并到哪次 incident（`incidentMerge=on` 时才有值）
+    #[serde(default)]
+    pub incident_id: Option<String>,
     /// triage 结论：分数/档位/理由/实体（进快照、界面、阈值调参）
     #[serde(default)]
     pub triage: Option<super::triage::Triage>,
@@ -204,6 +207,7 @@ impl Job {
             redacted: false,
             citations: vec![],
             triage: None,
+            incident_id: None,
             debounce_ms: None,
             ttfi_ms: None,
             provisional: false,
@@ -507,6 +511,7 @@ pub fn ev_result_provisional(severity: &str, root_cause: &str, actions: &[Value]
 pub fn action(level: &str, text: &str, owner: &str) -> Value {
     json!({ "level": level, "text": text, "owner": owner })
 }
+
 
 
 

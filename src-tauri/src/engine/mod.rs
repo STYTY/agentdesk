@@ -8,6 +8,8 @@ pub mod commands;
 pub mod config;
 pub mod context;
 pub mod gate;
+pub mod entity;
+pub mod incident;
 pub mod logpack;
 pub mod triage;
 pub mod conversation;
@@ -99,6 +101,8 @@ pub struct Engine {
     /// 真并发闸门：超出 maxConcurrentJobs 的任务在这里排队，而不是并发起会话。
     /// 候选任务对应的原始对话：promote 时用它重放，避免只剩一句问题。
     pub candidate_convs: Mutex<HashMap<String, Conversation>>,
+    /// 打开中的 incident（内存态；启动时从最近任务重建）
+    pub incidents: Mutex<Vec<incident::OpenIncident>>,
     /// 任务 id 序列（原子；并发 ingest 时不能靠 kv 的读-改-写）
     job_seq: std::sync::atomic::AtomicU32,
     /// 检索索引缓存：只重新解析 mtime/size 变了的文件。
@@ -205,6 +209,7 @@ impl Engine {
             logger,
             captures: Mutex::new(HashMap::new()),
             candidate_convs: Mutex::new(HashMap::new()),
+            incidents: Mutex::new(Vec::new()),
             job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
             gate: gate::Gate::new(),
@@ -290,6 +295,14 @@ impl Engine {
             &cfg,
         );
 
+        // incident 归并：triage 抽不到实体时用同一套抽取器再试一次
+        let ents = if triage.entities.is_empty() {
+            entity::extract(&conv.text(), &cfg.entity_aliases)
+        } else {
+            triage.entities.clone()
+        };
+        let incident_id = self.attach_incident(&ents, &cfg);
+
         // triage_mode=on 时三档生效；shadow 照常开工但把分数记下来供调阈值
         if cfg.triage_mode == "on" {
             match triage.band {
@@ -313,6 +326,7 @@ impl Engine {
                     let mut candidate = self.create_job(&conv, &hit);
                     candidate.state = JobState::Candidate;
                     candidate.triage = Some(triage.clone());
+                    candidate.incident_id = incident_id.clone();
                     candidate.debounce_ms =
                         Some((now_ms() - conv.opened_at).max(0) as u64);
                     self.touch_job(&candidate);
@@ -340,6 +354,7 @@ impl Engine {
         self.patch_job(&job.id, |j| {
             j.triage = Some(triage.clone());
             j.debounce_ms = Some(waited);
+            j.incident_id = incident_id.clone();
         });
         if cfg.triage_mode == "shadow" {
             self.log_ctx(
@@ -355,6 +370,76 @@ impl Engine {
     }
 
     /* ── candidates (triage) ── */
+
+    /// 把任务挂到 incident 上（或新开一个）。
+    ///
+    /// - `off`：直接返回 None
+    /// - `shadow`：照常记录/推进 incident 状态，但**不**给任务赋值——先看误合并率
+    /// - `on`：返回 incidentId，由调用方写进任务
+    pub fn attach_incident(&self, entities: &[String], cfg: &Config) -> Option<String> {
+        if cfg.incident_merge == "off" || entities.is_empty() {
+            return None;
+        }
+        let now = now_ms();
+        let mut open = self.incidents.lock().unwrap();
+
+        // 进程重启后内存是空的：从时间窗内的任务重建，保证还能续上
+        if open.is_empty() {
+            for j in self.db.jobs() {
+                let Some(id) = j.incident_id.clone() else {
+                    continue;
+                };
+                if now - j.created_at > cfg.incident_window_ms as i64 {
+                    continue;
+                }
+                let ents = j
+                    .triage
+                    .as_ref()
+                    .map(|t| t.entities.clone())
+                    .unwrap_or_default();
+                merge_entities(&mut open, &id, &ents, j.created_at);
+            }
+        }
+
+        match incident::match_incident(entities, now, cfg.incident_window_ms, &open) {
+            Some(id) => {
+                if cfg.incident_merge == "shadow" {
+                    self.log_ctx(
+                        logging::Level::Debug,
+                        "incident",
+                        "would merge into existing incident",
+                        None,
+                        None,
+                        json!({ "incidentId": id, "entities": entities }),
+                    );
+                    merge_entities(&mut open, &id, entities, now);
+                    return None;
+                }
+                merge_entities(&mut open, &id, entities, now);
+                Some(id)
+            }
+            None => {
+                let id = format!("INC-{now}");
+                open.push(incident::OpenIncident {
+                    id: id.clone(),
+                    entities: entities.to_vec(),
+                    last_at: now,
+                });
+                if cfg.incident_merge == "shadow" {
+                    self.log_ctx(
+                        logging::Level::Debug,
+                        "incident",
+                        "would open a new incident",
+                        None,
+                        None,
+                        json!({ "incidentId": id, "entities": entities }),
+                    );
+                    return None;
+                }
+                Some(id)
+            }
+        }
+    }
 
     /// 候选任务：triage 判为「可能是问题」，等人确认后再烧一次 agent。
     pub fn candidates(&self) -> Vec<Job> {
@@ -1657,6 +1742,33 @@ impl Engine {
 
     pub fn source_cursor(&self, name: &str) -> SourceCursor {
         SourceCursor::load(&self.db, name)
+    }
+}
+
+/// 把实体并进 opens 里对应 incident（按归一化去重），并推进 last_at。
+fn merge_entities(
+    opens: &mut Vec<incident::OpenIncident>,
+    id: &str,
+    entities: &[String],
+    at: i64,
+) {
+    if let Some(i) = opens.iter_mut().find(|i| i.id == id) {
+        i.last_at = i.last_at.max(at);
+        for e in entities {
+            if !i
+                .entities
+                .iter()
+                .any(|x| entity::normalize(x) == entity::normalize(e))
+            {
+                i.entities.push(e.clone());
+            }
+        }
+    } else {
+        opens.push(incident::OpenIncident {
+            id: id.to_string(),
+            entities: entities.to_vec(),
+            last_at: at,
+        });
     }
 }
 

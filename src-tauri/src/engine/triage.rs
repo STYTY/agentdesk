@@ -77,27 +77,6 @@ pub struct Signals<'a> {
     pub channel: &'a str,
 }
 
-/// 从文本里抽"像服务名"的标识：含 `-` 或 `_` 的 ASCII 串，或全大写缩写。
-fn entities(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for tok in text.split(|c: char| c.is_whitespace() || ",，。；;：:（）()\"'`".contains(c)) {
-        let t = tok.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
-        if t.len() < 3 {
-            continue;
-        }
-        let ascii = t.chars().all(|c| c.is_ascii());
-        let looks_named = ascii && (t.contains('-') || t.contains('_'));
-        let looks_acronym = t.chars().filter(|c| c.is_ascii_uppercase()).count() >= 3;
-        if (looks_named || looks_acronym) && !out.iter().any(|e| e.eq_ignore_ascii_case(t)) {
-            out.push(t.to_string());
-            if out.len() >= 8 {
-                break;
-            }
-        }
-    }
-    out
-}
-
 pub fn evaluate(sig: &Signals, cfg: &Config) -> Triage {
     let text = sig.text.to_ascii_lowercase();
     let mut score = 0.30_f32;
@@ -153,7 +132,7 @@ pub fn evaluate(sig: &Signals, cfg: &Config) -> Triage {
         score,
         band,
         reasons,
-        entities: entities(sig.text),
+        entities: crate::engine::entity::extract(sig.text, &cfg.entity_aliases),
     }
 }
 
@@ -220,7 +199,11 @@ mod tests {
             &cfg(),
         );
         assert!(t.entities.iter().any(|e| e == "order-db"), "{:?}", t.entities);
-        assert!(t.entities.iter().any(|e| e == "API_GATEWAY"), "{:?}", t.entities);
+        assert!(
+            t.entities.iter().any(|e| e.eq_ignore_ascii_case("API_GATEWAY")),
+            "{:?}",
+            t.entities
+        );
     }
 
     #[test]
@@ -231,5 +214,6 @@ mod tests {
         assert_eq!(t.band, Band::Fire);
     }
 }
+
 
 

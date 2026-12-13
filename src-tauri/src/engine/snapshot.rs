@@ -127,6 +127,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             },
             "toolCalls": tool_calls,
             "triage": job.triage,
+            "incidentId": job.incident_id,
             "logpack": capture.logpack,
             "evidence": capture.evidence,
             "slot": job.slot,
@@ -187,6 +188,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
 
 
 
