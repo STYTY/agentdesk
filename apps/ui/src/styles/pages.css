@@ -1663,3 +1663,167 @@ code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── diagnosis flow ──────────────────────────────────────────── */
+
+.flow-card {
+  margin-bottom: 12px;
+}
+
+.flow-card__h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 0;
+}
+
+.flow-card__h h2 {
+  font-size: 13px;
+  margin: 0;
+}
+
+.flow-card__cur {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.flow-card__cur b {
+  color: var(--accent);
+}
+
+.flow {
+  display: flex;
+  align-items: flex-start;
+  padding: 14px 14px 16px;
+  overflow-x: auto;
+}
+
+.flow__wrap {
+  display: flex;
+  align-items: center;
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.flow__link {
+  flex: 0 0 12px;
+  height: 2px;
+  background: var(--border);
+  margin-top: -20px;
+}
+
+.flow__link--on {
+  background: var(--ok);
+}
+
+.flow__step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: 1 0 0;
+  min-width: 46px;
+}
+
+.flow__dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  line-height: 1;
+  border: 1.5px solid var(--border-2);
+  background: var(--panel);
+  color: var(--text-3);
+}
+
+.flow__label {
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.flow__step--done .flow__dot {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.flow__step--done .flow__label {
+  color: var(--text-2);
+}
+
+.flow__step--warn .flow__dot {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.flow__step--warn .flow__label {
+  color: var(--warn);
+}
+
+.flow__step--err .flow__dot {
+  border-color: var(--err-line);
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.flow__step--err .flow__label {
+  color: var(--err);
+}
+
+.flow__step--cur .flow__dot {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  animation: flowpulse 1.4s ease-in-out infinite;
+}
+
+.flow__step--cur .flow__label {
+  color: var(--accent);
+}
+
+.flow__step--wait .flow__dot {
+  border-style: dashed;
+}
+
+.flow__step--skip .flow__dot {
+  opacity: 0.5;
+}
+
+.flow__step--skip .flow__label {
+  color: var(--text-4);
+}
+
+.flow-card__note {
+  margin: 0 14px 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: var(--err-soft);
+  color: var(--err);
+  border: 1px solid var(--err-line);
+}
+
+@keyframes flowpulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+
+.flow-card__body {
+  padding: 6px 10px 4px;
+}
+
+.flow-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}

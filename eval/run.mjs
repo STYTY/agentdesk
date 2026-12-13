@@ -154,8 +154,10 @@ function analyse(snap, file) {
     record('L1.prompt.saved', 'advisory', true, `version=${version}（不调模型，合法为空）`);
   }
 
-  /* 日志行：有附件就必须选出行，且有界 */
-  if (kind === 'log') {
+  /* 日志行：有附件就必须选出行，且有界。
+   * 只对真正走完诊断的任务断言——failed/blocked 在证据阶段就停了，
+   * 本来就不该有 logLines（否则这类任务会永远挂 critical）。 */
+  if (kind === 'log' && snap?.result?.state === 'done') {
     record('L1.loglines.present', 'critical', logLines.length > 0, `${logLines.length} 行`);
     record('L1.loglines.bounded', 'critical', logLines.length <= 40, `${logLines.length} ≤ 40`);
     const withLineNo = logLines.every((l) => l && l.line !== undefined && l.text !== undefined);
@@ -537,7 +539,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
-
 
 
 

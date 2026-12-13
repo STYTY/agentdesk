@@ -68,6 +68,8 @@ export interface Job {
   triage?: Triage | null;
   /** 归并到的 incident（incidentMerge=on 时才有） */
   incidentId?: string | null;
+  /** 首结论耗时（快路径） */
+  ttfiMs?: number | null;
   /** 人工标注：true_positive / false_positive */
   feedback?: string | null;
   /** 感知层：识别到的日志类型与关联风险（后端 perception 模块） */
@@ -486,4 +488,5 @@ export interface JobSnapshot {
     evidence?: SnapshotEvidence;
   };
   timing?: { ttfi?: number | null; ttd?: number | null };
+  prompt?: { version?: string; chars?: number };
 }

@@ -8,6 +8,7 @@ import { Empty, Skeleton } from '@/components/ui/Empty';
 import { EventStream } from '@/components/domain/EventStream';
 import { useJobStream } from './useJobStream';
 import { EvidenceCard } from './EvidenceCard';
+import { DiagnosisFlow } from './DiagnosisFlow';
 import { cancelJob, dismissCandidate, promoteCandidate, retryJob } from '@/lib/api';
 import { notifyDesktop } from '@/lib/notify';
 import { useToast } from '@/store/toast';
@@ -335,8 +336,17 @@ export function JobDetailPage() {
         <div className="banner banner--warn" style={{ borderColor: 'var(--violet-line)', background: 'var(--violet-soft)' }}>
           <Icon name="shieldAlert" size={16} style={{ color: 'var(--violet)' }} />
           <div className="banner__b">
-            <b>该任务被策略拦截。</b>Agent 已用尽只读路径，所需证据必须通过写操作获得，而
-            <code>never-ask</code> 策略不允许自动放行，也无法转人工确认。已在结论中标注需人工执行的变更。
+            {events.some((e) => e.type === 'notice' && e.text.includes('skill')) ? (
+              <>
+                <b>没有匹配的技能。</b>当前上下文没有命中任何诊断技能，引擎只返回了原始证据。
+                可在 <code>skills/</code> 里补充规则，或换一种更具体的描述。
+              </>
+            ) : (
+              <>
+                <b>该任务被策略拦截。</b>Agent 已用尽只读路径，所需证据必须通过写操作获得，而
+                <code>never-ask</code> 策略不允许自动放行，也无法转人工确认。已在结论中标注需人工执行的变更。
+              </>
+            )}
           </div>
         </div>
       )}
@@ -356,6 +366,8 @@ export function JobDetailPage() {
           </span>
         </div>
       )}
+
+      <DiagnosisFlow job={job} events={events} />
 
       {job.state !== 'candidate' && (
         <div style={{ marginBottom: 12 }}>

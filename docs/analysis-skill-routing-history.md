@@ -1,6 +1,7 @@
 # 技能路由、诊断流程图与历史库接入：方案分析
 
-> 状态：**设计稿，未实现**。本文只描述方案与验收，不含代码改动。
+> 状态：**①③ 为设计稿（未实现）；② 诊断流程图已实现**（`DiagnosisFlow.tsx`，含分支显示；见 §4）。
+> 本文其余部分仍描述方案与验收。
 > 适用对象：准备继续开发 AgentDesk 的工程师（含异地 agent）。
 
 ---
@@ -425,3 +426,4 @@ agent 回退 → 标黄："ACP 不可用，已用确定性结论"
 python docs/diagrams/build.py     # 生成三张 SVG
 # 再用 Chrome 转 PNG（见 docs/diagrams/README.md）
 ```
+
