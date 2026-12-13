@@ -176,7 +176,7 @@ new WebviewWindow('notify', {
 | 计划文档 | ✅ |
 | 一期 浮层 | ✅ 完成（整卡可点跳任务；原生通知已下线） |
 | 二期 通知窗口 | ✅ 代码完成（主显示器左下角、点击回主窗口）；Tauri 窗口创建/定位待桌面环境实测 |
-| 三期 通知中心 | 待开始 |
+| 三期 通知中心 | ✅ 完成（铃铛未读角标、右侧抽屉、最近 50 条、点击跳任务、全部已读） |
 
 ### 一期验证记录（2026-12-13）
 
@@ -184,3 +184,11 @@ new WebviewWindow('notify', {
 - 点击卡片任意位置跳转到 `#/jobs/JOB-xxxx`（验证：`CLICKED=true, TITLE=JOB-2534 诊断完成, HASH=#/jobs/JOB-2534`）；
 - 刷新页面不补弹历史任务；
 - `screenshots/current/notify-toast.png`、`screenshots/current/notify-window.png`。
+
+### 三期验证记录（2026-12-13）
+
+- 3 个任务完成 → 浮层合并为「3 个诊断完成」，通知中心保留 3 条独立记录、角标显示 3；
+- 点击抽屉里的 `JOB-2551 诊断完成` → `#/jobs/JOB-2551`，角标消失（已读）；
+- 快速任务（轮询间隔内完成）也会提醒：新出现且已是终态的任务同样算迁移；
+- 首次加载 jobs 为空时不记基线，避免历史任务一次性刷满通知；
+- `screenshots/current/notify-center.png`。

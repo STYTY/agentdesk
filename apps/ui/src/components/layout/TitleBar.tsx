@@ -8,6 +8,7 @@
  */
 import { Icon } from '@/components/ui/Icon';
 import { useTheme } from '@/store/theme';
+import { useNotifications } from '@/store/notifications';
 
 type WinCmd = 'minimize' | 'toggleMaximize' | 'close';
 
@@ -36,6 +37,7 @@ export function TitleBar({
   policyMode: string;
 }) {
   const { theme, toggle } = useTheme();
+  const { unread, open, setOpen } = useNotifications();
 
   return (
     <header className="titlebar">
@@ -70,9 +72,17 @@ export function TitleBar({
         >
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
         </button>
-        <button className="icon-btn" title="通知" aria-label="通知">
-          <Icon name="bell" size={15} />
-        </button>
+          <button
+            className="icon-btn"
+            title="通知"
+            aria-label={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
+            onClick={() => setOpen(!open)}
+          >
+            <Icon name="bell" size={15} />
+            {unread > 0 && (
+              <span className="icon-btn__badge">{unread > 9 ? '9+' : unread}</span>
+            )}
+          </button>
       </div>
 
       <div className="win-ctrls">
@@ -104,5 +114,4 @@ export function TitleBar({
     </header>
   );
 }
-
 

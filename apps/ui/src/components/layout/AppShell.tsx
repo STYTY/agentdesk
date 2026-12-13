@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { TitleBar } from './TitleBar';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
+import { NotificationCenter } from './NotificationCenter';
 import { useJobsQuery } from '@/features/jobs/useJobs';
 import { useSystemQuery } from '@/features/system/useSystem';
 import { useJobNotifications } from '@/features/notifications/useJobNotifications';
@@ -71,13 +72,14 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
-      <StatusBar
+        <StatusBar
         engineOk={engineOk}
         poolBusy={poolBusy}
         poolCapacity={poolCapacity}
         queueDepth={queueDepth}
-        cliLatency={cliLatency}
-      />
-    </div>
+          cliLatency={cliLatency}
+        />
+        <NotificationCenter />
+      </div>
   );
 }

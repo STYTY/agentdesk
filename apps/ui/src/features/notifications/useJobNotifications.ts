@@ -10,6 +10,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/store/toast';
+import { useNotifications } from '@/store/notifications';
 import { isTauri } from '@/lib/notify';
 import { pushDetachedNotification } from './notifyWindow';
 import type { NotifyPayload } from './types';
@@ -25,6 +26,7 @@ const SUMMARY: Record<string, string> = {
 
 export function useJobNotifications(jobs: Job[]) {
   const toast = useToast();
+  const notifications = useNotifications();
   const navigate = useNavigate();
   const prev = useRef<Map<string, string> | null>(null);
 
@@ -32,6 +34,9 @@ export function useJobNotifications(jobs: Job[]) {
     const current = new Map(jobs.map((j) => [j.id, j.state]));
 
     if (!prev.current) {
+      // 首次加载时 queries 可能先是空数组，等真正的列表到了再记基线，
+      // 否则历史任务会被当成"新完成"一次性刷满通知。
+      if (jobs.length === 0) return;
       prev.current = current;
       return;
     }
@@ -39,7 +44,12 @@ export function useJobNotifications(jobs: Job[]) {
     const transitions: Job[] = [];
     for (const job of jobs) {
       const was = prev.current.get(job.id);
-      if (!was || was === job.state) continue;
+      // 新出现的任务：如果轮询间隔内已经跑完，也要提醒（否则快速任务会被漏掉）
+      if (was === undefined) {
+        if (TERMINAL.has(job.state)) transitions.push(job);
+        continue;
+      }
+      if (was === job.state) continue;
       if (TERMINAL.has(job.state) && !TERMINAL.has(was)) transitions.push(job);
     }
     prev.current = current;
@@ -48,7 +58,16 @@ export function useJobNotifications(jobs: Job[]) {
 
     const detached = isTauri() && (!document.hasFocus() || document.hidden);
 
-    const deliver = async (payload: NotifyPayload) => {
+    const deliver = async (payload: NotifyPayload, addToCenter = true) => {
+      if (addToCenter) {
+        notifications.add({
+          id: payload.id,
+          jobId: payload.jobId,
+          title: payload.title,
+          description: payload.description,
+          tone: payload.tone,
+        });
+      }
       if (detached) {
         const ok = await pushDetachedNotification(payload);
         if (ok) return;
@@ -70,13 +89,26 @@ export function useJobNotifications(jobs: Job[]) {
     void (async () => {
       // 一次轮询里完成太多：合并成一条，避免刷屏
       if (transitions.length > 2) {
-        await deliver({
-          id: 'jobs-batch',
-          tone: 'ok',
-          title: `${transitions.length} 个诊断完成`,
-          description: '点击查看任务列表',
-          actionLabel: '查看',
-        });
+        for (const job of transitions) {
+          notifications.add({
+            id: `job-${job.id}`,
+            jobId: job.id,
+            title: `${job.id} ${SUMMARY[job.state] ?? '状态更新'}`,
+            description: (job.verdict ?? '').trim().slice(0, 80) || '点击查看诊断结果',
+            tone: job.state === 'failed' ? 'err' : job.state === 'blocked' ? 'warn' : 'ok',
+          });
+        }
+        // 通知中心保留逐个任务；浮层只弹一条汇总，避免刷屏
+        await deliver(
+          {
+            id: 'jobs-batch',
+            tone: 'ok',
+            title: `${transitions.length} 个诊断完成`,
+            description: '点击查看任务列表',
+            actionLabel: '查看',
+          },
+          false,
+        );
         return;
       }
 
@@ -95,5 +127,5 @@ export function useJobNotifications(jobs: Job[]) {
         });
       }
     })();
-  }, [jobs, navigate, toast]);
+  }, [jobs, navigate, toast, notifications]);
 }

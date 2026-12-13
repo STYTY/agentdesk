@@ -3,6 +3,7 @@ import { HashRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@/store/theme';
 import { ToastProvider } from '@/store/toast';
+import { NotificationProvider } from '@/store/notifications';
 import { AppRoutes } from '@/app/routes';
 
 /**
@@ -25,13 +26,15 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <ToastProvider>
-          <HashRouter>
-            <AppRoutes />
-          </HashRouter>
-        </ToastProvider>
-      </ThemeProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <NotificationProvider>
+              <HashRouter>
+                <AppRoutes />
+              </HashRouter>
+            </NotificationProvider>
+          </ToastProvider>
+        </ThemeProvider>
     </QueryClientProvider>
   );
 }
