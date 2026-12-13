@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
+use serde::Serialize;
 
 use super::model::{FileFacts, Finding, Skill, SkillStep};
 
@@ -180,6 +181,133 @@ pub fn pick_skill<'a>(skills: &'a [Skill], text: &str) -> Option<&'a Skill> {
         .filter(|(score, _)| *score > 0)
         .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.id.cmp(&a.1.id)))
         .map(|(_, s)| s)
+}
+
+/* ─────────────────────── 技能路由（打分 + 候选） ─────────────────────── */
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RankedSkill {
+    pub skill_id: String,
+    pub score: f64,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkillRouting {
+    /// 选中的技能下标；`None` 表示没有技能过线
+    pub chosen: Option<usize>,
+    pub ambiguous: bool,
+    pub margin: f64,
+    pub candidates: Vec<RankedSkill>,
+}
+
+impl SkillRouting {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "chosen": self.candidates.first().map(|c| c.skill_id.clone()),
+            "ambiguous": self.ambiguous,
+            "margin": (self.margin * 100.0).round() / 100.0,
+            "candidates": self.candidates,
+        })
+    }
+}
+
+/// 四路打分：关键词（IDF 加权）+ 规则命中（×3）+ 历史先验（×1.5）。
+/// 实体信号通过先验与关键词间接体现；`prior` 由调用方按历史案例算出。
+pub fn rank_skills(
+    skills: &[Skill],
+    text: &str,
+    prior: &std::collections::HashMap<String, f64>,
+    margin: f32,
+    min_score: f64,
+) -> SkillRouting {
+    let norm = super::entity::normalize(text);
+    let lines: Vec<&str> = text.lines().take(300).collect();
+    let n = skills.len().max(1) as f64;
+
+    // 每个关键词出现在多少个技能里（IDF 用）
+    let mut df: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for s in skills {
+        for kw in &s.matches {
+            let k = super::entity::normalize(kw);
+            if !k.is_empty() {
+                *df.entry(k).or_insert(0) += 1;
+            }
+        }
+    }
+    let idf = |k: &str| ((n + 1.0) / (*df.get(k).unwrap_or(&0) as f64 + 1.0)).ln() + 1.0;
+
+    let mut ranked: Vec<(usize, RankedSkill)> = Vec::new();
+    for (idx, skill) in skills.iter().enumerate() {
+        let mut score = 0.0f64;
+        let mut reasons: Vec<String> = Vec::new();
+
+        let mut hit_kw = Vec::new();
+        for kw in &skill.matches {
+            let k = super::entity::normalize(kw);
+            if k.is_empty() {
+                continue;
+            }
+            if norm.contains(&k) {
+                score += idf(&k);
+                hit_kw.push(kw.clone());
+            }
+        }
+        if !hit_kw.is_empty() {
+            reasons.push(format!("关键词: {}", hit_kw.join("/")));
+        }
+
+        let mut step_hits = 0usize;
+        let mut step_names = Vec::new();
+        for step in &skill.steps {
+            if let Ok(re) = Regex::new(&step.pattern) {
+                let hits = lines.iter().filter(|l| re.is_match(l)).count();
+                if hits > 0 {
+                    step_hits += hits.min(3);
+                    step_names.push(format!("{}×{}", step.id, hits));
+                }
+            }
+        }
+        if step_hits > 0 {
+            score += 3.0 * step_hits as f64;
+            reasons.push(format!("规则命中: {}", step_names.join(", ")));
+        }
+
+        if let Some(p) = prior.get(&skill.id) {
+            if *p > 0.0 {
+                score += 1.5 * p;
+                reasons.push(format!("历史先验: {:.2}", p));
+            }
+        }
+
+        if score > 0.0 {
+            ranked.push((
+                idx,
+                RankedSkill {
+                    skill_id: skill.id.clone(),
+                    score: (score * 100.0).round() / 100.0,
+                    reasons,
+                },
+            ));
+        }
+    }
+
+    ranked.sort_by(|a, b| b.1.score.partial_cmp(&a.1.score).unwrap_or(std::cmp::Ordering::Equal));
+    let margin_val = if ranked.len() >= 2 {
+        ranked[0].1.score - ranked[1].1.score
+    } else {
+        ranked.first().map(|r| r.1.score).unwrap_or(0.0)
+    };
+    let top_ok = ranked.first().map(|r| r.1.score >= min_score).unwrap_or(false);
+    let ambiguous = top_ok && ranked.len() >= 2 && margin_val < margin as f64;
+
+    SkillRouting {
+        chosen: if top_ok { Some(ranked[0].0) } else { None },
+        ambiguous,
+        margin: margin_val,
+        candidates: ranked.into_iter().take(3).map(|(_, r)| r).collect(),
+    }
 }
 
 /* ─────────────────────────── file analysis ─────────────────────────── */

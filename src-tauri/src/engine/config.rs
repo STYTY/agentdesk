@@ -113,6 +113,22 @@ pub struct Config {
     /// Where the release manifest lives (https URL or a local path).
     pub update_endpoint: Option<String>,
 
+    /* ── 历史库（弱监督先验）── */
+    /// off：不读历史；shadow：只记录不注入；on：注入 prompt 并加权技能路由
+    pub history_mode: String,
+    /// 历史库 JSONL 路径（相对 workspace）
+    pub history_file: String,
+    /// 注入/参考的历史案例数
+    pub history_top_k: u32,
+    /// 检索最低分，低于它不注入
+    pub history_min_score: f32,
+
+    /* ── skill routing ── */
+    /// strict：只取 top-1；ambiguous：歧义时把 top-2 注入 prompt
+    pub skill_routing: String,
+    /// top1 与 top2 的分差小于它算歧义
+    pub skill_margin: f32,
+
     /* ── fast path ── */
     /// 快路径：确定性结论先出（TTFI），agent 结果随后覆盖
     pub fast_path: bool,
@@ -198,6 +214,12 @@ impl Default for Config {
             shutdown_drain_ms: 15_000,
             snapshot_enabled: true,
             max_concurrent_jobs: 4,
+            history_mode: "off".into(),
+            history_file: "history.jsonl".into(),
+            history_top_k: 3,
+            history_min_score: 2.0,
+            skill_routing: "ambiguous".into(),
+            skill_margin: 0.25,
             fast_path: true,
             entity_aliases: std::collections::BTreeMap::new(),
             incident_merge: "off".into(),
@@ -229,6 +251,31 @@ impl Config {
     /// `/api/schema` so a bad config is visible instead of mysterious.
     pub fn validate_and_repair(&mut self) -> Vec<String> {
         let mut notes = Vec::new();
+
+        if !matches!(self.history_mode.as_str(), "off" | "shadow" | "on") {
+            notes.push(format!(
+                "historyMode «{}» 非法，已回退为 off",
+                self.history_mode
+            ));
+            self.history_mode = "off".into();
+        }
+        if !matches!(self.skill_routing.as_str(), "strict" | "ambiguous") {
+            notes.push(format!(
+                "skillRouting «{}» 非法，已回退为 ambiguous",
+                self.skill_routing
+            ));
+            self.skill_routing = "ambiguous".into();
+        }
+        if self.history_top_k == 0 || self.history_top_k > 20 {
+            let old = self.history_top_k;
+            self.history_top_k = self.history_top_k.clamp(1, 20);
+            notes.push(format!("historyTopK {old} 越界，已修正为 {}", self.history_top_k));
+        }
+        if self.skill_margin < 0.0 || self.skill_margin > 5.0 {
+            let old = self.skill_margin;
+            self.skill_margin = self.skill_margin.clamp(0.0, 5.0);
+            notes.push(format!("skillMargin {old} 越界，已修正为 {}", self.skill_margin));
+        }
 
         if self.debounce_ms < 500 || self.debounce_ms > 120_000 {
             let old = self.debounce_ms;
@@ -454,6 +501,24 @@ impl Config {
         if let Some(v) = patch.get("fastPath").and_then(|v| v.as_bool()) {
             self.fast_path = v;
         }
+        if let Some(v) = patch.get("historyMode").and_then(|v| v.as_str()) {
+            self.history_mode = v.to_ascii_lowercase();
+        }
+        if let Some(v) = patch.get("historyFile").and_then(|v| v.as_str()) {
+            self.history_file = v.to_string();
+        }
+        if let Some(v) = patch.get("historyTopK").and_then(|v| v.as_u64()) {
+            self.history_top_k = v as u32;
+        }
+        if let Some(v) = patch.get("historyMinScore").and_then(|v| v.as_f64()) {
+            self.history_min_score = v as f32;
+        }
+        if let Some(v) = patch.get("skillRouting").and_then(|v| v.as_str()) {
+            self.skill_routing = v.to_ascii_lowercase();
+        }
+        if let Some(v) = patch.get("skillMargin").and_then(|v| v.as_f64()) {
+            self.skill_margin = v as f32;
+        }
         if let Some(v) = patch.get("entityAliases").and_then(|v| v.as_object()) {
             self.entity_aliases = v
                 .iter()
@@ -531,7 +596,6 @@ impl SourceCursor {
         }
     }
 }
-
 
 
 

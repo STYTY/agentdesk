@@ -56,6 +56,12 @@ pub struct ContextPack {
     pub logpack: Option<super::logpack::LogPack>,
     /// 证据覆盖率：可用证据里有多少真的进了 prompt
     pub evidence: Evidence,
+    /// 本次检索到的历史案例（弱监督参考）
+    #[serde(default)]
+    pub history: Vec<super::history::ScoredCase>,
+    /// 技能路由结果（chosen / candidates / ambiguous）
+    #[serde(default)]
+    pub skill_routing: Option<serde_json::Value>,
 }
 
 /// 「该进的证据是不是都进了」的量化口径。
@@ -244,6 +250,8 @@ pub fn build(
         kb_rebuilt: Some(kb_stats.rebuilt),
         logpack,
         evidence,
+        history: Vec::new(),
+        skill_routing: None,
         // 只列只读工具：写操作是否被拦取决于 agent，不在这里承诺
         tools: vec![
             "read：读取文件".into(),
@@ -285,7 +293,7 @@ pub fn evidence_of(
 
 /// 渲染成 prompt。`version` 决定用 v2（证据包）还是 v1（旧格式）。
 pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
-    if version != "v2" {
+    if version != "v2" && version != "v3" {
         return render_v1(pack, skill);
     }
 
@@ -333,6 +341,28 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
     };
     let pack_sections = render_logpack(pack);
 
+    // 历史案例只作参考：必须由本次日志验证，不能照抄结论
+    let hist = if pack.history.is_empty() {
+        String::new()
+    } else {
+        let body = pack
+            .history
+            .iter()
+            .map(|c| {
+                format!(
+                    "- [{}] {} → {}",
+                    c.category.as_deref().unwrap_or("未分类"),
+                    c.symptom,
+                    c.conclusion
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "\n## 历史相似案例（仅供参考，可能过时或错误，必须用本次日志验证，禁止直接照抄结论）\n{body}\n"
+        )
+    };
+
     format!(
         "你正在执行一次生产故障诊断。\n\
          \n## 现象\n{summary}\n\
@@ -340,6 +370,7 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
          \n## 关键日志（按异常度排序，已选中 {shown} 行；全文 {total} 行，其中错误行 {errors} 行；行首数字为原始行号）\n```\n{logs}\n```\n\
          \n## 参考资料（在代码/文档中检索到）\n{cites}\n\
          {pack_sections}\
+         {hist}\
          \n## 可用工具\n{tools}\n\
          \n## 约束\n\
          - 当前工作目录是临时沙箱，只包含本次诊断的日志副本。\n\
@@ -362,6 +393,7 @@ pub fn render(pack: &ContextPack, skill: &Skill, version: &str) -> String {
             .join("\n"),
         guidance = guidance,
         pack_sections = pack_sections,
+        hist = hist,
     )
 }
 
@@ -521,6 +553,8 @@ mod tests {
             kb_rebuilt: Some(0),
             logpack: None,
             evidence: Evidence::default(),
+            history: Vec::new(),
+            skill_routing: None,
             tools: vec!["read".into()],
         };
         let p = render(&pack, &skill(), "v2");

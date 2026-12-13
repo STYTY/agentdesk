@@ -16,6 +16,7 @@ pub mod triage;
 pub mod conversation;
 pub mod db;
 pub mod error;
+pub mod history;
 pub mod http;
 pub mod knowledge;
 pub mod logging;
@@ -112,6 +113,8 @@ pub struct Engine {
     /// Prompt/证据的暂存区，任务终态时取出写进快照。
     /// 放内存而不是 Job 里，避免 Job 列表接口带上整段 prompt。
     pub captures: Mutex<HashMap<String, snapshot::Capture>>,
+    /// 历史诊断库（弱监督先验）：只读检索，不产出结论
+    pub history: RwLock<history::History>,
 }
 
 impl Engine {
@@ -213,14 +216,47 @@ impl Engine {
             incidents: Mutex::new(Vec::new()),
             job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
+            history: RwLock::new(history::History::empty()),
             gate: gate::Gate::new(),
         });
 
         // Anything that was running when the previous process died will never
         // finish by itself. Fix the ledger before anything reads it.
         engine.reconcile_orphans();
+        engine.reload_history();
 
         engine
+    }
+
+    /// 重新加载历史库（启动时、以及 POST /api/history/reload 后）。
+    pub fn reload_history(&self) -> Result<usize, String> {
+        let cfg = self.config();
+        if cfg.history_mode == "off" {
+            *self.history.write().unwrap() = history::History::empty();
+            return Ok(0);
+        }
+        let path = if std::path::Path::new(&cfg.history_file).is_absolute() {
+            std::path::PathBuf::from(&cfg.history_file)
+        } else {
+            self.workspace.join(&cfg.history_file)
+        };
+        match history::History::load(&path) {
+            Ok((h, skipped)) => {
+                let n = h.len();
+                *self.history.write().unwrap() = h;
+                if skipped > 0 {
+                    self.config_notes
+                        .lock()
+                        .unwrap()
+                        .push(format!("历史库加载：{n} 条，跳过 {skipped} 行坏数据"));
+                }
+                Ok(n)
+            }
+            Err(e) => {
+                *self.history.write().unwrap() = history::History::empty();
+                Err(e)
+            }
+        }
     }
 
     /* ── management switches ── */
@@ -974,16 +1010,84 @@ impl Engine {
         let skills = self.skills.read().unwrap().clone();
         let haystack = format!("{} {}", conv.text(), log_text);
 
-        let Some(skill) = skills::pick_skill(&skills, &haystack).cloned() else {
+        // 历史库：只做"候选与先验"，不产出结论
+        let cfg_route = self.config();
+        let hist_cases = if cfg_route.history_mode == "off" {
+            Vec::new()
+        } else {
+            let ents = entity::extract(&haystack, &cfg_route.entity_aliases);
+            let k = cfg_route.history_top_k as usize;
+            let mut cases = self.history.read().unwrap().query(&haystack, &ents, k);
+            cases.retain(|c| c.score >= cfg_route.history_min_score as f64);
+            cases
+        };
+        // 历史先验：每个技能被多少条召回案例的文本提到
+        let mut prior: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+        if !hist_cases.is_empty() {
+            let total = hist_cases.len() as f64;
+            for s in &skills {
+                let hits = hist_cases
+                    .iter()
+                    .filter(|c| {
+                        let doc = entity::normalize(&format!("{} {}", c.symptom, c.conclusion));
+                        s.matches
+                            .iter()
+                            .any(|m| !m.is_empty() && doc.contains(&entity::normalize(m)))
+                    })
+                    .count();
+                if hits > 0 {
+                    prior.insert(s.id.clone(), hits as f64 / total);
+                }
+            }
+        }
+
+        let routing = skills::rank_skills(
+            &skills,
+            &haystack,
+            &prior,
+            cfg_route.skill_margin,
+            1.0,
+        );
+        let Some(chosen_idx) = routing.chosen else {
+            let candidates = routing
+                .candidates
+                .iter()
+                .map(|c| format!("{}（{:.1}）", c.skill_id, c.score))
+                .collect::<Vec<_>>()
+                .join("、");
             self.emit(
                 job_id,
                 ev_notice(
                     "info",
-                    "没有 skill 匹配当前上下文，仅返回原始证据".to_string(),
+                    if candidates.is_empty() {
+                        "没有技能命中当前上下文，仅返回原始证据".to_string()
+                    } else {
+                        format!("没有技能过线，候选：{candidates}")
+                    },
                 ),
             );
             return Ok(JobState::Blocked);
         };
+        let skill = skills[chosen_idx].clone();
+        if routing.ambiguous {
+            self.emit(
+                job_id,
+                ev_notice(
+                    "warn",
+                    format!(
+                        "技能路由存在歧义：{}（分差 {:.2}），已把候选写进 prompt",
+                        routing
+                            .candidates
+                            .iter()
+                            .take(2)
+                            .map(|c| format!("{}（{:.1}）", c.skill_id, c.score))
+                            .collect::<Vec<_>>()
+                            .join(" / "),
+                        routing.margin
+                    ),
+                ),
+            );
+        }
 
         let findings = skills::analyze(&skill, &log_text);
         self.emit(
@@ -1020,9 +1124,18 @@ impl Engine {
 
         /* 4.6 证据包：排序后的日志行 + 技能命中 + 知识引用 + 只读工具 */
         let question = conv.text();
-        let pack = context::build(self, &skill, &question, &log_text, &files);
+        let mut pack = context::build(self, &skill, &question, &log_text, &files);
+        // shadow：记录但不注入；on：注入 prompt 与路由先验（先验已在上面用过）
+        if cfg_route.history_mode == "on" && !hist_cases.is_empty() {
+            pack.history = hist_cases.clone();
+        }
+        pack.skill_routing = Some(routing.to_json());
         let is_acp = self.mode() == AgentMode::Opencode;
-        let version = self.config().prompt_version.clone();
+        let version = if self.config().prompt_version == "v2" && !pack.history.is_empty() {
+            "v3".to_string()
+        } else {
+            self.config().prompt_version.clone()
+        };
         self.remember_capture(
             job_id,
             snapshot::Capture {
@@ -1039,6 +1152,8 @@ impl Engine {
                 citations: pack.citations.clone(),
                 logpack: pack.logpack.clone(),
                 evidence: Some(pack.evidence.clone()),
+                history: pack.history.clone(),
+                skill_routing: pack.skill_routing.clone(),
             },
         );
 
@@ -1179,6 +1294,8 @@ impl Engine {
             citations: Vec::new(),
             logpack: None,
             evidence: None,
+            history: Vec::new(),
+            skill_routing: None,
         },
     );
 
@@ -1980,11 +2097,6 @@ pub fn run_rollback() {
         }
     }
 }
-
-
-
-
-
 
 
 

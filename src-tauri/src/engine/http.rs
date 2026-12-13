@@ -137,6 +137,8 @@ pub fn router(engine: Arc<Engine>) -> Router {
     .route("/api/jobs/{id}/cancel", post(cancel_job))
     .route("/api/jobs/{id}/retry", post(retry_job))
     .route("/api/jobs/{id}/snapshot", get(job_snapshot))
+    .route("/api/history/stats", get(history_stats))
+    .route("/api/history/reload", post(history_reload))
         .route("/api/candidates", get(list_candidates))
         .route("/api/candidates/{id}/promote", post(promote_candidate))
         .route("/api/candidates/{id}/dismiss", post(dismiss_candidate))
@@ -467,6 +469,27 @@ async fn job_snapshot(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> i
     match serde_json::from_str::<Value>(&raw) {
         Ok(v) => json_ok(v).into_response(),
         Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "snapshot is not valid JSON").into_response(),
+    }
+}
+
+/// 历史库状态：条数、模式、文件路径。只读。
+async fn history_stats(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    let cfg = e.config();
+    let count = e.history.read().unwrap().len();
+    json_ok(json!({
+        "ok": true,
+        "count": count,
+        "mode": cfg.history_mode,
+        "file": cfg.history_file,
+    }))
+    .into_response()
+}
+
+/// 重新加载历史库（改了 JSONL 之后不用重启）。
+async fn history_reload(State(e): State<Arc<Engine>>) -> impl IntoResponse {
+    match e.reload_history() {
+        Ok(n) => json_ok(json!({ "ok": true, "count": n })).into_response(),
+        Err(msg) => err(StatusCode::BAD_REQUEST, &msg).into_response(),
     }
 }
 

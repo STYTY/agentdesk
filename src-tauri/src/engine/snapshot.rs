@@ -43,10 +43,16 @@ pub struct Capture {
     /// 多日志流水线视图（格式/时间线/关联键/黑匣子 diff）
     #[serde(default)]
     pub logpack: Option<super::logpack::LogPack>,
-    /// 本次证据包里检索到的知识引用（ACP 路径不会写进 job.citations）
-    #[serde(default)]
-    pub citations: Vec<Citation>,
-}
+  /// 本次证据包里检索到的知识引用（ACP 路径不会写进 job.citations）
+  #[serde(default)]
+  pub citations: Vec<Citation>,
+  /// 本次检索到的历史案例（弱监督参考，可能为空）
+  #[serde(default)]
+  pub history: Vec<super::history::ScoredCase>,
+  /// 技能路由结果：候选、分数、歧义标记
+  #[serde(default)]
+  pub skill_routing: Option<Value>,
+  }
 
 pub fn dir(engine: &Engine) -> std::path::PathBuf {
     engine.workspace.join("snapshots")
@@ -134,6 +140,8 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "maxConcurrentJobs": engine.config().max_concurrent_jobs,
             "debounceMaxWaitMs": engine.config().debounce_max_wait_ms,
             "perception": capture.perception,
+            "history": capture.history,
+            "skillRouting": capture.skill_routing,
         },
         "prompt": {
             "version": if capture.version.is_empty() { "none".to_string() } else { capture.version },
@@ -187,7 +195,6 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
-
 
 
 
