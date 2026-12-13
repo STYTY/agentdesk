@@ -93,7 +93,7 @@ cargo run -- --headless
 | 怎么改 | 说明 |
 |---|---|
 | 证据包给"索引 + 关键片段"，不必全塞 | 让 agent 按需深挖；prompt 里给**工具白名单**与文件树 |
-| 允许多轮（`turns` > 1） | 这是优势，不要人为限制轮次 |
+| 允许多轮（复用同一会话连续追问） | 这是优势，不要人为限制轮次 |
 | `L2.tool_calls` / `L2.ttfc` 成为有效指标 | 工具次数多 = 在试探 = 先验不足 |
 | 沙箱必须**最小化** | agent 真能执行命令，边界就是 cwd 内容 |
 
@@ -535,7 +535,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `input.{messages,attachments,question}` | 输入样本 |
 | `derived.{skillId,kind,logLines,citations,toolCalls}` | 用了哪些证据 |
 | `prompt.{version,chars,text}` | **原文**，离线重放（skill 模式为空是合法的） |
-| `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标 |
+| `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标（ACP 不暴露回合数，`turns` 已删除；`toolCalls` 是它的可用代理） |
 | `result.{state,severity,verdict}` | 结论 |
 | `feedback` | 人工标注，初始 null |
 
@@ -670,6 +670,7 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

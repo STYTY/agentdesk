@@ -146,7 +146,6 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
             "debounceMs": job.debounce_ms,
             "kbMs": capture.kb_ms,
             "kbRebuiltFiles": capture.kb_rebuilt,
-            "turns": Value::Null,
             "toolCalls": tool_calls,
             "ttfc": ttfc,
         },
@@ -188,6 +187,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
 fn model_now() -> i64 {
     super::model::now_ms()
 }
+
 
 
 

@@ -1,6 +1,6 @@
 {
   "name": "agentdesk",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "AgentDesk — chat → ACP agent diagnosis console. Rust engine + Tauri 2 desktop shell.",
   "type": "module",
@@ -35,3 +35,4 @@
     "@tauri-apps/cli": "2.13.0"
   }
 }
+

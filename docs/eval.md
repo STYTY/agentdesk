@@ -110,7 +110,7 @@ L0 不管效果，只管"逻辑没坏"。**L0 全绿不等于可发布**，见 �
 | `L2.ttfi` | 消息到达 → 首个可见结论 | `ingest` 记 t0，首个 `result`/初步结论记 t1 | ↓ |
 | `L2.ttd` | 消息到达 → 结论 confirmed | 任务终态 | ↓ |
 | `L2.tokens` | 单事件 token | prompt 字符 + 模型用量 | ↓ |
-| `L2.turns` | 单次诊断 ACP 轮次 | `run_acp` 计数 | ↓ |
+| ~~`L2.turns`~~ | ~~单次诊断 ACP 轮次~~ | **已移除**：ACP 1.19.4 的 `usage` 只有 tokens、result 只有 `stopReason`，协议不暴露轮次。用 `L2.tool_calls` 作代理 | — |
 | `L2.tool_calls` | 单次诊断的 tool_call 次数 | `on_acp_update` 过滤 tool_call | ↓ |
 | `L2.ttfc` | 首个 tool_call 之前是否已给出结论（布尔） | 事件时间序 | ↑ |
 | `L2.kb_ms` | 知识检索耗时 | `knowledge::search` | ↓ |
@@ -465,7 +465,7 @@ L3  未测（数据不足）
 | `L2.ttfi` | L2 | ↓ | Warn >10% |
 | `L2.ttd` | L2 | ↓ | Block >10% |
 | `L2.tokens` | L2 | ↓ | Warn >10% |
-| `L2.turns` | L2 | ↓ | Warn >10% |
+| ~~`L2.turns`~~ | — | 已移除（协议不暴露，见上） | — |
 | `L2.tool_calls` | L2 | ↓ | Warn >10% |
 | `L2.ttfc` | L2 | ↑ | Warn |
 | `L2.kb_ms` | L2 | ↓ | Warn >10% |
@@ -477,4 +477,5 @@ L3  未测（数据不足）
 | `L3.rootcause` | L3 | ↑ | Rollback −5pp |
 | `L3.severity` | L3 | ↑ | Warn |
 | `L3.candidate_conv` | L3 | 20~40% | Warn |
+
 

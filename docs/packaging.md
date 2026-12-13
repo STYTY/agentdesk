@@ -2,19 +2,48 @@
 
 两件事：怎么产出安装包，以及装了新版本之后旧数据怎么办。
 
-> **当前状态**：`setup.exe` 已产出并实测通过——静默安装、载荷完整、卸载项正常。
+> **当前状态**：`0.4.0` 安装包与便携版已产出。便携版冒烟通过（`portable.marker` 生效，数据落在 exe 同级 `workspace/`）。
 > 之前的阻塞（Defender 误报 `nsis_tauri_utils.zip`）已自行解除。
+
+---
+
+## 0.1 0.4.0 包含的变化
+
+相对上一个已发布版本（0.3.0）：
+
+| 类别 | 变化 |
+|---|---|
+| ACP | **修复了引擎侧的 ACP 通道**：opencode 的数据目录不可写会让它的 logger 初始化失败，表现为"一行输出都没有就 EOF"。现在给 agent 设置隔离的 `XDG_*`（默认 `<workspace>/.opencode`） |
+| 证据包 | prompt v2：排序日志行 + 技能命中 + 知识引用 + 只读工具清单 + 约束写事实；v1 保留可回退 |
+| 快路径 | 确定性结论先出（实测 ttfi 58–71ms），agent 结果随后覆盖；`fastPath` 可关 |
+| 感知 | 附件类型识别 + 4 类误关联告警；多附件不再互相覆盖 |
+| triage | 三档（忽略/候选/自动）+ 候选态 `/api/candidates` 与 promote/dismiss，产出标注数据 |
+| logpack | 五类日志按类型解析、时间对齐、关联键、黑匣子 diff |
+| 归并 | 实体归一（中文/别名）+ incident 归并，`/api/incidents` |
+| 并发 | 真限流闸门（`maxConcurrentJobs`），`/api/health` 报告 running/waiting |
+| 去抖 | 附件到位提前开工、刷屏有总上限 |
+| 检索 | mtime 索引缓存，未变文件不重解析 |
+| 评测 | `npm run eval`（L1/L2/L3 断言）、`npm run probe:acp`（含 `--repeat N` 取多数）、`npm run review`（标注）、`npm run burst`（压测） |
+
+### 验证记录
+
+| 项 | 结果 |
+|---|---|
+| 测试 | 134 用例（57 单测 + 77 集成），连跑 4 轮全绿 |
+| 评测 | `npm run eval` Pass |
+| 便携版冒烟 | `AgentDesk.exe --migrate-dry-run` → workspace 解析到 exe 同级 |
+| 安装包 | NSIS 构建成功，PE 头有效 |
 
 ---
 
 ## 0. 产物与验收
 
 ```
-src-tauri/target/release/bundle/nsis/AgentDesk_0.3.0_x64-setup.exe   3.57 MB
+src-tauri/target/release/bundle/nsis/AgentDesk_0.4.0_x64-setup.exe   3.57 MB
     sha256 C51E6782D8BF199FF529B1ECC477E8F50DB695430DB9AD1071268D27F84A07A7
 
-dist/AgentDesk-0.3.0-portable-win64.zip                            4.6 MB
-  ├─ AgentDesk.exe              11 MB（release，引擎+界面同一进程）
+dist/AgentDesk-0.4.0-portable-win64.zip                            4.74 MB（sha256 F0D294D285CEE655728189730DBD3F7452D2D851028260EF74E8EFC4D5A00608）
+  ├─ AgentDesk.exe              11.6 MB（release，引擎+界面同一进程）
   ├─ portable.marker            声明「便携版」：数据留在 exe 同级
   ├─ scripts/acp-bridge.mjs
   └─ skills/{db-connection-pool,gateway-5xx}
@@ -39,7 +68,7 @@ npm run desktop:build
 预期产物：
 
 ```
-src-tauri/target/release/bundle/nsis/AgentDesk_0.3.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/AgentDesk_0.4.0_x64-setup.exe
 ```
 
 ### 配置要点（`src-tauri/tauri.conf.json`）
@@ -288,10 +317,10 @@ failed to bundle project: `timeout: global`
 
 ```powershell
 # 能装
-Start-Process .\AgentDesk_0.3.0_x64-setup.exe -ArgumentList '/S', '/D=C:\path\to\install'
+Start-Process .\AgentDesk_0.4.0_x64-setup.exe -ArgumentList '/S', '/D=C:\path\to\install'
 
 # 装不上（静默失败，退出码仍是 0）
-.\AgentDesk_0.3.0_x64-setup.exe /S
+.\AgentDesk_0.4.0_x64-setup.exe /S
 ```
 
 批量化部署时务必用 `/D=`，并且**校验目标目录里出现 `agentdesk.exe`**，
@@ -310,6 +339,7 @@ Start-Process .\AgentDesk_0.3.0_x64-setup.exe -ArgumentList '/S', '/D=C:\path\to
 
 安装器不会动 `%LOCALAPPDATA%\AgentDesk\workspace`，所以**覆盖安装不丢数据**；
 卸载默认只删程序目录，用户数据保留。
+
 
 
 

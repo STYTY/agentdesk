@@ -389,3 +389,10 @@ ttfi=71ms  ttd=25495ms
 排查工具：`AgentDesk.exe --acp-probe [--env-clear] [--no-stderr] [--no-stdout] [--cmd "..."]`。
 它就是"把 spawn 方式做成开关"，上面那张判别表就是这么得出的。
 
+## 8. 协议不暴露的东西
+
+`session/prompt` 的 result 只有 `stopReason` 与 `usage`；`usage` 实测字段是 `{inputTokens, outputTokens, totalTokens, cachedReadTokens}`。
+**没有回合数（turns）**，也没有"第几轮"标记。
+
+因此快照里的 `timing.turns` 已删除——留一个永远是 null 的字段只会让人以为"还没实现"。
+想估计轮次只能用 `toolCalls`（每次工具调用通常对应一轮），它已经是可观测量。
