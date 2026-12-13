@@ -162,6 +162,8 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 
 清空该任务的事件流与策略计数，状态回到 `queued`。**不会**自动重新执行——调用方需要重新投递消息或由调度器接着跑。
 
+> `/api/chat/send` 的 `attach` 只接受 `<workspace>/logs/` 下的**纯文件名**；包含 `..` 或绝对路径会返回 400。
+
 ### `GET /api/candidates`
 
 triage 判为「可能是问题」而被停泊的任务（`state=candidate`）。这些任务**不占并发槽位**，等人工确认后才开工。

@@ -1063,7 +1063,14 @@ async fn chat_send(
     }
     // allow the caller to attach an existing file
     if let Some(name) = body.get("attach").and_then(|v| v.as_str()) {
-        let path = e.workspace.join("logs").join(name);
+        // 只允许 logs 下的相对文件名；绝对路径 / ../ 一律拒绝（否则能读任意文件）
+        let path = match super::attachment::resolve_log_path(&e.workspace, name) {
+            Ok(p) => p,
+            Err(reason) => {
+                return err(StatusCode::BAD_REQUEST, &format!("attach 非法：{reason}"))
+                    .into_response();
+            }
+        };
         if let Ok(meta) = std::fs::metadata(&path) {
             attachments.push(Attachment {
                 name: name.to_string(),

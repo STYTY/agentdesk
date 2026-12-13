@@ -15,6 +15,43 @@ use std::path::Path;
 /// 单个附件最多读入多少字节。再大就只取尾部。
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
+/// 附件路径必须是 `workspace/logs/` 下的相对路径。
+///
+/// 之前 `workspace.join(&att.path)` 直接拼：`Path::join` 遇到绝对路径会**替换**整个
+/// 路径，`..` 也能越出目录。聊天消息或 `/api/chat/send` 的 `attach` 字段一旦可控，
+/// 就能让引擎读任意文件并把它写进诊断结论。这里做词法 + 规范化双重校验。
+pub fn resolve_log_path(workspace: &Path, name_or_path: &str) -> Result<std::path::PathBuf, String> {
+    let p = Path::new(name_or_path);
+    if p.is_absolute()
+        || p.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+    {
+        return Err("附件路径必须是 workspace/logs 下的相对路径".to_string());
+    }
+
+    let logs = workspace.join("logs");
+    let full = if p.starts_with("logs") {
+        workspace.join(p)
+    } else {
+        logs.join(p)
+    };
+    let canon = full
+        .canonicalize()
+        .map_err(|e| format!("附件不存在或不可访问: {e}"))?;
+    // 规范化后再确认一次：防符号链接指向目录外
+    let root = logs.canonicalize().unwrap_or(logs);
+    if !canon.starts_with(&root) {
+        return Err("附件不在 logs 目录内".to_string());
+    }
+    Ok(canon)
+}
+
 #[derive(Debug)]
 pub struct Loaded {
     pub text: String,
@@ -163,5 +200,25 @@ mod tests {
         assert!(v.text.len() <= 4096);
         assert!(v.text.starts_with("line "), "不能以半行开头: {:?}", &v.text[..20]);
         assert!(v.text.contains("line 4999"), "必须保留尾部（最新日志）");
+    }
+
+    #[test]
+    fn attachment_paths_cannot_escape_the_logs_directory() {
+        let ws = std::env::temp_dir().join(format!("agentdesk-path-{}", std::process::id()));
+        std::fs::create_dir_all(ws.join("logs")).unwrap();
+        std::fs::write(ws.join("logs/ok.log"), "x").unwrap();
+        std::fs::write(ws.join("secret.txt"), "s").unwrap();
+
+        assert!(resolve_log_path(&ws, "ok.log").is_ok());
+        assert!(resolve_log_path(&ws, "logs/ok.log").is_ok());
+        assert!(resolve_log_path(&ws, "../secret.txt").is_err(), ".. 必须被拒");
+        assert!(
+            resolve_log_path(&ws, "C:/Windows/win.ini").is_err(),
+            "绝对路径必须被拒"
+        );
+        assert!(
+            resolve_log_path(&ws, "logs/../../secret.txt").is_err(),
+            "嵌套 .. 必须被拒"
+        );
     }
 }

@@ -72,6 +72,7 @@ cargo run -- --headless
 | **单文件不要太大** | 超过 **8 MB** 只读尾部（丢弃半行），并给出截断提示 | 大文件优先给尾部；截断会写进事件流 |
 | **日志类型在支持范围内** | `detect()` 认 **json / alert / fault / ops / blackbox / debug** 六类（json 指 JSON-lines 应用日志） | 其它格式见 §8.1 加 parser；未知格式会进 `unstructured` 计数但保留原文 |
 | **脱敏** | 结论会回写到聊天频道 | `redactOutput` + `restrictedChannels`，见 §5.1 |
+| **附件路径** | 只允许 `<workspace>/logs/` 下的相对路径；绝对路径与 `..` 会被拒绝（否则聊天消息能让引擎读任意文件） | 把日志放 `logs/` 下；非法路径会让任务 Failed 并说明原因 |
 
 另外：**cargo 镜像不随仓库生效**（示例见 `.cargo/config.toml.example`）。换环境需要自备可达的 crates 源；仓库不硬编码镜像，避免把某个地区的网络假设带进代码。
 
@@ -722,6 +723,7 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

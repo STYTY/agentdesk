@@ -870,7 +870,18 @@ impl Engine {
 
         let mut unreadable: Vec<String> = Vec::new();
         for att in &conv.attachments() {
-            let path = self.workspace.join(&att.path);
+            // 路径校验：只允许 workspace/logs 下的相对路径（防绝对路径/../ 越界）
+            let path = match attachment::resolve_log_path(&self.workspace, &att.path) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.emit(
+                        job_id,
+                        ev_notice("warn", format!("附件 {} 被拒绝：{}", att.name, e)),
+                    );
+                    unreadable.push(format!("{}（{}）", att.name, e));
+                    continue;
+                }
+            };
             // 编码/大小都在 attachment::load 里处理；失败要显式记录，
             // 不能让任务悄悄退化成"无日志咨询"。
             let loaded = match attachment::load(&path) {
@@ -1969,6 +1980,7 @@ pub fn run_rollback() {
         }
     }
 }
+
 
 
 

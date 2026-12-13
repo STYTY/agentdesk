@@ -986,6 +986,31 @@ mod pipeline {
     #[test]
     #[test]
     #[test]
+    #[test]
+    fn attachment_paths_outside_logs_are_rejected_by_the_job() {
+        let dir = temp_dir("path-escape");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("secret.txt"), "TOP SECRET").unwrap();
+
+        let e = Engine::new(dir.clone());
+        e.set_mode(AgentMode::Skill);
+        let mut m = msg("p1", "#ops-path", "li", "@AgentDesk 看下附件 502", now_ms());
+        m.attachments.push(Attachment {
+            name: "secret.txt".into(),
+            path: "../secret.txt".into(),
+            size_bytes: 10,
+            mime: "text/plain".into(),
+        });
+        e.ingest(m);
+        e.flush_conversations();
+
+        let jobs = e.db.jobs();
+        let done = wait_for_terminal(&e, &jobs[0].id, 15_000);
+        assert_eq!(done.state, JobState::Failed, "越界路径必须失败");
+        let v = done.verdict.unwrap_or_default();
+        assert!(v.contains("附件无法读取"), "结论要说明原因: {v}");
+    }
+
     fn gbk_attachment_is_decoded_instead_of_dropped() {
         let dir = temp_dir("gbk-decode");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
