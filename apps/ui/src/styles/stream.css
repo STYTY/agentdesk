@@ -533,3 +533,99 @@
   flex: none;
   margin: 0 2px;
 }
+
+/* ── 设置页：代码库与白名单 ─────────────────────────────────── */
+
+.repo-row {
+  display: grid;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.repo-row__top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.repo-row__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.repo-test {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.repo-test .inp {
+  flex: 1;
+}
+
+.repo-hits {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.repo-hit {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.repo-hit .meta-sm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+}
+
+.tag-input input {
+  flex: 1;
+  min-width: 160px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.tag-input input::placeholder {
+  color: var(--text-4);
+}
+
+.tag-x {
+  margin-left: 3px;
+  color: var(--text-4);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tag-x:hover {
+  color: var(--err);
+}

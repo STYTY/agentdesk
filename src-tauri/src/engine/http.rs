@@ -351,7 +351,8 @@ async fn health(State(e): State<Arc<Engine>>) -> impl IntoResponse {
             "running": e.gate.running(),
             "waiting": e.gate.waiting(),
             "active": e.active_count(),
-    }))
+            "whitelistDenied": e.whitelist_denied.load(std::sync::atomic::Ordering::Relaxed),
+        }))
 }
 
 async fn list_candidates(State(e): State<Arc<Engine>>) -> impl IntoResponse {

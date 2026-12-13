@@ -25,6 +25,58 @@ pub struct RepoSpec {
     pub kind: String,
 }
 
+/// 聊天白名单：为空表示不限制；非空时逐项过滤，用户与频道之间是 AND。
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatWhitelist {
+    #[serde(default)]
+    pub users: Vec<String>,
+    #[serde(default)]
+    pub channels: Vec<String>,
+}
+
+impl ChatWhitelist {
+    pub fn is_empty(&self) -> bool {
+        self.users.is_empty() && self.channels.is_empty()
+    }
+
+    /// 去空白、去重；频道统一补 `#` 前缀。
+    pub fn sanitize(&mut self) {
+        fn clean(list: &mut Vec<String>, prefix: bool) {
+            let mut out: Vec<String> = Vec::new();
+            for raw in list.drain(..) {
+                let mut s = raw.trim().to_string();
+                if s.is_empty() {
+                    continue;
+                }
+                if prefix && !s.starts_with('#') {
+                    s = format!("#{s}");
+                }
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+            *list = out;
+        }
+        clean(&mut self.users, false);
+        clean(&mut self.channels, true);
+    }
+
+    /// 用户支持 id 精确匹配，也兼容显示名（仅当显示名在名单里时）。
+    pub fn allows(&self, user_id: &str, user_name: &str, channel: &str) -> bool {
+        if self.is_empty() {
+            return true;
+        }
+        let user_ok = self.users.is_empty()
+            || self
+                .users
+                .iter()
+                .any(|u| u == user_id || (!user_name.is_empty() && u == user_name));
+        let channel_ok = self.channels.is_empty() || self.channels.iter().any(|c| c == channel);
+        user_ok && channel_ok
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatSourceKind {
@@ -78,6 +130,8 @@ pub struct Config {
     /* ── knowledge path (no attachment) ── */
     pub docs_dir: Option<String>,
     pub repos: Vec<RepoSpec>,
+    /// 聊天白名单（诊断触发）：空白名单 = 不限制；管理员始终放行
+    pub chat_whitelist: ChatWhitelist,
     /// Max files scanned per knowledge search.
     pub knowledge_max_files: usize,
 
@@ -199,6 +253,7 @@ impl Default for Config {
             debounce_ms: 4000,
             docs_dir: Some("docs".into()),
             repos: vec![],
+            chat_whitelist: ChatWhitelist::default(),
             knowledge_max_files: 400,
             admin_users: vec![],
             command_prefix: "/".into(),
@@ -368,17 +423,41 @@ impl Config {
             ));
         }
 
-        // duplicate repo names would collide in workspace/repos/<name>
-        let mut seen = std::collections::HashSet::new();
-        let before = self.repos.len();
-        self.repos.retain(|r| !r.name.trim().is_empty() && seen.insert(r.name.clone()));
-        if self.repos.len() != before {
-            notes.push(format!(
-                "repos 中有 {} 个空名或重名条目，已移除",
-                before - self.repos.len()
-            ));
-        }
+        self.chat_whitelist.sanitize();
+        notes.extend(self.sanitize_repos());
 
+        notes
+    }
+
+    /// 规范化代码库列表：补全字段、丢弃无效/重名条目、修正非法类型。
+    pub fn sanitize_repos(&mut self) -> Vec<String> {
+        let mut notes = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut kept = Vec::new();
+        for mut r in std::mem::take(&mut self.repos) {
+            r.name = r.name.trim().to_string();
+            r.path = r.path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            r.url = r.url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            r.branch = r.branch.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            if r.name.is_empty() {
+                notes.push("repos：丢弃 name 为空的条目".to_string());
+                continue;
+            }
+            if !seen.insert(r.name.clone()) {
+                notes.push(format!("repos：重名「{}」已丢弃", r.name));
+                continue;
+            }
+            if r.path.is_none() && r.url.is_none() {
+                notes.push(format!("repos：「{}」既没有 path 也没有 url，已丢弃", r.name));
+                continue;
+            }
+            if !matches!(r.kind.as_str(), "code" | "docs") {
+                notes.push(format!("repos：「{}」类型 {} 非法，已改为 code", r.name, r.kind));
+                r.kind = "code".into();
+            }
+            kept.push(r);
+        }
+        self.repos = kept;
         notes
     }
 
@@ -434,6 +513,13 @@ impl Config {
         if let Some(v) = patch.get("repos").and_then(|v| v.as_array()) {
             if let Ok(list) = serde_json::from_value::<Vec<RepoSpec>>(Value::Array(v.clone())) {
                 self.repos = list;
+                let _ = self.sanitize_repos();
+            }
+        }
+        if let Some(v) = patch.get("chatWhitelist") {
+            if let Ok(mut w) = serde_json::from_value::<ChatWhitelist>(v.clone()) {
+                w.sanitize();
+                self.chat_whitelist = w;
             }
         }
         if let Some(v) = patch.get("knowledgeMaxFiles").and_then(|v| v.as_u64()) {
@@ -597,9 +683,78 @@ impl SourceCursor {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    #[test]
+    fn empty_whitelist_allows_everyone() {
+        let w = ChatWhitelist::default();
+        assert!(w.is_empty());
+        assert!(w.allows("U-any", "anyone", "#any"));
+    }
 
+    #[test]
+    fn whitelist_matches_id_or_name_and_channel() {
+        let w = ChatWhitelist {
+            users: vec!["U-102".into(), "李维".into()],
+            channels: vec!["#ops-db".into()],
+        };
+        assert!(w.allows("U-102", "李维", "#ops-db"));
+        assert!(w.allows("U-999", "李维", "#ops-db"), "显示名也应命中");
+        assert!(!w.allows("U-999", "其他人", "#ops-db"), "用户不在名单");
+        assert!(!w.allows("U-102", "李维", "#dev-pay"), "频道不在名单");
+    }
 
+    #[test]
+    fn sanitize_normalizes_channels_and_removes_duplicates() {
+        let mut w = ChatWhitelist {
+            users: vec![" U-1 ".into(), "U-1".into(), "".into()],
+            channels: vec!["ops-db".into(), "#ops-db".into(), " ".into()],
+        };
+        w.sanitize();
+        assert_eq!(w.users, vec!["U-1"]);
+        assert_eq!(w.channels, vec!["#ops-db"]);
+    }
 
-
+    #[test]
+    fn sanitize_repos_drops_empty_duplicate_and_invalid() {
+        let mut cfg = Config::default();
+        cfg.repos = vec![
+            RepoSpec {
+                name: " order-api ".into(),
+                path: Some(" C:/src/order ".into()),
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+            RepoSpec {
+                name: "order-api".into(),
+                path: Some("C:/other".into()),
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+            RepoSpec {
+                name: "no-target".into(),
+                path: None,
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
+            RepoSpec {
+                name: "bad-kind".into(),
+                path: Some("C:/x".into()),
+                url: None,
+                branch: None,
+                kind: "weird".into(),
+            },
+        ];
+        let notes = cfg.sanitize_repos();
+        assert_eq!(cfg.repos.len(), 2, "重名/无目标应被丢弃: {notes:?}");
+        assert_eq!(cfg.repos[0].name, "order-api");
+        assert_eq!(cfg.repos[0].path.as_deref(), Some("C:/src/order"));
+        assert_eq!(cfg.repos[1].kind, "code", "非法类型应回退");
+    }
+}
 

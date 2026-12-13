@@ -101,11 +101,14 @@ received · matched · queued · running · done · failed · blocked · cancele
 {
   "ok": true,
   "policy": "never_ask",
-  "mode": "opencode",
-  "opencode": "C:/Users/…/opencode.exe",
-  "uptimeMs": 4049
-}
-```
+    "mode": "opencode",
+    "opencode": "C:/Users/…/opencode.exe",
+    "uptimeMs": 4049,
+    "whitelistDenied": 0
+  }
+  ```
+
+`whitelistDenied` 是启动以来被聊天白名单拦下的消息数（见 `chatWhitelist`）。
 
 ---
 
@@ -472,9 +475,13 @@ triage 判为「可能是问题」而被停泊的任务（`state=candidate`）�
 支持字段：`agentMode` `agentCommand` `mcpServers` `chatSource` `chatInbox` `chatOutbox`
 `chatPollMs` `webhookUrl` `sandboxAgent` `notifyOnBlocked` `updateEndpoint`
 `maxConcurrentJobs` `triageMode` `triageFireThreshold` `triageCandidateThreshold`
-`debounceAdaptive` `debounceAttachmentMs` `debounceMaxWaitMs` `fastPath` `kbIndex`
-`logpackEnabled` `incidentMerge` `incidentWindowMs` `entityAliases` `promptVersion`
-`snapshotEnabled`。
+  `debounceAdaptive` `debounceAttachmentMs` `debounceMaxWaitMs` `fastPath` `kbIndex`
+  `logpackEnabled` `incidentMerge` `incidentWindowMs` `entityAliases` `promptVersion`
+  `snapshotEnabled` `docsDir` `repos` `knowledgeMaxFiles` `chatWhitelist`。
+
+`chatWhitelist: { users: string[], channels: string[] }`：为空 = 不限制；两者都填时需同时命中；
+用户 ID 优先、兼容显示名。代码库与白名单的界面与语义见
+[handbook §2.20](handbook.md#220-接入管理设置页代码库--聊天白名单)。
 
 完整分组与默认值见 [handbook §5.1](handbook.md#51-现有分组get-apiconfig--config)。
 越界值会被修正并在响应外的 `/api/schema` `configNotes` 里说明（例如 `maxConcurrentJobs`

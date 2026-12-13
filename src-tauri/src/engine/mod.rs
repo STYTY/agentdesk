@@ -115,6 +115,8 @@ pub struct Engine {
     pub captures: Mutex<HashMap<String, snapshot::Capture>>,
     /// 历史诊断库（弱监督先验）：只读检索，不产出结论
     pub history: RwLock<history::History>,
+    /// 被聊天白名单拦下的消息数（健康检查里可见）
+    pub whitelist_denied: std::sync::atomic::AtomicU64,
 }
 
 impl Engine {
@@ -217,6 +219,7 @@ impl Engine {
             job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
             history: RwLock::new(history::History::empty()),
+            whitelist_denied: std::sync::atomic::AtomicU64::new(0),
             gate: gate::Gate::new(),
         });
 
@@ -1853,6 +1856,34 @@ impl Engine {
             return true;
         }
 
+        /* 1.5 聊天白名单：只允许名单内的用户/频道触发诊断（空=不限制） */
+        // 注意：admin_users 为空时 is_admin() 会放行所有人（单操作员模式），
+        // 所以白名单豁免必须用"显式列出的管理员"，不能用 is_admin()。
+        let is_listed_admin = !cfg.admin_users.is_empty()
+            && cfg.admin_users.iter().any(|u| u == &msg.author.id);
+        if !is_listed_admin
+            && !cfg
+                .chat_whitelist
+                .allows(&msg.author.id, &msg.author.name, &msg.channel)
+        {
+            self.whitelist_denied
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.log(
+                "warn",
+                &format!(
+                    "chat whitelist denied {} ({}) in {}",
+                    msg.author.id, msg.author.name, msg.channel
+                ),
+            );
+            self.emit_global(json!({
+                "type": "whitelist_denied",
+                "channel": msg.channel,
+                "author": msg.author.id,
+                "name": msg.author.name,
+            }));
+            return true;
+        }
+
         /* 2. otherwise buffer it into the conversation and let the debounce settle it */
         let pending = self.conversations.lock().unwrap().push(msg);
         let open = self.conversations.lock().unwrap().open_count();
@@ -2097,8 +2128,6 @@ pub fn run_rollback() {
         }
     }
 }
-
-
 
 
 

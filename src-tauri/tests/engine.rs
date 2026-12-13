@@ -691,11 +691,19 @@ mod data_safety {
                 branch: None,
                 kind: "code".into(),
             },
+            config::RepoSpec {
+                name: "keep".into(),
+                path: Some("C:/src/keep".into()),
+                url: None,
+                branch: None,
+                kind: "code".into(),
+            },
         ];
         let notes = cfg.validate_and_repair();
         assert_eq!(cfg.debounce_ms, 500);
         assert_eq!(cfg.result_visibility, "channel");
-        assert_eq!(cfg.repos.len(), 1, "空名与重名 repo 应被移除");
+        assert_eq!(cfg.repos.len(), 1, "空名、重名、无目标的 repo 应被移除");
+        assert_eq!(cfg.repos[0].name, "keep");
         assert!(!notes.is_empty());
     }
 }
@@ -983,9 +991,48 @@ mod pipeline {
     }
 
     #[test]
+    fn chat_whitelist_blocks_unlisted_users_and_channels() {
+        let e = engine("whitelist");
+        e.set_mode(AgentMode::Skill);
+        {
+            let mut cfg = e.config.write().unwrap();
+            cfg.chat_whitelist = config::ChatWhitelist {
+                users: vec!["U-ops".into()],
+                channels: vec!["#ops".into()],
+            };
+        }
+
+        // 名单外用户（admin_users 为空时 is_admin() 会放行所有人，白名单必须不依赖它）
+        e.ingest(msg("w1", "#ops", "stranger", "@AgentDesk 订单库连接池打满 502", now_ms()));
+        // 名单外频道
+        e.ingest(msg("w2", "#dev", "ops", "@AgentDesk 订单库连接池打满 502", now_ms()));
+        e.flush_conversations();
+        assert!(e.db.jobs().is_empty(), "白名单外的消息不应建任务");
+
+        // 名单内
+        e.ingest(msg("w3", "#ops", "ops", "@AgentDesk 订单库连接池打满 502", now_ms()));
+        e.flush_conversations();
+        assert_eq!(e.db.jobs().len(), 1, "名单内应正常诊断");
+    }
+
     #[test]
-    #[test]
-    #[test]
+    fn listed_admin_bypasses_chat_whitelist() {
+        let e = engine("whitelist-admin");
+        e.set_mode(AgentMode::Skill);
+        {
+            let mut cfg = e.config.write().unwrap();
+            cfg.admin_users = vec!["U-boss".into()];
+            cfg.chat_whitelist = config::ChatWhitelist {
+                users: vec!["U-ops".into()],
+                channels: vec!["#ops".into()],
+            };
+        }
+
+        e.ingest(msg("a1", "#dev", "boss", "@AgentDesk 订单库连接池打满 502", now_ms()));
+        e.flush_conversations();
+        assert_eq!(e.db.jobs().len(), 1, "显式列出的管理员应绕过白名单");
+    }
+
     #[test]
     fn attachment_paths_outside_logs_are_rejected_by_the_job() {
         let dir = temp_dir("path-escape");
@@ -1729,6 +1776,3 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
-
-
-

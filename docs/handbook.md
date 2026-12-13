@@ -22,6 +22,7 @@
 | 编码与大小 | ✅ UTF-8/UTF-16/GBK；>8MB 取尾部；不可读 **失败退出** | 自动 |
 | incident 归并 | ✅ 实体交集 + 时间窗，`/api/incidents` + 界面 | `incidentMerge`（默认 off） |
 | 历史库 | ✅ 10k 合成语料、离线评测、详情页案例卡、路由先验 | `historyMode`（默认 off） |
+| 接入管理 | ✅ 设置页管理代码库与聊天白名单，保存即生效 | `/settings` |
 | MCP | ✅ 客户端注入与 agent 预装两条路都实测可用 | `mcpServers` / 隔离配置 |
 | 诊断流程图 | ✅ 14 阶段 + 4 处分支，只高亮实际路径 | 详情页 |
 | 浅色主题 / 大字号 | ✅ 默认浅色、可切换；正文 15px、密度已调 | 标题栏 / CSS |
@@ -31,7 +32,7 @@
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 用例 | **155**（73 单测 + 82 集成） | `npm run check` |
+| 用例 | **157**（77 单测 + 80 集成） | `npm run check` |
 | 评测 | **Pass**（5 项建议项未达标） | `npm run eval` |
 | 历史检索 Recall@3 | **69.0%**（合成 10k） | 未达 70% 门槛，故生产仍建议 `shadow` |
 | 人工标注 | **2 / 10** | `L3.precision` 尚不计算 |
@@ -63,7 +64,7 @@ npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，
 npm run probe:acp -- --env-only   # 只想体检环境时用这个：不调模型、秒级
 npm run probe:acp -- --repeat 3   # 要拿能力结论做架构决策时：跑 3 次取多数，消除翻转
 npm run probe:selftest         # 采样聚合逻辑的离线自检（不调模型）
-npm run check              # ② 确认基线绿（当前 155 用例：73 单测 + 82 集成 + 类型 + 版本锁定）
+npm run check              # ② 确认基线绿（当前 157 用例：77 单测 + 80 集成 + 类型 + 版本锁定）
 npm run eval               # ③ 拿当前基线指标
 ```
 
@@ -665,12 +666,59 @@ curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' \
 `L2.kind_coverage` 通过。界面示例见 `screenshots/current/types-evidence.png`（JOB-2528，
 格式栏显示 5 个来源、覆盖率 5/5）。
 
+### 2.20 接入管理（设置页：代码库 + 聊天白名单）
+
+入口：侧栏「管理 → 设置」（`/settings`）。两项都通过 `POST /api/config` 保存，打开页面即读
+`GET /api/config`。
+
+#### 代码库（诊断用）
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 必填且唯一；引用里会带这个名字 |
+| `path` / `url` | 二选一：本地绝对路径，或 Git URL（首次检索时 clone 到 `workspace/repos/<name>`） |
+| `branch` | 可选，只对 URL 有意义 |
+| `kind` | `code` 或 `docs`（非法值会被修成 `code`） |
+
+保存时后端会规范化：去空白、丢弃空名/重名/既无 path 又无 url 的条目、非法类型回退 `code`。
+**路径当前不存在不会拒绝保存**（可能稍后才挂载），界面状态列显示「不可用」。
+
+索引：知识检索按文件 mtime 增量重建，保存后**下一次检索**自动生效，不需要重启。卡片底部的
+「测试检索」直接调 `GET /api/knowledge/search?q=...`，返回命中条数与 `path:line`。
+
+#### 聊天白名单
+
+| 条件 | 语义 |
+|---|---|
+| `users` 为空且 `channels` 为空 | 不限制（兼容升级） |
+| `users` 非空 | 作者 **ID** 精确命中，或**显示名**命中 |
+| `channels` 非空 | 频道名精确命中（缺 `#` 会自动补） |
+| 两者都非空 | 用户与频道**都要**命中 |
+| 显式列出的管理员 | 始终放行（`admin_users` 非空且命中） |
+
+**注意**：`admin_users` 为空时 `is_admin()` 会放行所有人（单操作员模式），所以白名单的豁免
+必须用「显式列出的管理员」判断；实现里已按此处理。
+
+被拦下的消息不会建任务，但会：记一条 `warn` 日志、`GET /api/health` 的 `whitelistDenied`
+加一、发一个 `whitelist_denied` 全局事件。`/命令` 不受白名单影响（仍由 `admin_users` 控制）。
+
+#### 验证
+
+```bash
+curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{
+  "repos": [{"name":"order-api","path":"C:/src/order-api","kind":"code"}],
+  "chatWhitelist": {"users":["U102"], "channels":["ops-db"]}
+}'
+curl "localhost:8021/api/knowledge/search?q=连接池&limit=3"
+curl localhost:8021/api/health          # 看 whitelistDenied
+```
+
 ---
 
 ## 3. 快速验证一个改动
 
 ```bash
-npm run check                                          # 当前 155 用例 + 类型 + 锁
+npm run check                                          # 当前 157 用例 + 类型 + 锁
 curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{"agentMode":"skill"}'
 curl -X POST localhost:8021/api/chat/demo              # skill 模式最快，不调模型
 ls workspace/snapshots/
@@ -718,7 +766,7 @@ npm run burst                                          # 并发压测：10 条�
 |---|---|
 | agent | `agentMode` `agentCommand` `mcpServers` `sandboxAgent`（默认 true：agent 的 cwd 是任务沙箱） |
 | 聊天 | `chatSource` `chatInbox` `chatOutbox` `chatPollMs` `debounceMs` `webhookUrl` |
-| 知识 | `docsDir` `repos[]` `knowledgeMaxFiles` `kbIndex`（默认 true） |
+| 知识 / 接入 | `docsDir` `repos[]` `knowledgeMaxFiles` `chatWhitelist` `kbIndex`（默认 true） |
 | 结果 | `resultVisibility` `restrictedChannels[]` `redactOutput` `replyCommand` |
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
@@ -1026,7 +1074,7 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 ## 10. 交接检查清单
 
-- [ ] `npm run check` 全绿（当前 155 用例，见输出）
+- [ ] `npm run check` 全绿（当前 157 用例，见输出）
 - [ ] `npm run probe:acp -- --repeat 3` 已跑，`eval/runs/capabilities.json` 里三项关键能力有 `votes`
 - [ ] `npm run burst` 通过（10 条突发，`running` 峰值 ≤ 上限、`waiting` 出现过）
 - [ ] `<workspace>/.opencode` 可写（否则 ACP 会 `reader EOF after 0 lines`）
@@ -1048,4 +1096,3 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-

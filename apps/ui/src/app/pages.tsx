@@ -13,6 +13,7 @@ import { JobDetailPage } from '@/features/job-detail/JobDetailPage';
 import { IncidentsPage } from '@/features/incidents/IncidentsPage';
 import { PolicyPage } from '@/features/policy/PolicyPage';
 import { RulesPage } from '@/features/rules/RulesPage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 import { MetricsPage } from '@/features/metrics/MetricsPage';
 import { SystemPage } from '@/features/system/SystemPage';
 import { LogsPage } from '@/features/logs/LogsPage';
@@ -77,15 +78,24 @@ export const PAGES: PageDef[] = [
     badge: (ctx) => ctx.blockedCount || undefined,
     badgeAlert: true,
   },
-  {
-    id: 'rules',
+    {
+      id: 'rules',
     path: '/rules',
     label: '触发规则',
     icon: 'sliders',
     group: '工作台',
     Component: RulesPage,
-    nav: true,
-  },
+      nav: true,
+    },
+    {
+      id: 'settings',
+      path: '/settings',
+      label: '设置',
+      icon: 'settings',
+      group: '管理',
+      Component: SettingsPage,
+      nav: true,
+    },
   {
     id: 'metrics',
     path: '/metrics',

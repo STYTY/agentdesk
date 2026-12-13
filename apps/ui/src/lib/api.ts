@@ -6,7 +6,7 @@
  * custom protocol handler. The UI never knows the engine's port.
  */
 import { apiUrl } from './runtime';
-import type { Job } from './types';
+import type { Citation, Job } from './types';
 import type {
   AgentInfo,
   AgentMode,
@@ -310,6 +310,36 @@ export interface ConfigView {
   agentMode?: string;
   logLevel?: string;
   docsDir?: string | null;
+  repos?: RepoSpec[];
+  chatWhitelist?: ChatWhitelist;
+}
+
+/** 诊断用的代码/文档来源（与 config.repos 对应）。 */
+export interface RepoSpec {
+  name: string;
+  path?: string | null;
+  url?: string | null;
+  branch?: string | null;
+  /** "code" | "docs" */
+  kind: string;
+}
+
+/** 聊天白名单：为空 = 不限制；用户与频道之间是 AND。 */
+export interface ChatWhitelist {
+  users: string[];
+  channels: string[];
+}
+
+export interface KnowledgeRoot {
+  kind: string;
+  name?: string;
+  url?: string | null;
+  configured?: string | null;
+  resolved?: string | null;
+}
+
+export interface KnowledgeHealth {
+  roots: KnowledgeRoot[];
 }
 
 export interface ConfigResponse {
@@ -320,6 +350,28 @@ export interface ConfigResponse {
 
 export function fetchConfig(): Promise<ConfigResponse> {
   return request<ConfigResponse>('/api/config');
+}
+
+/** 部分更新配置；代码库与白名单都走这里。 */
+export function patchConfig(
+  patch: Record<string, unknown>,
+): Promise<{ ok: boolean; config: ConfigView }> {
+  return request<{ ok: boolean; config: ConfigView }>('/api/config', {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function fetchKnowledgeHealth(): Promise<KnowledgeHealth> {
+  return request<KnowledgeHealth>('/api/knowledge/health');
+}
+
+export function searchKnowledge(
+  q: string,
+  limit = 5,
+): Promise<{ query: string; count: number; citations: Citation[] }> {
+  const sp = new URLSearchParams({ q, limit: String(limit) });
+  return request(`/api/knowledge/search?${sp.toString()}`);
 }
 /* ── 候选任务（triage 三档） ───────────────────────────────────── */
 

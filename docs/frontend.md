@@ -47,7 +47,7 @@ cargo fetch                       # ~400 crates（tauri + axum + rusqlite）
 | **手写 vite.config.ts** | 只需 alias + `/api` 代理 + SSE 不缓冲，没有插件要配 |
 | **手写 Cargo.toml** | 依赖只 8 个直接项，模板会带一堆用不上的 |
 | **图标用脚本生成** | 不引入二进制素材，改配色改形状都是改代码 |
-| **不引入 UI 库** | 8 个页面、8 个原语、2 种图表，引库的成本高于手写（见 §4） |
+| **不引入 UI 库** | 9 个页面、8 个原语、2 种图表，引库的成本高于手写（见 §4） |
 
 ### 技术栈（实际版本）
 
@@ -111,6 +111,7 @@ lib/notify.ts       桌面通知（非 Tauri 环境自动 no-op）
 | 诊断流程 | 复用 `job` + SSE 事件 + 快照（与证据卡同 query key） | 无额外请求 | `features/job-detail/DiagnosisFlow.tsx` |
 | 历史案例 / 技能路由 | 与证据卡同一个快照 | 无额外请求 | `features/job-detail/EvidenceCard.tsx`（`derived.history` / `derived.skillRouting`） |
 | 策略规则 | `useQuery` | 10s stale | `features/policy/usePolicy.ts` |
+| 设置（代码库 / 白名单） | `useQuery` + `useMutation`（保存走 `POST /api/config`） | 15s | `features/settings/SettingsPage.tsx` |
 | 裁决日志 | `useQuery` 轮询 | 5s | `features/policy/usePolicy.ts` |
 | 指标 | `useQuery` 轮询 | 15s | `features/metrics/useMetrics.ts` |
 | 系统状态 | `useQuery` 轮询 | 5s | `features/system/useSystem.ts` |
@@ -278,3 +279,4 @@ registerStreamRenderer('policy_decision', (ev) =>
 - 表格行可键盘进入（`tabIndex` + `Enter`），焦点环用 `:focus-visible`。
 - 流式输出区域 `aria-live="polite"`（toast 同样）。
 - 图标一律 `aria-hidden`，可点图标按钮都带 `aria-label`。
+
