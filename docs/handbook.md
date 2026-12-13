@@ -536,6 +536,8 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L2.kb_latency` | 检索耗时 ≤ 50ms（索引命中检查） | advisory |
 | `L1.ttfi.present` | 首结论时间存在且 ≤ 2s | advisory |
 | `L2.evidence_coverage` | 可用证据（附件 + 错误行）都进了 prompt | advisory |
+| `L3.labeled` | 人工标注 ≥10 条才通过（不足时明说样本不足） | advisory |
+| `L3.precision` | 根因正确率 ≥60%（仅有 ≥10 条标注时计算） | advisory |
 | `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
 | `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
 
@@ -594,6 +596,21 @@ npm run eval -- --from <旧快照目录>
 3. 每次只动一个阈值，用 `npm run eval` 对比 `L1.triage.present` 与误报率
 4. 没有 ≥100 条样本之前**不要动阈值**——否则是在拟合噪声
 
+### 8.3.1 标注与复核（L3 的数据来源）
+
+```bash
+npm run review -- --list 20                        # 最近 20 条，✓ 表示已标注
+npm run review -- --show JOB-2401                  # 看结论与证据再决定
+npm run review -- --set JOB-2401 true_positive "根因正确"
+npm run review -- --set JOB-2402 wrong_root "把噪声当根因"
+npm run review -- --stats
+```
+
+- 标签写进 `eval/labels.jsonl`（**不在快照里**）：快照会被重新生成，标签不能跟着丢。
+- `eval` 读标签后产出 `L3.labeled` 与 `L3.precision`；**少于 10 条不计算精确率**，报告写"样本不足"。
+- 标签只统计"有对应快照"的记录，旧标签不会虚增样本。
+- 想清掉某条：`npm run review -- --unset JOB-2401`。
+
 ### 8.4 加知识引用
 
 文档放 `docsDir` 或 `repos[]` → `POST /api/skills/reload` → 用 `/api/knowledge/search?q=` 验证命中。
@@ -636,6 +653,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 

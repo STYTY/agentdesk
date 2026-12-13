@@ -31,4 +31,6 @@ eval/runs/*
 !eval/data/*.log
 # 探针产物（不应入库）
 plan-probe.txt
+# 人工标注：本地证据，随环境走
+eval/labels.jsonl
 

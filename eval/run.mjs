@@ -213,6 +213,28 @@ function analyse(snap, file) {
 
 /* ── 报告 ─────────────────────────────────────────────────────────── */
 
+/** 读 labels.jsonl，只统计"有对应快照"的标签，避免旧标签虚增样本。 */
+function l3Summary(rows) {
+  const file = path.join(root, 'eval', 'labels.jsonl');
+  if (!existsSync(file)) return { labeled: 0, good: 0, precision: null };
+  const ids = new Set(rows.map((r) => r.jobId).filter(Boolean));
+  let labeled = 0;
+  let good = 0;
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const t = line.trim();
+    if (!t) continue;
+    try {
+      const v = JSON.parse(t);
+      if (!v.jobId || !ids.has(v.jobId)) continue;
+      labeled += 1;
+      if (v.label === 'true_positive') good += 1;
+    } catch {
+      /* 跳过坏行 */
+    }
+  }
+  return { labeled, good, precision: labeled >= 10 ? good / labeled : null };
+}
+
 function summarise(rows) {
   const nums = (pred) => rows.filter(pred).map((r) => r.ttd).filter((v) => typeof v === 'number').sort((a, b) => a - b);
   const pct = (arr, p) => (arr.length ? arr[Math.min(arr.length - 1, Math.floor(arr.length * p))] : null);
@@ -224,6 +246,7 @@ function summarise(rows) {
     snapshots: rows.length,
     byKind: rows.reduce((m, r) => ((m[r.kind || 'unknown'] = (m[r.kind || 'unknown'] ?? 0) + 1), m), {}),
     ttdP50: pct(ttds, 0.5),
+    l3: l3Summary(rows),
     ttfiP50: pct(rows.filter((x) => typeof x.ttfi === 'number').map((x) => x.ttfi).sort((a, b) => a - b), 0.5),
     ttdP95: pct(ttds, 0.95),
     toolCallRate: rows.length ? withTools.length / rows.length : 0,
@@ -244,6 +267,10 @@ function renderMarkdown(report) {
   lines.push('|---|---|');
   lines.push(`| TTD p50 | ${report.summary.ttdP50 ?? '-'} ms |`);
   lines.push(`| TTFI p50 | ${report.summary.ttfiP50 ?? '-'} ms |`);
+  lines.push(`| L3 标注 | ${report.summary.l3.labeled} 条${report.summary.l3.precision == null ? '（样本不足 10，不计算精确率）' : ''} |`);
+  if (report.summary.l3.precision != null) {
+    lines.push(`| L3 根因正确率 | ${(report.summary.l3.precision * 100).toFixed(1)}% |`);
+  }
   lines.push(`| TTD p95 | ${report.summary.ttdP95 ?? '-'} ms |`);
   lines.push(`| 有工具调用的比例 | ${(report.summary.toolCallRate * 100).toFixed(0)}% |`);
   lines.push(`| 先结论后工具的比例 | ${(report.summary.ttfcRate * 100).toFixed(0)}% |`);
@@ -326,6 +353,40 @@ async function main() {
     }
   }
 
+  // 人工标注（eval/labels.jsonl）：样本够 10 条才计算精确率，不足就明说
+  const labelFile = path.join(root, 'eval', 'labels.jsonl');
+  const labels = new Map();
+  if (existsSync(labelFile)) {
+    for (const line of readFileSync(labelFile, 'utf8').split('\n')) {
+      const t = line.trim();
+      if (!t) continue;
+      try {
+        const v = JSON.parse(t);
+        if (v.jobId) labels.set(v.jobId, v);
+      } catch {
+        /* 跳过坏行 */
+      }
+    }
+  }
+  const snapshotIds = new Set(rows.map((r) => r.jobId).filter(Boolean));
+  const matched = [...labels.values()].filter((l) => snapshotIds.has(l.jobId));
+  const labeled = matched.length;
+  const good = matched.filter((l) => l.label === 'true_positive').length;
+  record(
+    'L3.labeled',
+    'advisory',
+    labeled >= 10,
+    `已标注 ${labeled} 条${labeled < 10 ? '（≥10 才计算精确率）' : ''}`,
+  );
+  if (labeled >= 10) {
+    record(
+      'L3.precision',
+      'advisory',
+      good / labeled >= 0.6,
+      `${((good / labeled) * 100).toFixed(1)}%（${good}/${labeled}）`,
+    );
+  }
+  const l3Stats = { labeled, good, precision: labeled >= 10 ? good / labeled : null };
   // 能力探测的时效与采样证据：写进报告，而不是只留在终端
   const capFile = path.join(root, 'eval', 'runs', 'capabilities.json');
   let capabilities = null;
@@ -415,6 +476,8 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
+
+
 
 
 
