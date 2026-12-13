@@ -211,54 +211,11 @@ export function JobDetailPage() {
         </div>
       )}
 
-      {job.perception && job.perception.attachments.length > 0 && (
-        <div className="toolbar" style={{ marginBottom: 12 }}>
-          <span className="meta-sm">识别到的日志</span>
-          {job.perception.attachments.map((a) => (
-            <span
-              className="tag"
-              key={a.name}
-              title={`${a.lines} 行 · ${a.errors} 条错误 · 问题词命中 ${Math.round(
-                (job.perception?.entityOverlap ?? 0) * 100,
-              )}%`}
-            >
-              {a.name} · {a.kind}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {job.citations.length > 0 && (
-        <div className="toolbar" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-          <span className="meta-sm">参考资料</span>
-          {job.citations.slice(0, 6).map((c) => (
-            <span className="tag" key={`${c.path}:${c.line}`} title={c.snippet}>
-              {c.path}:{c.line}
-            </span>
-          ))}
-        </div>
-      )}
-
       <div className="ph" style={{ marginBottom: 14 }}>
         <div className="ph__text">
           <h1 style={{ fontSize: 16 }}>
             {job.question}
           </h1>
-          <p>
-            <JobStateBadge state={job.state} />
-            <TriggerTag kind={job.trigger.kind} label={job.trigger.label} />
-            <span className="mono">{job.requester.name}</span>
-            <span className="mono" style={{ color: 'var(--text-4)' }}>
-              {formatClock(job.createdAt)}
-            </span>
-            <span
-              className="row"
-              style={{ gap: 5, fontSize: 13, color: live ? 'var(--ok)' : 'var(--text-4)' }}
-            >
-              <span className={live ? 'led' : 'led led--idle'} />
-              {live ? '事件流已连接' : streamStatus === 'reconnecting' ? '重连中…' : '未连接'}
-            </span>
-          </p>
         </div>
         <div className="ph__actions">
           <Button
@@ -297,22 +254,74 @@ export function JobDetailPage() {
         </div>
       </div>
 
-      {job.triage && (
-        <div className="toolbar" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-          <span className="meta-sm">triage</span>
-          <span className="tag" title={job.triage.reasons.join('；')}>
-            {job.triage.band} · {job.triage.score.toFixed(2)}
-          </span>
-          {job.triage.entities.map((e) => (
-            <span className="tag" key={e}>
-              {e}
+      <div className="detail-meta">
+        <JobStateBadge state={job.state} />
+        <TriggerTag kind={job.trigger.kind} label={job.trigger.label} />
+        <span className="mono">{job.requester.name}</span>
+        <span className="mono" style={{ color: 'var(--text-4)' }}>
+          {formatClock(job.createdAt)}
+        </span>
+        <span
+          className="row"
+          style={{ gap: 5, fontSize: 12.5, color: live ? 'var(--ok)' : 'var(--text-4)' }}
+        >
+          <span className={live ? 'led' : 'led led--idle'} />
+          {live ? '已连接' : streamStatus === 'reconnecting' ? '重连中…' : '未连接'}
+        </span>
+
+        {job.triage && (
+          <>
+            <span className="detail-meta__sep" />
+            <span className="meta-sm">triage</span>
+            <span className="tag" title={job.triage.reasons.join('；')}>
+              {job.triage.band} · {job.triage.score.toFixed(2)}
             </span>
-          ))}
-          <span className="meta-sm" style={{ color: 'var(--text-4)' }}>
-            {job.triage.reasons.join('；')}
-          </span>
-        </div>
-      )}
+            {job.triage.entities.map((e) => (
+              <span className="tag" key={e}>
+                {e}
+              </span>
+            ))}
+          </>
+        )}
+
+        {job.incidentId && (
+          <>
+            <span className="detail-meta__sep" />
+            <span className="meta-sm">归并组</span>
+            <Link
+              className="tag"
+              to={`/jobs?incident=${encodeURIComponent(job.incidentId)}`}
+              title="在任务列表里只看同组任务"
+            >
+              {job.incidentId}
+            </Link>
+          </>
+        )}
+
+        {job.perception && job.perception.attachments.length > 0 && (
+          <>
+            <span className="detail-meta__sep" />
+            <span className="meta-sm">日志</span>
+            {job.perception.attachments.map((a) => (
+              <span className="tag" key={a.name} title={`${a.lines} 行 · ${a.errors} 条错误`}>
+                {a.name} · {a.kind}
+              </span>
+            ))}
+          </>
+        )}
+
+        {job.citations.length > 0 && (
+          <>
+            <span className="detail-meta__sep" />
+            <span className="meta-sm">参考</span>
+            {job.citations.slice(0, 4).map((c) => (
+              <span className="tag" key={`${c.path}:${c.line}`} title={c.snippet}>
+                {c.path}:{c.line}
+              </span>
+            ))}
+          </>
+        )}
+      </div>
 
       {job.state === 'candidate' && (
         <div className="toolbar" style={{ marginBottom: 12 }}>
@@ -348,22 +357,6 @@ export function JobDetailPage() {
               </>
             )}
           </div>
-        </div>
-      )}
-
-      {job.incidentId && (
-        <div className="toolbar" style={{ marginBottom: 12 }}>
-          <span className="meta-sm">归并组</span>
-          <Link
-            className="tag"
-            to={`/jobs?incident=${encodeURIComponent(job.incidentId)}`}
-            title="在任务列表里只看同组任务"
-          >
-            {job.incidentId}
-          </Link>
-          <span className="meta-sm" style={{ color: 'var(--text-4)' }}>
-            同实体的其他任务已归到一起
-          </span>
         </div>
       )}
 
@@ -578,5 +571,3 @@ export function JobDetailPage() {
     </div>
   );
 }
-
-

@@ -510,3 +510,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 任务详情头部：把状态/触发/作者/triage/归并/日志/参考压成一条可换行的元信息带 */
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 2px 0 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.detail-meta .tag {
+  font-size: 12.5px;
+}
+
+.detail-meta__sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-2);
+  flex: none;
+  margin: 0 2px;
+}
