@@ -49,7 +49,7 @@ node scripts/notify-desktop-test.mjs screenshots/current
 
 ### 3.2 显示
 
-- 任务完成后 **1.8–3.5 秒**内通知窗口可见（4 次运行：3.45s / 3.3s / 2.7s / 1.8s，含 4 秒 jobs 轮询）。
+- 任务完成后 **1.8–6.3 秒**内通知窗口可见（多次运行：3.45s / 3.3s / 2.7s / 1.8s / 6.3s；受 4 秒 jobs 轮询影响）。
 - 窗口几何（物理像素）：
 
 ```json
@@ -118,15 +118,15 @@ node scripts/notify-desktop-test.mjs screenshots/current
 | 文件 | 内容 |
 |---|---|
 | `screenshots/current/notify-desktop-window.png` | 通知窗口 CDP 截图（浅色卡片，JOB-2563） |
+| `screenshots/current/desktop-notify-live.png` | **真实桌面截图**：卡片位于主显示器左下角、任务栏上方（JOB-2568） |
 | `scripts/notify-desktop-test.mjs` | 端到端测试脚本（触发/测量/截图/点击） |
 | `scripts/cdp-eval.mjs` / `cdp-shot.mjs` | CDP 调试工具 |
 | `src-tauri/src/lib.rs` | 预创建通知窗口、定位、`show_notify_window`、`notify_geometry` |
 
 ## 6. 限制与后续
 
-1. **桌面级截图缺失**：测试后段屏幕进入锁屏/全屏图片状态，`CopyFromScreen` 只能抓到锁屏内容，
-   已删除误导性截图；定位以 Tauri 几何 + CDP 页面坐标为准（两者一致）。
-   建议在真实桌面解锁后补一张"桌面左下角 + 任务栏"的全屏截图。
+1. **桌面级截图已补齐**：解锁后重新实测，`desktop-notify-live.png` 显示卡片在主显示器左下角、
+   任务栏上方；与 Tauri 几何/CDP 坐标一致。
 2. **窗口外框尺寸**比逻辑值大 ~13×7.5 CSS（WebView2/DWM 边框）；定位按 `outer_size` 计算，底边对齐正确。
 3. **前台激活**受 Windows 前台锁定影响：点击后主窗口可见且已路由，`setFocus()` 可能被系统忽略。
 4. 通知窗口在应用启动时即创建（隐藏），首次显示无创建延迟，但会常驻一个隐藏 WebView2 实例。
