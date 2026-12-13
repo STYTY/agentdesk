@@ -133,9 +133,10 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/health", get(health))
         .route("/api/jobs", get(list_jobs))
         .route("/api/jobs/{id}", get(get_job))
-        .route("/api/jobs/{id}/events", get(job_events))
-        .route("/api/jobs/{id}/cancel", post(cancel_job))
-        .route("/api/jobs/{id}/retry", post(retry_job))
+    .route("/api/jobs/{id}/events", get(job_events))
+    .route("/api/jobs/{id}/cancel", post(cancel_job))
+    .route("/api/jobs/{id}/retry", post(retry_job))
+    .route("/api/jobs/{id}/snapshot", get(job_snapshot))
         .route("/api/candidates", get(list_candidates))
         .route("/api/candidates/{id}/promote", post(promote_candidate))
         .route("/api/candidates/{id}/dismiss", post(dismiss_candidate))
@@ -453,9 +454,25 @@ async fn get_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl I
     json_ok(json!({ "job": job, "events": events, "decisions": decisions })).into_response()
 }
 
+/// 任务快照（服务端落盘的评测输入）。界面用它展示日志证据：时间线、
+/// 关联键、黑匣子差异。快照可能还没写（任务未结束），所以 404 是正常状态。
+async fn job_snapshot(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return err(StatusCode::BAD_REQUEST, "invalid job id").into_response();
+    }
+    let path = e.workspace.join("snapshots").join(format!("{id}.json"));
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return err(StatusCode::NOT_FOUND, "snapshot not written yet").into_response();
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(v) => json_ok(v).into_response(),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "snapshot is not valid JSON").into_response(),
+    }
+}
+
 async fn cancel_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
-    if e.cancel_job(&id) {
-        json_ok(json!({ "ok": true })).into_response()
+        if e.cancel_job(&id) {
+            json_ok(json!({ "ok": true })).into_response()
     } else {
         err(StatusCode::NOT_FOUND, "job not found").into_response()
     }

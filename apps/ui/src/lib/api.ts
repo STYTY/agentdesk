@@ -12,7 +12,9 @@ import type {
   AgentMode,
   DecisionsResponse,
   DryRunResult,
+  IncidentsResponse,
   JobDetailResponse,
+  JobSnapshot,
   JobsResponse,
   Metrics,
   PolicyRulesResponse,
@@ -68,6 +70,15 @@ export function fetchJobs(params: { state?: string; q?: string } = {}): Promise<
 
 export function fetchJob(id: string): Promise<JobDetailResponse> {
   return request<JobDetailResponse>(`/api/jobs/${encodeURIComponent(id)}`);
+}
+
+export function fetchIncidents(): Promise<IncidentsResponse> {
+  return request<IncidentsResponse>('/api/incidents');
+}
+
+/** 快照可能还没落盘（任务未结束 / snapshotEnabled=false），404 要当成空状态处理 */
+export function fetchJobSnapshot(id: string): Promise<JobSnapshot> {
+  return request<JobSnapshot>(`/api/jobs/${encodeURIComponent(id)}/snapshot`);
 }
 
 export function cancelJob(id: string): Promise<{ ok: boolean }> {

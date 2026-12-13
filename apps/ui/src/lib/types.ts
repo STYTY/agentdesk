@@ -66,6 +66,8 @@ export interface Job {
   citations: Citation[];
   /** triage 结论：分数/档位/理由/实体（后端 triage 模块） */
   triage?: Triage | null;
+  /** 归并到的 incident（incidentMerge=on 时才有） */
+  incidentId?: string | null;
   /** 人工标注：true_positive / false_positive */
   feedback?: string | null;
   /** 感知层：识别到的日志类型与关联风险（后端 perception 模块） */
@@ -429,4 +431,59 @@ export interface TriggerRulesResponse {
   rules: TriggerRule[];
 }
 
+/* ── incident 归并 ─────────────────────────────────────────────── */
 
+export interface Incident {
+  id: string;
+  /** true = 至少两个任务被归到一起 */
+  merged: boolean;
+  jobs: number;
+  jobIds: string[];
+  entities: string[];
+  firstAt: number;
+  lastAt: number;
+  severity: Severity | null;
+}
+
+export interface IncidentsResponse {
+  ok: boolean;
+  incidents: Incident[];
+  total: number;
+}
+
+/* ── 快照里的日志证据（/api/jobs/{id}/snapshot）────────────────── */
+
+export interface LogpackLine {
+  src: string;
+  line: number;
+  ts: number | null;
+  level: string | null;
+  text: string;
+  keys: [string, string][];
+}
+
+export interface LogpackView {
+  formats: [string, string][];
+  timeline: LogpackLine[];
+  correlation: [string, number][];
+  blackboxDiff: [string, string, string][];
+  unstructured: number;
+}
+
+export interface SnapshotEvidence {
+  attachments: number;
+  attachmentsInPrompt: number;
+  errorsInLog: number;
+  errorLineSelected: boolean;
+  coverage: number;
+}
+
+export interface JobSnapshot {
+  schemaVersion: number;
+  jobId: string;
+  derived?: {
+    logpack?: LogpackView | null;
+    evidence?: SnapshotEvidence;
+  };
+  timing?: { ttfi?: number | null; ttd?: number | null };
+}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -28,6 +29,8 @@ export function JobsPage() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
   const [term, setTerm] = useState('');
+  const [params, setParams] = useSearchParams();
+  const incident = params.get('incident');
 
   const { data, isLoading, isError, refetch, isFetching } = useJobsQuery();
   const { data: metrics } = useMetricsQuery();
@@ -50,6 +53,7 @@ export function JobsPage() {
   const rows = useMemo(() => {
     const q = term.trim().toLowerCase();
     return jobs.filter((j) => {
+      if (incident && j.incidentId !== incident) return false;
       if (filter !== 'all' && j.state !== filter) return false;
       if (!q) return true;
       return [j.id, j.question, j.channel, j.requester.name, j.trigger.label]
@@ -57,7 +61,7 @@ export function JobsPage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [jobs, filter, term]);
+  }, [jobs, filter, term, incident]);
 
   const runningCount = jobs.filter((j) => j.state === 'running').length;
   const blockedCount = jobs.filter((j) => j.state === 'blocked').length;
@@ -148,6 +152,25 @@ export function JobsPage() {
           />
         </div>
       </div>
+
+      {incident && (
+        <div className="toolbar" style={{ marginTop: -4 }}>
+          <span className="meta-sm">只看归并组</span>
+          <span className="tag" style={{ color: 'var(--accent)' }}>
+            {incident}
+          </span>
+          <button
+            className="btn btn--sm btn--ghost"
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              next.delete('incident');
+              setParams(next, { replace: true });
+            }}
+          >
+            清除
+          </button>
+        </div>
+      )}
 
       <div className="table-wrap">
         {isLoading ? (
@@ -248,4 +271,3 @@ function PolicyCell({ job }: { job: Job }) {
     </span>
   );
 }
-

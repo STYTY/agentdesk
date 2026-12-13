@@ -445,6 +445,9 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 | 结论引用行号 | 结论文本直接渲染（`（依据日志 第 12 行…）`） |
 | `promptVersion` / `snapshotEnabled` / `agentMode` / `logLevel` | 系统页「优化开关」卡（`/api/config` 驱动，15s 刷新） |
 | 日志轮转与 jobId | 日志页 jobId 可点击跳转任务详情 |
+| 故障归并（`/api/incidents`） | 新增「故障归并」页：按 incident 分组、任务跳转、已归并/全部筛选 |
+| 任务归并关系（`Job.incidentId`） | 详情页「归并组」行，点进列表只看同组任务（`/jobs?incident=`） |
+| 日志证据（`/api/jobs/{id}/snapshot`） | 详情页「日志证据」卡：格式、证据覆盖、合并时间线、关联键、黑匣子差异 |
 
 **规则**：
 
@@ -684,6 +687,57 @@ npm run review -- --stats
 
 ---
 
+### 8.5 新增一种日志类型（端到端 checklist）
+
+> 这一节和 §8.6 是**留给异地 agent 独立完成**的两件事，互不依赖：
+> §8.5 扩的是"日志内容怎么解析"，§8.6 扩的是"日志文件怎么读进来"。
+> 先做哪件都行；顺序建议 8.5 → 8.6（8.5 会先积累样例与用例，8.6 直接复用）。
+
+按顺序做，每步都有验收：
+
+| # | 做什么 | 改哪 / 怎么验 |
+|---|---|---|
+| 1 | 放一份**真实脱敏**样例（正常行 + 错误行） | `eval/data/<name>` |
+| 2 | 加枚举与字符串名 | `logpack/mod.rs`：`Format` 加变体 + `as_str()` |
+| 3 | 加识别规则（文件名 → 内容特征 → 兜底） | `detect()`；**放在 `looks_like_kv` 之前**，否则 JSON 的冒号会被误判成黑匣子 |
+| 4 | 加解析分支：`ts` / `level` / `text` / 关联键 | `parse()` 的 `match format` |
+| 5 | 边角：坏行 → `unstructured`；无时间戳 → 继承上一行 | `parse()` |
+| 6 | 同步感知层（否则界面会报"无法识别类型"） | `perception::classify()` |
+| 7 | 补单测：识别 / 字段 / 坏行 | `logpack::tests`，`cargo test --lib logpack` |
+| 8 | 加带附件的评测用例 | `eval/cases/basic.jsonl`（`attach` 字段，见 §6.3） |
+| 9 | 跑真实链路 | `node eval/run.mjs --live http://127.0.0.1:8021` |
+| 10 | 看证据质量 | 快照 `derived.logpack.formats` / `timeline` / `unstructured` |
+| 11 | 文档同步 | `docs/log-analysis.md` 格式表 + §1.4 支持范围 |
+| 12 | UI：默认**不做**（走快照/证据卡） | 需要展示再引用 §2.15 |
+
+**验收**：真实样例端到端 `done`；`formats` 出现新类型；`unstructured` 可解释；`check` 绿、`eval` Pass。
+**模板**：`Format::Json`（`49efcfd`）就是照这套加的，照抄改字段即可。
+
+### 8.6 `.gz` 与轮转日志（异地 agent 独立完成）
+
+范围先划清，避免做成无底洞：
+
+| 子项 | 做不做 | 说明 |
+|---|---|---|
+| 单个 `.gz` 附件 | ✅ | 解压后走现有解析 |
+| 多个轮转文件一起附（`app.log`、`app.log.1`、`app.log.2.gz`） | ✅ 已可用 | `logpack::merge` 按时间戳排序，多源合并本来就是它的工作 |
+| 自动发现轮转兄弟文件 | ❌ | 需要目录访问与通配，会破坏"附件只能来自 `logs/`"的边界 |
+
+实现步骤：
+
+1. `Cargo.toml` 加 `flate2 = "=<版本>"`（**精确锁定**，`npm run verify:lock` 会校验）
+2. `engine/attachment.rs`：按扩展名 `.gz` 分支，用 `GzDecoder` 流式解压
+3. **解压上限**：最多读 `MAX_BYTES`（8MB），超出截断并写 note；防压缩炸弹
+4. 解压后的字节复用 `decode()`（UTF-8/UTF-16/GBK 一样适用）
+5. 非 `.gz` 保持"超 8MB 取尾部"；gz 不能尾部解压，这个语义差异要写进 note
+6. 单测：正常解压 / 解压超限截断 / 损坏 gz 返回 Err
+7. 集成：`attach: "app.log.gz"` → 任务 `done`，快照 `formats` 正确
+8. 文档：§1.4 加一行，写清"解压上限"与"轮转文件请一并附上"
+
+**验收**：`.gz` 端到端 `done`；损坏 gz → 任务 `Failed` 且写明原因；压缩炸弹不撑爆内存；`check` 绿。
+
+---
+
 ## 9. 故障排查
 
 | 症状 | 查什么 |
@@ -723,8 +777,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
 
 
 

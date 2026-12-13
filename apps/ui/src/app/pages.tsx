@@ -10,6 +10,7 @@ import type { IconName } from '@/components/ui/Icon';
 
 import { JobsPage } from '@/features/jobs/JobsPage';
 import { JobDetailPage } from '@/features/job-detail/JobDetailPage';
+import { IncidentsPage } from '@/features/incidents/IncidentsPage';
 import { PolicyPage } from '@/features/policy/PolicyPage';
 import { RulesPage } from '@/features/rules/RulesPage';
 import { MetricsPage } from '@/features/metrics/MetricsPage';
@@ -45,6 +46,15 @@ export const PAGES: PageDef[] = [
     icon: 'list',
     group: '工作台',
     Component: JobsPage,
+    nav: true,
+  },
+  {
+    id: 'incidents',
+    path: '/incidents',
+    label: '故障归并',
+    icon: 'network',
+    group: '工作台',
+    Component: IncidentsPage,
     nav: true,
   },
   {

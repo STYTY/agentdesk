@@ -7,6 +7,7 @@ import { JobStateBadge, Pill, RiskBadge, TriggerTag, VerdictPill } from '@/compo
 import { Empty, Skeleton } from '@/components/ui/Empty';
 import { EventStream } from '@/components/domain/EventStream';
 import { useJobStream } from './useJobStream';
+import { EvidenceCard } from './EvidenceCard';
 import { cancelJob, dismissCandidate, promoteCandidate, retryJob } from '@/lib/api';
 import { notifyDesktop } from '@/lib/notify';
 import { useToast } from '@/store/toast';
@@ -340,6 +341,28 @@ export function JobDetailPage() {
         </div>
       )}
 
+      {job.incidentId && (
+        <div className="toolbar" style={{ marginBottom: 12 }}>
+          <span className="meta-sm">归并组</span>
+          <Link
+            className="tag"
+            to={`/jobs?incident=${encodeURIComponent(job.incidentId)}`}
+            title="在任务列表里只看同组任务"
+          >
+            {job.incidentId}
+          </Link>
+          <span className="meta-sm" style={{ color: 'var(--text-4)' }}>
+            同实体的其他任务已归到一起
+          </span>
+        </div>
+      )}
+
+      {job.state !== 'candidate' && (
+        <div style={{ marginBottom: 12 }}>
+          <EvidenceCard jobId={job.id} />
+        </div>
+      )}
+
       <div className="detail">
         <div className="stream-card">
           <div className="tabs">
@@ -543,5 +566,3 @@ export function JobDetailPage() {
     </div>
   );
 }
-
-

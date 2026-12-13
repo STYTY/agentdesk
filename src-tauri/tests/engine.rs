@@ -1632,6 +1632,32 @@ mod api {
     }
 
     #[tokio::test]
+    async fn job_snapshot_endpoint_returns_the_file_or_404() {
+        let e = engine("api-snapshot");
+
+        // 未知任务：快照还没落盘
+        let (status, body) = call(e.clone(), "/api/jobs/JOB-9999/snapshot").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body["error"].is_string());
+
+        // 非法 id 不能用来拼路径
+        let (status, _) = call(e.clone(), "/api/jobs/..%2F..%2Fsecret/snapshot").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // 手工放一份快照：内容原样返回
+        std::fs::create_dir_all(e.workspace.join("snapshots")).unwrap();
+        std::fs::write(
+            e.workspace.join("snapshots/JOB-1.json"),
+            r#"{"schemaVersion":1,"jobId":"JOB-1"}"#,
+        )
+        .unwrap();
+        let (status, body) = call(e, "/api/jobs/JOB-1/snapshot").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["jobId"], "JOB-1");
+        assert_eq!(body["schemaVersion"], 1);
+    }
+
+    #[tokio::test]
     async fn health_reports_never_ask_and_the_engine_mode() {
         let (status, body) = call(engine("api-health"), "/api/health").await;
         assert_eq!(status, StatusCode::OK);
@@ -1703,10 +1729,6 @@ mod api {
         assert_eq!(body["total"], 1);
     }
 }
-
-
-
-
 
 
 
