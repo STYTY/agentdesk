@@ -27,7 +27,8 @@
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri",
-    "probe:selftest": "node eval/probe.mjs --selftest"
+    "probe:selftest": "node eval/probe.mjs --selftest",
+    "burst": "node scripts/burst.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"

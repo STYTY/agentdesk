@@ -99,6 +99,8 @@ pub struct Engine {
     /// 真并发闸门：超出 maxConcurrentJobs 的任务在这里排队，而不是并发起会话。
     /// 候选任务对应的原始对话：promote 时用它重放，避免只剩一句问题。
     pub candidate_convs: Mutex<HashMap<String, Conversation>>,
+    /// 任务 id 序列（原子；并发 ingest 时不能靠 kv 的读-改-写）
+    job_seq: std::sync::atomic::AtomicU32,
     /// 检索索引缓存：只重新解析 mtime/size 变了的文件。
     pub kb_index: Mutex<knowledge::KbIndex>,
     pub gate: gate::Gate,
@@ -114,6 +116,12 @@ impl Engine {
         crate::engine::acp::set_agent_home(workspace.join(".opencode"));
         let db_path = workspace.join("agentdesk.db");
         let db = db::Db::open(&db_path).expect("sqlite open");
+        // 任务序列的初值从库里读一次；之后靠内存原子量递增。
+        // 读-改-写两步在并发 ingest 下会撞车（10 条消息只生成 7 个任务）。
+        let seed_job_seq = db
+            .kv_get("job_seq")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(2400);
 
         let mut policy_rules = db.policy_rules();
         if policy_rules.is_empty() {
@@ -197,6 +205,7 @@ impl Engine {
             logger,
             captures: Mutex::new(HashMap::new()),
             candidate_convs: Mutex::new(HashMap::new()),
+            job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
             gate: gate::Gate::new(),
         });
@@ -601,7 +610,7 @@ impl Engine {
         let cfg = self.config.read().unwrap().clone();
         let is_admin = cfg.is_admin(&conv.author.id);
 
-        let mut job = Job::empty(&new_job_id(&self.db));
+        let mut job = Job::empty(&next_job_id(self));
         job.channel = conv.channel.clone();
         job.requester = Requester {
             id: conv.author.id.clone(),
@@ -1651,13 +1660,17 @@ impl Engine {
     }
 }
 
-fn new_job_id(db: &db::Db) -> String {
-    let next = db
-        .kv_get("job_seq")
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(2400)
+/// 任务 id：必须是原子的。
+///
+/// 旧实现是 read-kv → +1 → write-kv 两步；并发 ingest 时两个线程会读到同一个
+/// `job_seq`，生成同一个 `JOB-xxxx`，后写入的覆盖前一个。
+/// 表现是"发了 10 条只有 7 个任务"，顺序发送永远复现不了。
+fn next_job_id(engine: &Engine) -> String {
+    let next = engine
+        .job_seq
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    db.kv_set("job_seq", &next.to_string());
+    engine.db.kv_set("job_seq", &next.to_string());
     format!("JOB-{next}")
 }
 
@@ -1811,7 +1824,6 @@ pub fn run_rollback() {
         }
     }
 }
-
 
 
 

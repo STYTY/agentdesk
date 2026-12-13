@@ -964,6 +964,9 @@ async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     json_ok(json!({ "messages": e.db.messages(50) }))
 }
 
+/// 并发场景下 now_ms() 会撞车：同一毫秒的多条消息拿到相同 id，被 ingest 当成重复丢弃。
+static MSG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 async fn chat_send(
     State(e): State<Arc<Engine>>,
     Json(body): Json<Value>,
@@ -986,6 +989,13 @@ async fn chat_send(
         .and_then(|v| v.as_str())
         .unwrap_or("李维")
         .to_string();
+    // 会话键 = channel:authorId，压测/多用户模拟必须能指定 id；
+    // 不传时保持旧行为（U102）。
+    let author_id = body
+        .get("authorId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("U102")
+        .to_string();
 
     let mut attachments = Vec::new();
     if body.get("withLog").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -1007,10 +1017,16 @@ async fn chat_send(
     }
 
     let msg = ChatMessage {
-        id: format!("msg_{}", now_ms()),
+        // 并发下 now_ms() 会撞车：同一毫秒的多条消息拿到相同 id，
+        // 被 ingest 当成重复丢弃（10 条只到 3 条）。加进程内序号。
+        id: format!(
+            "msg_{}_{}",
+            now_ms(),
+            MSG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ),
         channel,
         author: ChatAuthor {
-            id: "U102".into(),
+            id: author_id,
             name: author,
         },
         mentions: text.contains("@AgentDesk"),

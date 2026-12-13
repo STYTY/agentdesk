@@ -438,6 +438,7 @@ curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{
 curl -X POST localhost:8021/api/chat/demo              # skill 模式最快，不调模型
 ls workspace/snapshots/
 npm run eval                                           # 断言 + 报告
+npm run burst                                          # 并发压测：10 条突发，验证上限没被绕过
 ```
 
 输出里 `!` 是建议项（advisory），`✗` 是阻断项（critical）。`--strict` 时 critical 失败 → 退出码 1（CI 用）。
@@ -635,6 +636,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 
