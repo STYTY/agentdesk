@@ -53,7 +53,7 @@ const child = spawn(
     '--hide-scrollbars',
     '--no-first-run',
     '--disable-extensions',
-    '--window-size=1480,920',
+    '--window-size=' + (process.env.SHOT_WINDOW ?? '1480,920'),
     `--remote-debugging-port=${PORT}`,
     `--user-data-dir=${profile}`,
     'about:blank',
@@ -115,7 +115,10 @@ await send('Runtime.enable');
 // settle: first paint + data fetch + a couple of SSE frames
 await sleep(waitMs);
 
-const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+const shot = await send('Page.captureScreenshot', {
+    format: 'png',
+    captureBeyondViewport: process.env.SHOT_FULL === '1',
+  });
 await fs.writeFile(outFile, Buffer.from(shot.data, 'base64'));
 console.log(`saved ${outFile}`);
 
@@ -123,3 +126,4 @@ ws.close();
 child.kill();
 await sleep(300);
 process.exit(0);
+
