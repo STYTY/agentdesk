@@ -199,4 +199,5 @@ new WebviewWindow('notify', {
 - 通知窗口 1.8–3.5s 内可见；物理位置 `x=48, y=1661, 786×355`，底边 `2016 = 工作区底 2064 − 48`。
 - 显示时 `focused=false`（不抢焦点）；点击后主窗口显示、路由到 `#/jobs/JOB-2563`，通知隐藏。
 - 主题默认浅色；主窗口切 dark/light，通知窗口无需刷新跟随。
-- 实测中修复：JS 建窗 `os error 5` → Rust 启动预创建；独立 WebView2 数据目录导致空白 → 共用主数据目录；弹窗抢焦点 → `focused(false)`；深色下白色底板 → 窗口背景取 `--panel`。
+- 实测中修复：JS 建窗 `os error 5` → Rust 启动预创建；独立 WebView2 数据目录导致空白 → 共用主数据目录；弹窗抢焦点 → `focused(false)`；深色下白色底板 → 改用 Acrylic + 半透明灰卡片。
+- 视觉：Windows Acrylic（模糊 + 灰底）+ 半透明灰卡片（`rgba(247,248,250,.62)`，深色 `rgba(28,28,32,.62)`），接近 macOS 通知；`focusable(false)` 确保显示不抢焦点。

@@ -79,7 +79,7 @@ node scripts/notify-desktop-test.mjs screenshots/current
 
 ### 3.4 不抢焦点
 
-- 显示时 `notify.focused = false`（窗口本身未获得焦点）。
+- 显示时 `notify.focused = false`（窗口本身未获得焦点；builder 使用 `focused(false) + focusable(false)`）。
 - 主窗口保持 `visible=false / focused=false`。
 
 ### 3.5 点击跳转
@@ -100,7 +100,14 @@ node scripts/notify-desktop-test.mjs screenshots/current
 - 通知窗口与主窗口共享 localStorage，主窗口切换主题后通知窗口**无需刷新**跟随：
   - 主窗口设为 `dark` → 通知窗口 `data-theme="dark"`
   - 主窗口设为 `light` → 通知窗口 `data-theme="light"`
-- 通知窗口背景色取 `--panel`，卡片填满窗口，浅色下与主界面面板一致；不再出现"深色卡片 + 白色底板"。
+- 卡片使用与主界面相同的 CSS 变量（浅色浅灰、深色深灰），并随主题切换；不再出现"深色卡片 + 白色底板"。
+
+### 3.7 视觉：macOS 风格灰玻璃
+
+- Windows 上为通知窗口启用 **Acrylic** 效果（`Effect::Acrylic`，圆角 14），提供模糊 + 灰底；
+- 页面保持透明，卡片叠加 `rgba(247,248,250,0.62)` + `backdrop-filter: blur(22px)`，
+  深色主题为 `rgba(28,28,32,0.62)`；
+- 真实桌面截图 `desktop-notify-live.png`：灰色半透明卡片、圆角、柔和阴影，接近 macOS 通知。
 
 ## 4. 测试中发现并修复的问题
 
@@ -118,7 +125,7 @@ node scripts/notify-desktop-test.mjs screenshots/current
 | 文件 | 内容 |
 |---|---|
 | `screenshots/current/notify-desktop-window.png` | 通知窗口 CDP 截图（浅色卡片，JOB-2563） |
-| `screenshots/current/desktop-notify-live.png` | **真实桌面截图**：卡片位于主显示器左下角、任务栏上方（JOB-2568） |
+| `screenshots/current/desktop-notify-live.png` | **真实桌面截图**：灰玻璃卡片位于主显示器左下角、任务栏上方（JOB-2572） |
 | `scripts/notify-desktop-test.mjs` | 端到端测试脚本（触发/测量/截图/点击） |
 | `scripts/cdp-eval.mjs` / `cdp-shot.mjs` | CDP 调试工具 |
 | `src-tauri/src/lib.rs` | 预创建通知窗口、定位、`show_notify_window`、`notify_geometry` |

@@ -42,26 +42,14 @@ export function NotifyPage() {
     const prevBody = body.style.background;
     html.style.background = 'transparent';
     body.style.background = 'transparent';
-    // Windows 下 WebView2 的透明合成不稳定；把窗口背景设成与卡片一致的
-    // --panel，弹窗看起来就是一块与主界面同色的面板。
-    const applyPanelColor = () => {
-      const panel = getComputedStyle(document.documentElement)
-        .getPropertyValue('--panel')
-        .trim();
-      void getCurrentWebviewWindow()
-        .setBackgroundColor(panel || '#ffffff')
-        .catch(() => {});
-    };
-    applyPanelColor();
-    const observer = new MutationObserver(applyPanelColor);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
+    // 窗口底层由 Rust 的 Acrylic 效果提供模糊灰底；页面保持透明，
+    // 让卡片自己的半透明灰叠在模糊层上。
+    void getCurrentWebviewWindow()
+      .setBackgroundColor([0, 0, 0, 0])
+      .catch(() => {});
     return () => {
       html.style.background = prevHtml;
       body.style.background = prevBody;
-      observer.disconnect();
     };
   }, [tauri]);
 

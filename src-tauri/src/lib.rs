@@ -219,8 +219,17 @@ fn create_notify_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> 
         .visible(false)
         .resizable(false)
         .focused(false)
+        .focusable(false)
         // 窗口 + webview 两层背景都透明，否则卡片周围会露出一块白底
         .background_color(tauri::window::Color(0, 0, 0, 0))
+        // macOS 风格通知：Windows 上用 Acrylic（模糊 + 灰色底），
+        // 卡片本身再叠一层半透明灰，形成"灰玻璃"效果。
+        .effects(
+            tauri::window::EffectsBuilder::new()
+                .effect(tauri::window::Effect::Acrylic)
+                .radius(14.0)
+                .build(),
+        )
         .data_directory(dir.clone())
         .build()
     {

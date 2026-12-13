@@ -1594,3 +1594,19 @@ textarea.inp {
   color: var(--text-4);
 }
 
+
+/* macOS 风格通知：半透明灰玻璃（底层由 Acrylic 提供模糊） */
+.notify-card {
+  background: rgba(247, 248, 250, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(15, 20, 30, 0.18);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+}
+
+[data-theme='dark'] .notify-card {
+  background: rgba(28, 28, 32, 0.62);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}

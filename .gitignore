@@ -34,3 +34,5 @@ plan-probe.txt
 # 人工标注：本地证据，随环境走
 eval/labels.jsonl
 
+
+# 桌面全屏截图可能包含用户桌面内容，只保留裁剪后的截图screenshots/current/desktop-notify-live-full.png
