@@ -31,10 +31,10 @@
 ### 任务状态枚举
 
 ```
-received · matched · queued · running · done · failed · blocked · canceled
+received · matched · queued · running · done · failed · blocked · canceled · candidate
 ```
 
-终态：`done` / `failed` / `blocked` / `canceled`。
+终态：`done` / `failed` / `blocked` / `canceled`。`candidate` 是 triage 判为「可能是问题、等人工确认」的停泊态，不占并发槽位。
 
 ---
 
@@ -48,6 +48,10 @@ received · matched · queued · running · done · failed · blocked · cancele
 | 4 | GET | `/api/jobs/{id}/events` | **SSE** 单任务事件流 |
 | 5 | POST | `/api/jobs/{id}/cancel` | 取消 |
 | 6 | POST | `/api/jobs/{id}/retry` | 清空事件并重新排队 |
+| 6.1 | GET | `/api/candidates` | 候选任务列表（triage 判为可能有问题） |
+| 6.2 | POST | `/api/candidates/{id}/promote` | 确认候选 → 开工（写 `true_positive`） |
+| 6.3 | POST | `/api/candidates/{id}/dismiss` | 否掉候选（写 `false_positive`） |
+| 6.4 | GET | `/api/incidents` | 按 `incidentId` 分组的故障归并视图 |
 | 7 | GET | `/api/policy/rules` | 策略规则（有序） |
 | 8 | POST | `/api/policy/rules/{id}/toggle` | 启停策略规则 |
 | 9 | GET | `/api/policy/decisions` | 裁决审计日志 |
@@ -157,6 +161,34 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 ### `POST /api/jobs/{id}/retry`
 
 清空该任务的事件流与策略计数，状态回到 `queued`。**不会**自动重新执行——调用方需要重新投递消息或由调度器接着跑。
+
+### `GET /api/candidates`
+
+triage 判为「可能是问题」而被停泊的任务（`state=candidate`）。这些任务**不占并发槽位**，等人工确认后才开工。
+
+```json
+{ "ok": true, "candidates": [ { "id": "JOB-2401", "state": "candidate",
+  "triage": { "score": 0.5, "band": "candidate", "reasons": ["症状词: 慢（+0.10）"], "entities": ["order-db"] } } ],
+  "total": 1 }
+```
+
+### `POST /api/candidates/{id}/promote`
+
+确认候选 → 状态回到 `queued` 并真正开工，同时把 `feedback` 写成 `true_positive`（这是 L3 的标注来源之一）。找不到或不是候选态时返回 404 `candidate not found`。
+
+### `POST /api/candidates/{id}/dismiss`
+
+否掉候选 → 状态置 `canceled`，`feedback=false_positive`，结论记为「人工判定为误报」。用于调 triage 阈值。
+
+### `GET /api/incidents`
+
+按任务的 `incidentId` 分组（没有 `incidentId` 的任务各自算 `solo:JOB-x`）。归并判断发生在投递时（同实体 + 时间窗），这个接口只负责展示。
+
+```json
+{ "ok": true, "incidents": [ { "id": "INC-1797131154889", "merged": true, "jobs": 2,
+  "jobIds": ["JOB-2510", "JOB-2511"], "entities": ["order-db", "订单库"],
+  "firstAt": 1797131154000, "lastAt": 1797131165000, "severity": "critical" } ], "total": 1 }
+```
 
 ---
 
@@ -417,7 +449,15 @@ data: {"seq":2,"at":…,"type":"trigger","message":{…}}
 `{ "ok": true, "config": { /* 合并后 */ } }`
 
 支持字段：`agentMode` `agentCommand` `mcpServers` `chatSource` `chatInbox` `chatOutbox`
-`chatPollMs` `webhookUrl` `sandboxAgent` `notifyOnBlocked`。
+`chatPollMs` `webhookUrl` `sandboxAgent` `notifyOnBlocked` `updateEndpoint`
+`maxConcurrentJobs` `triageMode` `triageFireThreshold` `triageCandidateThreshold`
+`debounceAdaptive` `debounceAttachmentMs` `debounceMaxWaitMs` `fastPath` `kbIndex`
+`logpackEnabled` `incidentMerge` `incidentWindowMs` `entityAliases` `promptVersion`
+`snapshotEnabled`。
+
+完整分组与默认值见 [handbook §5.1](handbook.md#51-现有分组get-apiconfig--config)。
+越界值会被修正并在响应外的 `/api/schema` `configNotes` 里说明（例如 `maxConcurrentJobs`
+夹到 1~16、非法 `triageMode` 回退 `off`）。
 
 ---
 
@@ -887,6 +927,3 @@ cat > workspace/chat/inbox/msg-1.json <<'EOF'
 EOF
 curl -X POST localhost:8021/api/chat/poll
 ```
-
-
-

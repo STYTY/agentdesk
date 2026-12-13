@@ -15,7 +15,7 @@ npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，
 npm run probe:acp -- --env-only   # 只想体检环境时用这个：不调模型、秒级
 npm run probe:acp -- --repeat 3   # 要拿能力结论做架构决策时：跑 3 次取多数，消除翻转
 npm run probe:selftest         # 采样聚合逻辑的离线自检（不调模型）
-npm run check              # ② 确认基线绿（71 用例 + 类型 + 版本锁定）
+npm run check              # ② 确认基线绿（当前 134 用例：57 单测 + 77 集成 + 类型 + 版本锁定）
 npm run eval               # ③ 拿当前基线指标
 ```
 
@@ -56,6 +56,7 @@ cargo run -- --headless
 ├─ logs/watchdog.log
 ├─ backups/                   schema 升级前快照
 ├─ chat/{inbox,outbox}/
+├─ .opencode/                   ACP agent 的 XDG 数据目录（不可写会让握手直接 EOF）
 └─ sandbox/<jobId>/           ★ agent 的 cwd —— 真正的安全边界
 ```
 
@@ -353,14 +354,25 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 > 探针支持 --repeat N 取多数（平票算否），evidence 里保留每次投票；全部失败时结论写 null（未知）而不是 false——"测不了"和"没有"是两件事。
 > 对**会改变架构**的关键项（plan 只读、fork 继承、子 agent 可见），至少跑 3 次取多数，并把结论写成"实测 N/3"。
 
-### 2.12 待验证项（会影响分支选型）
+### 2.12 已定论 / 仍待验证
 
-| 待验 | 怎么验 | 影响哪个分支 |
+**已定论**（本环境，`--repeat 3` 采样；换环境必须重测，见 §2.11）：
+
+| 能力 | 结论 | 证据 |
 |---|---|---|
-| ~~`mode=plan` 是否阻止写~~ | 已测：加 build 对照后，plan 仍创建了文件 → 不可靠 | 结论：只读只靠 sandbox |
-| 付费模型是否支持 effort / 模型切换 | 换模型重跑 `probe:acp` 与 `probes/effort.mjs` | §2.7 / §2.8 |
+| `plan` 阻止写 | **否** | 3 次采样 `[✓,✗,✗]`；带 build 对照，plan 下文件仍被创建 → 只读只能靠 sandbox |
+| fork 继承会话历史 | **是** | 3 次采样 `[✓,✓,✓]`（数字 7391 三次都答对） |
+| 子 agent 可见 | **否** | 3 次采样 `[✗,✗,✗]`；`task` 跑了但无子会话、token 不上报 |
+| 思考档位是否有效 | **无可测差异** | low 均值 5691ms vs max 3882ms（max 反而更快），thoughtTokens 37–60 |
+| 模型切换 | **可用但名单漂移** | `big-pickle` 可设；`beam-free`/`glm-5.3` 已下线，探测改为逐个试前 3 个 |
+
+**仍待验证**（换了才有结论，别拿本环境的数字外推）：
+
+| 待验 | 怎么验 | 影响 |
+|---|---|---|
+| 付费模型的 effort / 分层收益 | 换付费模型跑 `probes/effort.mjs` 与 `probe:acp` | §2.7 / §2.8 |
 | 其他 ACP agent 是否暴露子会话 | 用 `claude-agent-acp` 跑 `probes/task.mjs` | §2.6 |
-| fork 是否继承缓存 | fork 后立即 prompt，看 `cachedReadTokens` | §2.5 的成本估算 |
+| fork 是否继承 **prompt 缓存**（不只是历史） | fork 后立刻 prompt，比 `cachedReadTokens` | §2.5 的成本估算 |
 
 ---
 
@@ -449,7 +461,7 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 ## 3. 快速验证一个改动
 
 ```bash
-npm run check                                          # 71 用例 + 类型 + 锁
+npm run check                                          # 当前 134 用例 + 类型 + 锁
 curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{"agentMode":"skill"}'
 curl -X POST localhost:8021/api/chat/demo              # skill 模式最快，不调模型
 ls workspace/snapshots/
@@ -495,13 +507,15 @@ npm run burst                                          # 并发压测：10 条�
 
 | 分组 | 字段 |
 |---|---|
-| agent | `agentMode` `agentCommand` `mcpServers` |
-| 聊天 | `chatInbox` `chatOutbox` `chatPollMs` `debounceMs` `webhookUrl` |
+| agent | `agentMode` `agentCommand` `mcpServers` `sandboxAgent`（默认 true：agent 的 cwd 是任务沙箱） |
+| 聊天 | `chatSource` `chatInbox` `chatOutbox` `chatPollMs` `debounceMs` `webhookUrl` |
 | 知识 | `docsDir` `repos[]` `knowledgeMaxFiles` `kbIndex`（默认 true） |
 | 结果 | `resultVisibility` `restrictedChannels[]` `redactOutput` `replyCommand` |
 | 命令 | `adminUsers[]` `commandPrefix` |
 | 日志 | `logLevel` `logMaxMb` `logKeep` |
-| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` |`n| 并发 | `maxConcurrentJobs`（默认 4，1~16） |`n| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
+| 运维 | `paused` `shutdownDrainMs` `notifyOnBlocked` `updateEndpoint` |
+| 并发 | `maxConcurrentJobs`（默认 4，1~16） |
+| triage | `triageMode`（off/shadow/on）`triageFireThreshold`（0.75）`triageCandidateThreshold`（0.40） |
 | 去抖 | `debounceMs`（4000）`debounceAdaptive`（true）`debounceAttachmentMs`（800）`debounceMaxWaitMs`（10000） |
 | 归并 | `incidentMerge`（off/shadow/on）`incidentWindowMs`（1800000）`entityAliases`（别名→规范名） |
 | logpack | `logpackEnabled`（默认 true） |
@@ -533,11 +547,11 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | 字段 | 用途 |
 |---|---|
 | `input.{messages,attachments,question}` | 输入样本 |
-| `derived.{skillId,kind,logLines,citations,toolCalls}` | 用了哪些证据 |
+| `derived.{skillId,kind,logLines,citations,toolCalls,triage,perception,logpack,evidence,incidentId,kbRebuiltFiles,slot,maxConcurrentJobs}` | 用了哪些证据、怎么判断的 |
 | `prompt.{version,chars,text}` | **原文**，离线重放（skill 模式为空是合法的） |
 | `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标（ACP 不暴露回合数，`turns` 已删除；`toolCalls` 是它的可用代理） |
 | `result.{state,severity,verdict}` | 结论 |
-| `feedback` | 人工标注，初始 null |
+| `feedback` | 候选 promote/dismiss 写入的人工标注；**离线复核标签在 `<repo>/eval/labels.jsonl`**，不进快照（重跑不丢） |
 
 ### 6.2 断言读什么
 
@@ -547,6 +561,8 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L1.prompt.saved` | ACP 任务 prompt 非空；skill 允许空 | critical/advisory |
 | `L1.loglines.{present,bounded,numbered}` | `derived.logLines` | critical |
 | `L1.loglines.has_error` | 是否选中错误行 | advisory |
+| `L1.snapshot.parse` | 快照 JSON 能否解析（坏文件直接 critical） | critical |
+| `L1.citations.present` | 知识路径任务确实带回了引用 | advisory |
 | `L2.cite_rate` | 结论带 `path:line`/行号 | advisory |
 | `L2.evidence_consistency` | 结论标识能否在证据中找到（幻觉代理） | advisory |
 | `L2.debounce` | 去抖等待 ≤ 总上限（自适应去抖回归门禁） | advisory |
@@ -653,8 +669,11 @@ npm run review -- --stats
 
 ## 10. 交接检查清单
 
-- [ ] `npm run check` 全绿（71 用例）
-- [ ] `npm run probe:acp` 已跑，`eval/runs/capabilities.json` 已记录
+- [ ] `npm run check` 全绿（当前 134 用例，见输出）
+- [ ] `npm run probe:acp -- --repeat 3` 已跑，`eval/runs/capabilities.json` 里三项关键能力有 `votes`
+- [ ] `npm run burst` 通过（10 条突发，`running` 峰值 ≤ 上限、`waiting` 出现过）
+- [ ] `<workspace>/.opencode` 可写（否则 ACP 会 `reader EOF after 0 lines`）
+- [ ] `npm run review -- --stats` 记录了标注进度（`L3` 需要 ≥10 条）
 - [ ] **已按 §2 确定本环境走哪条分支**，并写进交接报告
 - [ ] `npm run eval` 有基线数字，时间戳记录在案
 - [ ] 快照目录可写，`snapshotEnabled = true`
@@ -670,11 +689,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
-
-
-
 
 
 
