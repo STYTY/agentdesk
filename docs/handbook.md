@@ -675,7 +675,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 |---|---|---|
 | `L1.snapshot.contract` | 五段齐全 | critical |
 | `L1.prompt.saved` | ACP 任务 prompt 非空；skill 允许空 | critical/advisory |
-| `L1.loglines.{present,bounded,numbered}` | `derived.logLines` | critical |
+| `L1.loglines.present` / `L1.loglines.bounded` / `L1.loglines.numbered` | `derived.logLines` 有行、有界（≤40）、带行号 | critical |
 | `L1.loglines.has_error` | 是否选中错误行 | advisory |
 | `L1.snapshot.parse` | 快照 JSON 能否解析（坏文件直接 critical） | critical |
 | `L1.citations.present` | 知识路径任务确实带回了引用 | advisory |
@@ -689,6 +689,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L3.precision` | 根因正确率 ≥60%（仅有 ≥10 条标注时计算） | advisory |
 | `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
 | `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
+| `L1.history.injected` | 快照有历史案例时，ACP prompt 必须含「历史相似案例」段；skill 模式豁免 | advisory |
 
 ### 6.3 加一条评测用例
 
@@ -931,6 +932,8 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 - [ ] `npm run burst` 通过（10 条突发，`running` 峰值 ≤ 上限、`waiting` 出现过）
 - [ ] `<workspace>/.opencode` 可写（否则 ACP 会 `reader EOF after 0 lines`）
 - [ ] `npm run review -- --stats` 记录了标注进度（`L3` 需要 ≥10 条）
+- [ ] 若启用历史库：`npm run history -- --file <语料>` 有基线，并确认 `historyMode` 是 `shadow` 还是 `on`（§8.7 门槛）
+- [ ] 若启用 MCP：按 §2.18 跑一次工具调用，事件里能看到 `<server>_<tool>` 与返回
 - [ ] **已按 §2 确定本环境走哪条分支**，并写进交接报告
 - [ ] `npm run eval` 有基线数字，时间戳记录在案
 - [ ] 快照目录可写，`snapshotEnabled = true`
@@ -946,9 +949,6 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
-
 
 
 
