@@ -904,18 +904,6 @@ impl Engine {
         if cancel.load(Ordering::SeqCst) {
             return Ok(JobState::Canceled);
         }
-
-        /* 5. optional real ACP turn */
-        if self.mode() == AgentMode::Opencode && !self.run_acp(job_id, &skill, &pack, cancel) {
-            self.emit(
-                job_id,
-                ev_notice(
-                    "info",
-                    "ACP agent 本轮不可用，已回退到确定性 skill 结论",
-                ),
-            );
-        }
-
         let severity = skills::worst_severity(&findings);
         let root = if findings.is_empty() {
             format!("skill「{}」未在日志中命中任何已知故障特征。", skill.name)
@@ -968,6 +956,18 @@ impl Engine {
                 model::ev_result_provisional(severity, &root, &actions),
             );
         }
+
+        /* 5. optional real ACP turn */
+        if self.mode() == AgentMode::Opencode && !self.run_acp(job_id, &skill, &pack, cancel) {
+            self.emit(
+                job_id,
+                ev_notice(
+                    "info",
+                    "ACP agent 本轮不可用，已回退到确定性 skill 结论",
+                ),
+            );
+        }
+
 
 
         self.emit(
@@ -1151,6 +1151,16 @@ impl Engine {
         let Some((program, base_args)) = self.acp_command() else {
             return false;
         };
+        // 把真正用的命令记下来：ACP "initialize timed out" 时，
+        // 第一步就该知道走的是 bridge 还是直接 spawn opencode。
+        self.log_ctx(
+            logging::Level::Info,
+            "acp",
+            format!("spawn {} {}", program, base_args.join(" ")),
+            Some(job_id),
+            None,
+            json!({ "program": program, "args": base_args }),
+        );
         // Sandbox the agent: its cwd contains only this job's log copies.
         let cwd = if self.config.read().unwrap().sandbox_agent {
             self.sandbox_dir(job_id)
@@ -1798,7 +1808,6 @@ pub fn run_rollback() {
         }
     }
 }
-
 
 
 

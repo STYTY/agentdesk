@@ -29,4 +29,6 @@ eval/runs/*
 # 评测样例日志（异地跑 probe/eval 需要）
 !eval/data/
 !eval/data/*.log
+# 探针产物（不应入库）
+plan-probe.txt
 

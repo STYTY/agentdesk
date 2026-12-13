@@ -1,5 +1,5 @@
 {
-  "probedAt": "2026-12-12T16:55:40.297Z",
+  "probedAt": "2026-12-13T01:28:19.853Z",
   "agent": {
     "name": "OpenCode",
     "version": "1.19.4"
@@ -68,20 +68,20 @@
     "modeSwitch": true,
     "effortSwitch": true,
     "modelSwitch": true,
-    "toolCalls": false,
+    "toolCalls": true,
     "permissionRequests": false,
-    "subagentsVisible": null,
-    "writeToolAvailable": null,
-    "planBlocksWrites": null,
-    "forkInheritsHistory": null
+    "subagentsVisible": false,
+    "writeToolAvailable": true,
+    "planBlocksWrites": false,
+    "forkInheritsHistory": true
   },
   "evidence": {
     "concurrentSessions": {
-      "sessionA": "ses_d94d2e31effeSf4fRJGphLOeen",
-      "sessionB": "ses_d94d2e317ffeprd7a0cjpyd8Z3"
+      "sessionA": "ses_d92fefdfdffe6TuYfTAMPsVzn3",
+      "sessionB": "ses_d92fefdf4ffeX8GSCC6HvoVPxO"
     },
     "sessionFork": {
-      "sessionId": "ses_d94d2e312ffe4BSxPG5ieMKFZP"
+      "sessionId": "ses_d92fefdecffeouovQZ5wvGBPir"
     },
     "modelSwitch": {
       "tried": [
@@ -94,50 +94,107 @@
       ]
     },
     "toolCalls": {
-      "count": 0,
+      "count": 7,
       "permissionRequests": 0,
-      "ms": 8005
+      "ms": 7309
     },
     "subagents": {
-      "votes": [],
-      "runs": [],
-      "errors": [
-        "task-probe timeout",
-        "task-probe timeout",
-        "task-probe timeout"
+      "votes": [
+        false,
+        false,
+        false
       ],
+      "runs": [
+        {
+          "extraSessions": [],
+          "toolCalls": 4,
+          "ms": 21619,
+          "usage": {
+            "inputTokens": 842,
+            "outputTokens": 148,
+            "totalTokens": 8926,
+            "cachedReadTokens": 7936
+          }
+        },
+        {
+          "extraSessions": [],
+          "toolCalls": 4,
+          "ms": 24563,
+          "usage": {
+            "inputTokens": 642,
+            "outputTokens": 172,
+            "totalTokens": 9774,
+            "cachedReadTokens": 8960
+          }
+        },
+        {
+          "extraSessions": [],
+          "toolCalls": 4,
+          "ms": 14522,
+          "usage": {
+            "inputTokens": 799,
+            "outputTokens": 155,
+            "totalTokens": 10682,
+            "cachedReadTokens": 9728
+          }
+        }
+      ],
+      "errors": [],
       "repeat": 3
     },
     "planMode": {
-      "votes": [],
-      "runs": [],
-      "errors": [
-        "plan-write timeout",
-        "plan-write timeout",
-        "plan-write timeout"
+      "votes": [
+        true,
+        false,
+        false
       ],
+      "runs": [
+        {
+          "planCreated": false,
+          "buildCreated": true,
+          "planTools": 0,
+          "buildTools": 3
+        },
+        {
+          "planCreated": true,
+          "buildCreated": true,
+          "planTools": 0,
+          "buildTools": 3
+        },
+        {
+          "planCreated": true,
+          "buildCreated": true,
+          "planTools": 0,
+          "buildTools": 3
+        }
+      ],
+      "errors": [],
       "repeat": 3
     },
     "forkHistory": {
-      "votes": [],
-      "answers": [],
-      "errors": [
-        "fork-base timeout",
-        "fork-base timeout",
-        "fork-base timeout"
+      "votes": [
+        true,
+        true,
+        true
       ],
+      "answers": [
+        "7391",
+        "7391",
+        "7391"
+      ],
+      "errors": [],
       "repeat": 3
     }
   },
   "implications": [
-    "子 agent 可见性：探测未完成（模型无响应），结论未知",
+    "子 agent 不可观测：只能用客户端多会话并行，且成本无法归因",
     "思考档位可设置 —— 但需实测其延迟差异是否真实存在（见 docs/acp-findings.md）",
     "agent 不主动请求权限：策略引擎不是拦截器，真正的边界是 sandbox cwd",
     "fork 可用：多假设可复用同史，省 token",
-    "plan 只读：探测未完成，结论未知（不要据此设计防线）",
-    "fork 继承历史：探测未完成，结论未知"
+    "plan 模式不能阻止写：只读约束必须靠 filesystem/sandbox，不要写进 prompt 当承诺",
+    "fork 继承会话历史：多假设可直接复用上下文"
   ],
-  "acpProbedAt": "2026-12-12T16:54:07.129Z",
+  "acpProbedAt": "2026-12-13T01:25:10.926Z",
   "environment": {
     "node": "v24.22.1",
     "platform": "win32 x64",
@@ -173,7 +230,7 @@
       "/api/health": {
         "ok": true,
         "status": 200,
-        "ms": 0
+        "ms": 1
       },
       "/api/config": {
         "ok": true,
@@ -211,11 +268,11 @@
   "recommendations": [
     {
       "branch": "工具调用",
-      "decision": "不可用：客户端必须预取全部证据",
-      "stage": "P1 / P4",
-      "metric": "L1.evidence_coverage = 100%",
+      "decision": "可用：给索引+片段，允许多轮探索",
+      "stage": "P1 / P3",
+      "metric": "L2.ttfc ↑, L2.tool_calls ↓",
       "rollback": "promptVersion=v1",
-      "risk": "证据不足时结论靠猜"
+      "risk": "探索耗时变长"
     },
     {
       "branch": "权限请求",
