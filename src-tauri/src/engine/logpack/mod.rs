@@ -57,6 +57,9 @@ impl Format {
 pub struct Line {
     /// 来源文件
     pub src: String,
+    /// 行级类型：alert / fault / ops / blackbox / json / debug
+    #[serde(default)]
+    pub kind: String,
     /// 原始行号（1 起）
     pub line: u32,
     /// 毫秒时间戳；没有就是 None
@@ -81,6 +84,9 @@ pub struct Parsed {
 #[serde(rename_all = "camelCase")]
 pub struct LogPack {
     pub formats: Vec<(String, Format)>,
+    /// 按类型分组的行（每类最多 40 条），供 prompt 做类型配额
+    #[serde(default)]
+    pub by_kind: std::collections::BTreeMap<String, Vec<Line>>,
     /// 多源合并后的时间线（按时间排序，最多 30 条）
     pub timeline: Vec<Line>,
     /// 重复出现的关联键：key=value 出现了几次
@@ -211,6 +217,18 @@ pub fn detect(name: &str, content: &str) -> Format {
     Format::Unknown
 }
 
+/// 格式 → 行级类型。prompt 的类型配额与选行加权都依赖它。
+pub fn kind_of(format: Format) -> &'static str {
+    match format {
+        Format::Alert => "alert",
+        Format::Json => "json",
+        Format::Fault => "fault",
+        Format::Ops => "ops",
+        Format::Blackbox => "blackbox",
+        Format::Debug | Format::Unknown => "debug",
+    }
+}
+
 fn has_level(line: &str) -> bool {
     ["error", "warn", "info", "debug", "fatal", "trace"]
         .iter()
@@ -272,6 +290,7 @@ fn keys_of(text: &str) -> Vec<(String, String)> {
 
 pub fn parse(name: &str, content: &str) -> Parsed {
     let format = detect(name, content);
+    let kind = kind_of(format).to_string();
     let mut lines: Vec<Line> = Vec::new();
     let mut unstructured = 0usize;
     let mut last_ts: Option<i64> = None;
@@ -398,6 +417,7 @@ pub fn parse(name: &str, content: &str) -> Parsed {
 
         lines.push(Line {
             src: name.to_string(),
+            kind: kind.clone(),
             line: n,
             ts,
             level,
@@ -504,8 +524,20 @@ pub fn build(files: &[(String, String)], cap: usize) -> LogPack {
         Vec::new()
     };
 
+    // 按类型分组：每类最多 40 行，供 prompt 做配额（不能只靠合并时间线的 30 条）
+    let mut by_kind: std::collections::BTreeMap<String, Vec<Line>> = std::collections::BTreeMap::new();
+    for p in &parsed {
+        for l in &p.lines {
+            let bucket = by_kind.entry(l.kind.clone()).or_default();
+            if bucket.len() < 40 {
+                bucket.push(l.clone());
+            }
+        }
+    }
+
     LogPack {
         formats,
+        by_kind,
         timeline,
         correlation,
         blackbox_diff,
@@ -565,6 +597,26 @@ mod tests {
     }
 
     #[test]
+    fn lines_carry_their_kind_and_are_grouped_by_it() {
+        let alert = r#"{"labels":{"alertname":"ConnPoolDown","severity":"critical"},"annotations":{"summary":"pool exhausted"},"startsAt":"2026-12-11T13:58:02Z"}"#;
+        let fault = "2026-12-11T13:58:03Z ERROR remaining connection slots\n    at foo::bar\n";
+        let ops = "2026-12-11T13:57:00Z deploy order-api v2 rolled out\n";
+        let lp = build(
+            &[
+                ("alerts.json".to_string(), alert.to_string()),
+                ("fault.log".to_string(), fault.to_string()),
+                ("audit.log".to_string(), ops.to_string()),
+            ],
+            30,
+        );
+        assert_eq!(lp.by_kind.get("alert").map(|v| v.len()), Some(1));
+        assert!(lp.by_kind.get("fault").map(|v| v.len()).unwrap_or(0) >= 2);
+        assert!(lp.by_kind.get("ops").map(|v| v.len()).unwrap_or(0) >= 1);
+        assert!(lp.timeline.iter().any(|l| l.kind == "alert"));
+        assert!(lp.by_kind["alert"][0].text.contains("ConnPoolDown"));
+    }
+
+    #[test]
     fn alert_json_becomes_a_time_anchored_line() {
         let content = r#"{"labels":{"alertname":"ConnPoolDown","severity":"critical"},"annotations":{"summary":"pool exhausted"},"startsAt":"2026-12-11T13:58:00Z"}"#;
         let p = parse("alerts.json", content);
@@ -619,5 +671,3 @@ mod tests {
         assert_eq!(p.lines.len(), 2, "解析不出结构也要保留原文");
     }
 }
-
-

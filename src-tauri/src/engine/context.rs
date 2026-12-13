@@ -109,7 +109,13 @@ fn is_warn(line: &str) -> bool {
 ///
 /// 打分：ERROR/致命类 5 分，命中技能正则 4 分，与问题词重叠 2 分，WARN 1 分。
 /// 选中行会带上 ±1 行上下文（单独的堆栈行没有意义）。
-pub fn rank_lines(skill: &Skill, log: &str, question: &str, k: usize) -> Vec<LogLine> {
+pub fn rank_lines(
+    skill: &Skill,
+    log: &str,
+    question: &str,
+    k: usize,
+    kinds: &[String],
+) -> Vec<LogLine> {
     let all: Vec<&str> = log.lines().collect();
     if all.is_empty() || k == 0 {
         return vec![];
@@ -145,6 +151,14 @@ pub fn rank_lines(skill: &Skill, log: &str, question: &str, k: usize) -> Vec<Log
             if is_warn(raw) {
                 score += 1;
             }
+            // 类型加权：告警/崩溃/变更比普通 debug 行更值得进 prompt
+            score += match kinds.get(i).map(String::as_str) {
+                Some("alert") => 6,
+                Some("fault") => 5,
+                Some("ops") => 4,
+                Some("blackbox") => 2,
+                _ => 0,
+            };
             (i, score)
         })
         .collect();
@@ -226,7 +240,22 @@ pub fn build(
 
     let log_total = log.lines().count();
     let log_errors = log.lines().filter(|l| is_error(l)).count();
-    let log_lines = rank_lines(skill, log, question, MAX_LOG_LINES);
+    // 每一行属于哪种日志类型（用于选行加权）；按文件顺序展开，必要时对齐到拼接后的行数
+    let mut kinds: Vec<String> = Vec::new();
+    for (name, content) in files {
+        let k = super::logpack::kind_of(super::logpack::detect(name, content)).to_string();
+        for _ in content.lines() {
+            kinds.push(k.clone());
+        }
+    }
+    let total = log.lines().count();
+    while kinds.len() < total {
+        let last = kinds.last().cloned().unwrap_or_default();
+        kinds.push(last);
+    }
+    kinds.truncate(total);
+
+    let log_lines = rank_lines(skill, log, question, MAX_LOG_LINES, &kinds);
     let logpack = if engine.config().logpack_enabled && !files.is_empty() {
         Some(super::logpack::build(files, 30))
     } else {
@@ -443,6 +472,74 @@ fn render_logpack(pack: &ContextPack) -> String {
         }
     }
 
+    // 类型配额：保证每类关键证据都有位置，而不是被高分类型挤掉
+    let kind = |k: &str| -> &[super::logpack::Line] {
+        lp.by_kind.get(k).map(|v| v.as_slice()).unwrap_or(&[])
+    };
+    let fmt_line = |l: &super::logpack::Line| {
+        format!(
+            "- [{}] {} ({}:{})\n",
+            l.level.as_deref().unwrap_or("-"),
+            l.text.chars().take(180).collect::<String>(),
+            l.src,
+            l.line
+        )
+    };
+
+    let alerts = kind("alert");
+    if !alerts.is_empty() {
+        out.push_str("\n## 告警（全量，作为时间锚点）\n");
+        for l in alerts.iter().take(10) {
+            out.push_str(&fmt_line(l));
+        }
+    }
+
+    let faults = kind("fault");
+    if !faults.is_empty() {
+        out.push_str("\n## 崩溃 / 堆栈（首尾各若干行）\n");
+        let take = faults.len().min(8);
+        let mut idx: Vec<usize> = (0..take / 2).collect();
+        idx.extend((faults.len().saturating_sub(take - take / 2))..faults.len());
+        idx.sort_unstable();
+        idx.dedup();
+        for i in idx {
+            if let Some(l) = faults.get(i) {
+                out.push_str(&fmt_line(l));
+            }
+        }
+    }
+
+    const OPS_WORDS: &[&str] = &["发布", "变更", "重启", "deploy", "restart", "rollback", "reload", "config"];
+    let ops = kind("ops");
+    let ops_hits: Vec<&super::logpack::Line> = ops
+        .iter()
+        .filter(|l| {
+            let low = l.text.to_ascii_lowercase();
+            OPS_WORDS.iter().any(|w| low.contains(w))
+        })
+        .take(10)
+        .collect();
+    if !ops_hits.is_empty() {
+        out.push_str("\n## 变更 / 运维（疑似触发因素）\n");
+        for l in ops_hits {
+            out.push_str(&fmt_line(l));
+        }
+    }
+
+    let mut keyed: Vec<&super::logpack::Line> = kind("json")
+        .iter()
+        .chain(kind("debug").iter())
+        .filter(|l| !l.keys.is_empty())
+        .take(8)
+        .collect();
+    keyed.sort_by_key(|l| (l.ts.unwrap_or(0), l.line));
+    if !keyed.is_empty() {
+        out.push_str("\n## 结构化字段行（含关联键）\n");
+        for l in keyed {
+            out.push_str(&fmt_line(l));
+        }
+    }
+
     if !lp.blackbox_diff.is_empty() {
         out.push_str("\n## 黑匣子变化（两份快照的差异）\n");
         for (k, before, after) in lp.blackbox_diff.iter().take(20) {
@@ -513,7 +610,7 @@ mod tests {
     #[test]
     fn ranking_prefers_error_lines_and_keeps_line_numbers() {
         let log = "INFO boot\nINFO ping\nERROR remaining connection slots are reserved\nINFO tick\n";
-        let picked = rank_lines(&skill(), log, "连接池", 5);
+        let picked = rank_lines(&skill(), log, "连接池", 5, &[]);
         assert!(
             picked.iter().any(|l| l.line == 3 && l.text.contains("remaining")),
             "必须选中错误行且带原始行号: {picked:?}"
@@ -524,9 +621,55 @@ mod tests {
     #[test]
     fn ranking_falls_back_to_head_when_no_signal() {
         let log = "INFO a\nINFO b\nINFO c\n";
-        let picked = rank_lines(&skill(), log, "无关问题", 2);
+        let picked = rank_lines(&skill(), log, "无关问题", 2, &[]);
         assert_eq!(picked.len(), 2);
         assert_eq!(picked[0].line, 1);
+    }
+
+    #[test]
+    fn alert_lines_outrank_plain_debug_lines() {
+        let log = "2026-12-11T13:00:00Z INFO just noise\n2026-12-11T13:58:02Z WARN pool saturation 94%\n";
+        let kinds = vec!["debug".to_string(), "alert".to_string()];
+        let picked = rank_lines(&skill(), log, "x", 1, &kinds);
+        assert!(
+            picked.iter().any(|l| l.text.contains("saturation")),
+            "告警行必须优先于普通行: {picked:?}"
+        );
+    }
+
+    #[test]
+    fn render_includes_typed_sections() {
+        let alert = r#"{"labels":{"alertname":"ConnPoolDown","severity":"critical"},"annotations":{"summary":"pool exhausted"},"startsAt":"2026-12-11T13:58:02Z"}"#;
+        let fault = "2026-12-11T13:58:03Z ERROR remaining connection slots\n";
+        let ops = "2026-12-11T13:57:00Z deploy order-api v2 rolled out\n";
+        let lp = super::super::logpack::build(
+            &[
+                ("alerts.json".to_string(), alert.to_string()),
+                ("fault.log".to_string(), fault.to_string()),
+                ("audit.log".to_string(), ops.to_string()),
+            ],
+            30,
+        );
+        let pack = ContextPack {
+            summary: "502".into(),
+            question: "502".into(),
+            findings: vec![],
+            log_lines: vec![],
+            citations: vec![],
+            log_total: 3,
+            log_errors: 1,
+            kb_ms: Some(0),
+            kb_rebuilt: Some(0),
+            logpack: Some(lp),
+            evidence: Evidence::default(),
+            history: Vec::new(),
+            skill_routing: None,
+            tools: vec!["read".into()],
+        };
+        let p = render(&pack, &skill(), "v2");
+        assert!(p.contains("## 告警（全量，作为时间锚点）"), "缺告警段");
+        assert!(p.contains("## 崩溃 / 堆栈"), "缺崩溃段");
+        assert!(p.contains("## 变更 / 运维"), "缺变更段");
     }
 
     #[test]
@@ -535,7 +678,7 @@ mod tests {
         for i in 0..200 {
             log.push_str(&format!("ERROR line {i}\n"));
         }
-        let picked = rank_lines(&skill(), &log, "x", 20);
+        let picked = rank_lines(&skill(), &log, "x", 20, &[]);
         assert!(picked.len() <= 40, "上下文扩展后不得超过 2k: {}", picked.len());
     }
 

@@ -244,6 +244,25 @@ function analyse(snap, file) {
     record('L1.logpack.present', 'advisory', ok, `${atts.length} 个附件 → ${(lp?.formats ?? []).length} 个来源`);
   }
 
+  /* 类型覆盖：alert/fault/ops 有行时，prompt 里每类至少要有代表行（skill 模式不注入 prompt） */
+  const byKind = lp?.byKind ?? {};
+  const kindsWithLines = ['alert', 'fault', 'ops'].filter(
+    (k) => Array.isArray(byKind[k]) && byKind[k].length > 0,
+  );
+  if (kindsWithLines.length > 0 && promptText) {
+    let covered = 0;
+    for (const k of kindsWithLines) {
+      const probe = String(byKind[k][0]?.text ?? '').trim().slice(0, 24);
+      if (probe && promptText.includes(probe)) covered += 1;
+    }
+    record(
+      'L2.kind_coverage',
+      'advisory',
+      covered === kindsWithLines.length,
+      `${covered}/${kindsWithLines.length} 类进 prompt`,
+    );
+  }
+
   /* triage：档位必须在三档内，分数必须在 0..1 */
   const tri = snap?.derived?.triage;
   if (tri) {
@@ -551,7 +570,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
-
 
 
 

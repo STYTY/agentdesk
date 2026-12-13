@@ -18,7 +18,7 @@
 | 证据包 + 引用 | ✅ 排序日志行、`path:line` 引用、覆盖率 | prompt v2（默认） |
 | 快路径 | ✅ 确定性结论先出（实测 **TTFI 58–71ms** vs TTD 25–77s） | `fastPath=true` |
 | triage 三档 + 候选 | ✅ `/api/candidates`，promote/dismiss 写标注 | `triageMode` |
-| logpack 六类日志 | ✅ JSON-lines / alert / fault / ops / blackbox / debug | `logpackEnabled` |
+| logpack 六类日志 | ✅ JSON-lines / alert / fault / ops / blackbox / debug；**行级类型参与选行加权与 prompt 配额**（§2.19） | `logpackEnabled` |
 | 编码与大小 | ✅ UTF-8/UTF-16/GBK；>8MB 取尾部；不可读 **失败退出** | 自动 |
 | incident 归并 | ✅ 实体交集 + 时间窗，`/api/incidents` + 界面 | `incidentMerge`（默认 off） |
 | 历史库 | ✅ 10k 合成语料、离线评测、详情页案例卡、路由先验 | `historyMode`（默认 off） |
@@ -31,7 +31,7 @@
 
 | 指标 | 当前值 | 说明 |
 |---|---|---|
-| 用例 | **152**（70 单测 + 82 集成） | `npm run check` |
+| 用例 | **155**（73 单测 + 82 集成） | `npm run check` |
 | 评测 | **Pass**（5 项建议项未达标） | `npm run eval` |
 | 历史检索 Recall@3 | **69.0%**（合成 10k） | 未达 70% 门槛，故生产仍建议 `shadow` |
 | 人工标注 | **2 / 10** | `L3.precision` 尚不计算 |
@@ -63,7 +63,7 @@ npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，
 npm run probe:acp -- --env-only   # 只想体检环境时用这个：不调模型、秒级
 npm run probe:acp -- --repeat 3   # 要拿能力结论做架构决策时：跑 3 次取多数，消除翻转
 npm run probe:selftest         # 采样聚合逻辑的离线自检（不调模型）
-npm run check              # ② 确认基线绿（当前 152 用例：70 单测 + 82 集成 + 类型 + 版本锁定）
+npm run check              # ② 确认基线绿（当前 155 用例：73 单测 + 82 集成 + 类型 + 版本锁定）
 npm run eval               # ③ 拿当前基线指标
 ```
 
@@ -612,12 +612,53 @@ curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' \
 | 客户端注入没生效 | 配置是否真的写进去了（`GET /api/config` 的 `mcpServers`）；是否在**下一个任务**才验证 |
 | 预装没生效 | 隔离配置路径是否正确；`command` 的绝对路径在该机器是否可执行 |
 | 启动失败 | `workspace/logs/agentdesk.jsonl` 里的 `acp.stderr`；手动执行一遍 MCP 命令看是否报错 |
+
+### 2.19 多类型日志的分工与利用
+
+一份文件可能混有多种日志；`logpack` 先按格式解析，再给**每一行**打上类型（`kind`），类型同时参与**选行**和**prompt 配额**。
+
+| 类型 | 识别方式 | 选行权重 | prompt 配额 | 诊断用途 |
+|---|---|---|---|---|
+| alert | 文件名含 alert/alarm，或内容以 `{"labels"` 开头 | **+6** | 全量（≤10 行） | 时间锚点、严重度、告警名 |
+| fault | 文件名/内容含 panic/backtrace，或 `.err` | **+5** | 首尾各 4 行 | 异常栈、致命错误 |
+| ops | 文件名含 audit/ops/deploy | **+4** | 含「发布/变更/重启/deploy/rollback/config」的行（≤10） | 疑似触发因素（发布、配置变更） |
+| blackbox | 文件名含 blackbox/snapshot/ring | **+2** | 两份快照的 diff（≤20 行） | 状态变化（pool.active、restarts…） |
+| json | 每行是含 level/msg 的 JSON | 0 | 含关联键的行（≤8，与 debug 合并） | 结构化字段、关联键 |
+| debug | 兜底 | 0 | 含关联键的行（≤8） | 兜底上下文 |
+
+**在流程里的位置**：
+
+```
+附件读取 → perception 判类型（风险提示）
+        → logpack 逐行打 kind + 按类型分组（byKind）
+        → context::rank_lines 按类型加权选行
+        → render_logpack 按配额渲染（告警全量 / 崩溃首尾 / 变更行 / 黑匣子 diff）
+        → prompt / 快照 / 证据卡
+```
+
+**已做 / 未做**：
+
+| 项 | 状态 |
+|---|---|
+| 行级 `kind`、`byKind` 分组 | ✅ |
+| 选行按类型加权 | ✅（alert 6 / fault 5 / ops 4 / blackbox 2） |
+| prompt 按类型配额 | ✅（告警全量、崩溃首尾、变更行、黑匣子 diff） |
+| `L2.kind_coverage` 断言 | ✅ |
+| alert 时间锚定窗口 | ❌（仍按分数取，未按告警时间裁剪） |
+| 关联键成组进 prompt | ❌（已有 correlation 统计，但同键行未打包） |
+| 类型冲突检测（告警说 A、日志说 B） | ❌ |
+| 规则按类型分派（SKILL.md 的 `type` 字段） | ❌ |
+
+**验证方式**：一次任务挂 5 个附件（alert / fault / ops / 2 份 blackbox），检查
+`derived.logpack.byKind` 四类齐全，prompt 含「告警 / 崩溃 / 变更 / 黑匣子」四段，
+`L2.kind_coverage` 通过。
+
 ---
 
 ## 3. 快速验证一个改动
 
 ```bash
-npm run check                                          # 当前 152 用例 + 类型 + 锁
+npm run check                                          # 当前 155 用例 + 类型 + 锁
 curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{"agentMode":"skill"}'
 curl -X POST localhost:8021/api/chat/demo              # skill 模式最快，不调模型
 ls workspace/snapshots/
@@ -706,6 +747,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 |---|---|
 | `input.{messages,attachments,question}` | 输入样本 |
 | `derived.{skillId,kind,logLines,citations,toolCalls,triage,perception,logpack,evidence,incidentId,history,skillRouting,kbRebuiltFiles,slot,maxConcurrentJobs}` | 用了哪些证据、怎么判断的 |
+| `derived.logpack.{formats,timeline,correlation,blackboxDiff,byKind,unstructured}` | 每行类型、时间线、关联键、黑匣子差异（`byKind` 是 prompt 类型配额的来源） |
 | `prompt.{version,chars,text}` | **原文**，离线重放（skill 模式为空是合法的） |
 | `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标（ACP 不暴露回合数，`turns` 已删除；`toolCalls` 是它的可用代理） |
 | `result.{state,severity,verdict}` | 结论 |
@@ -732,6 +774,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | `L1.logpack.present` | 多附件时每个来源都被识别且有合并时间线 | advisory |
 | `L1.triage.present` | 档位合法、分数在 0..1 | advisory |
 | `L1.history.injected` | 快照有历史案例时，ACP prompt 必须含「历史相似案例」段；skill 模式豁免 | advisory |
+| `L2.kind_coverage` | alert/fault/ops 有行时，prompt 每类至少含一条代表行（skill 模式豁免） | advisory |
 
 ### 6.3 加一条评测用例
 
@@ -969,7 +1012,7 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 ## 10. 交接检查清单
 
-- [ ] `npm run check` 全绿（当前 152 用例，见输出）
+- [ ] `npm run check` 全绿（当前 155 用例，见输出）
 - [ ] `npm run probe:acp -- --repeat 3` 已跑，`eval/runs/capabilities.json` 里三项关键能力有 `votes`
 - [ ] `npm run burst` 通过（10 条突发，`running` 峰值 ≤ 上限、`waiting` 出现过）
 - [ ] `<workspace>/.opencode` 可写（否则 ACP 会 `reader EOF after 0 lines`）
@@ -991,8 +1034,6 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
 
 
 
