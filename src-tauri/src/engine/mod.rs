@@ -223,7 +223,7 @@ impl Engine {
         // Anything that was running when the previous process died will never
         // finish by itself. Fix the ledger before anything reads it.
         engine.reconcile_orphans();
-        engine.reload_history();
+        let _ = engine.reload_history();
 
         engine
     }
@@ -2097,6 +2097,7 @@ pub fn run_rollback() {
         }
     }
 }
+
 
 
 

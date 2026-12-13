@@ -240,8 +240,9 @@ const STOP: &[&str] = &[
 mod tests {
     use super::*;
 
-    fn write_cases() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("agentdesk-history-{}", std::process::id()));
+    fn write_cases(tag: &str) -> std::path::PathBuf {
+        // 每个测试用独立目录：并行跑时共用同一文件会读到写了一半的内容
+        let dir = std::env::temp_dir().join(format!("agentdesk-history-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("history.jsonl");
         let lines = [
@@ -255,7 +256,7 @@ mod tests {
 
     #[test]
     fn retrieves_the_case_with_the_same_symptom() {
-        let p = write_cases();
+        let p = write_cases("retrieve");
         let (h, skipped) = History::load(&p).unwrap();
         assert_eq!(h.len(), 3);
         assert_eq!(skipped, 0);
@@ -266,7 +267,7 @@ mod tests {
 
     #[test]
     fn entity_match_lifts_the_score() {
-        let p = write_cases();
+        let p = write_cases("entity");
         let (h, _) = History::load(&p).unwrap();
         let with_entity = h.query("502", &["order-db".into()], 1);
         let without = h.query("502", &[], 1);
@@ -297,3 +298,4 @@ mod tests {
         assert!(t.contains(&"连接".to_string()));
     }
 }
+
