@@ -138,6 +138,19 @@ function buildStages(
       status: 'done',
       hint: `${skillEv.name} · ${skillEv.findings.length} 条命中`,
     });
+    // 路由歧义（后端 skillRouting.ambiguous）时把状态改成 warn，并在提示里点名候选
+    const routing = snapshot?.derived?.skillRouting;
+    if (routing?.ambiguous) {
+      const last = s[s.length - 1];
+      s[s.length - 1] = {
+        ...last,
+        status: 'warn',
+        hint: `歧义：${routing.candidates
+          .slice(0, 2)
+          .map((c) => `${c.skillId}(${c.score})`)
+          .join(' / ')}`,
+      };
+    }
   } else if (job.state === 'blocked' && !job.skillId) {
     s.push({ key: 'routing', label: '技能路由', status: 'err', hint: '没有技能命中' });
   } else {
@@ -457,6 +470,5 @@ export function DiagnosisFlow({ job, events }: { job: Job; events: JobEvent[] })
     </section>
   );
 }
-
 
 

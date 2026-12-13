@@ -154,6 +154,18 @@ function analyse(snap, file) {
     record('L1.prompt.saved', 'advisory', true, `version=${version}（不调模型，合法为空）`);
   }
 
+  /* 历史案例：注入了 prompt 就必须能在 prompt 里找到；skill 模式不注入是合法的 */
+  const history = snap?.derived?.history ?? [];
+  if (history.length > 0) {
+    const injected = promptText.includes('历史相似案例');
+    record(
+      'L1.history.injected',
+      'advisory',
+      injected || version === 'skill',
+      injected ? `${history.length} 条` : 'skill 模式（不注入 prompt）',
+    );
+  }
+
   /* 日志行：有附件就必须选出行，且有界。
    * 只对真正走完诊断的任务断言——failed/blocked 在证据阶段就停了，
    * 本来就不该有 logLines（否则这类任务会永远挂 critical）。 */
@@ -539,7 +551,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
-
 
 
 

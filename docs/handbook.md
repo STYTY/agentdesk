@@ -789,7 +789,8 @@ npm run review -- --stats
 
 ### 8.7 历史诊断库（10k 弱监督语料）
 
-> **状态**：后端已就绪（2026-12）；语料生成、离线评测、界面展示**待做**。
+> **状态**：已闭环（2026-12-13）——后端、语料生成、离线评测、界面展示都已完成。
+> 但**检索基线未达 70% 门槛**（见文末），所以生产默认仍是 `off`。
 > 设计取舍见 `docs/analysis-skill-routing-history.md`。
 
 **定位**：历史库只提供"候选与先验"，不产出结论。先验只能参与技能路由排序，**不能越过规则证据**（step 命中 0 条的技能，prior 再高也不能当选）。
@@ -828,7 +829,26 @@ npm run review -- --stats
 
 **技能路由（随历史一起落地）**：`rank_skills()` 用四路信号打分——关键词（IDF 加权）、`steps` 正则在日志上的命中（×3）、历史先验（×1.5）、以及候选差；`skillRouting=ambiguous` 时歧义会写进事件与快照。路由结果落在 `derived.skillRouting`：`{chosen, ambiguous, margin, candidates:[{skillId,score,reasons}]}`。
 
-**快照与界面**：`derived.history` 与 `derived.skillRouting` 已在快照里；界面可经 `GET /api/jobs/{id}/snapshot` 读取（历史案例卡的展示**尚未实现**）。
+**快照与界面**：`derived.history` 与 `derived.skillRouting` 已在快照里；详情页「日志证据」卡会展示历史案例（类别 / 现象 → 结论 / 分数）与技能路由结果（歧义时显示候选与分差）。
+
+**语料生成与评测**：
+
+```bash
+node scripts/gen-history.mjs --count 10000 --out workspace/history.jsonl   # 合成 10k（可复现）
+node scripts/gen-history.mjs --count 300   --out eval/data/history-sample.jsonl
+npm run history -- --file workspace/history.jsonl                          # Recall@1/3/5 + MRR
+```
+
+生成的是**合成数据**（固定 seed + 固定基准时间），只用于验证管线，不代表真实分布。最后 10% 用**未在索引中出现过的措辞**，避免评测退化成模板记忆。
+
+**当前基线（2026-12-13）**：
+
+| 语料 | 索引/测试 | Recall@1 | Recall@3 | Recall@5 | MRR |
+|---|---|---|---|---|---|
+| 合成 10k | 9000 / 1000 | 68.2% | **69.0%** | 71.4% | 0.691 |
+| 仓库样例 300 | 270 / 30 | 56.7% | 66.7% | 66.7% | 0.600 |
+
+按方案门槛（Recall@3 ≥ 70%）**尚未达标**：`config-error`、`dns`、`upstream-timeout` 三类的测试措辞与索引措辞几乎不重叠，词法检索抓不住。结论：**在生产上继续用 `shadow`**，换真实语料并补语义召回（或给这三类补同义表达）后再评估 `on`。
 
 **验收门槛**（进入 `on` 之前必须全过）：
 
@@ -878,8 +898,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
 
 
 

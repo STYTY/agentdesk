@@ -190,7 +190,41 @@ pub fn tokens(text: &str) -> Vec<String> {
     flush_ascii(&mut ascii, &mut out);
     flush_cjk(&mut cjk, &mut out);
     out.retain(|t| !t.is_empty() && !STOP.contains(&t.as_str()));
+    // 中英混写是运维数据的常态：把常见词映射到同一概念
+    let base = out.clone();
+    for t in base {
+        if let Some(c) = synonym(&t) {
+            out.push(c.to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
     out
+}
+
+/// 常见运维词的中英归并（只做概念合并，不做语义理解）。
+fn synonym(t: &str) -> Option<&'static str> {
+    Some(match t {
+        "连接池" => "pool",
+        "数据库" => "db",
+        "网关" => "gateway",
+        "上游" => "upstream",
+        "超时" => "timeout",
+        "磁盘" | "空间" => "disk",
+        "内存" => "memory",
+        "证书" => "cert",
+        "队列" => "queue",
+        "积压" => "backlog",
+        "配置" => "config",
+        "发布" => "deploy",
+        "回滚" => "rollback",
+        "解析" => "dns",
+        "空指针" => "npe",
+        "异常" | "报错" => "error",
+        "打满" | "耗尽" => "exhausted",
+        "溢出" => "oom",
+        _ => return None,
+    })
 }
 
 fn is_cjk(c: char) -> bool {

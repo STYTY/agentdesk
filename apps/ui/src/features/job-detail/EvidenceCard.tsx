@@ -37,6 +37,8 @@ export function EvidenceCard({ jobId }: { jobId: string }) {
   const snapshot = data as JobSnapshot | undefined;
   const logpack = snapshot?.derived?.logpack ?? null;
   const evidence = snapshot?.derived?.evidence;
+  const history = snapshot?.derived?.history ?? [];
+  const routing = snapshot?.derived?.skillRouting;
   const notFound = isError && error instanceof ApiError && error.status === 404;
 
   return (
@@ -64,8 +66,46 @@ export function EvidenceCard({ jobId }: { jobId: string }) {
         <Empty title="读取快照失败" hint="检查引擎是否在运行" />
       )}
 
-      {open && snapshot && !logpack && !notFound && (
+      {open && snapshot && !logpack && history.length === 0 && !notFound && (
         <Empty title="没有多日志证据" hint="单附件或 logpackEnabled=false 时这是正常的" />
+      )}
+
+      {open && routing && (
+        <div className="card__b" style={{ padding: '0 14px 6px' }}>
+          <div className="meta-sm">
+            技能路由：{routing.chosen ?? '未选中'}
+            {routing.ambiguous ? ` · 歧义（分差 ${routing.margin}）` : ''}
+            {routing.candidates.length > 1
+              ? ` · 候选 ${routing.candidates
+                  .slice(0, 2)
+                  .map((c) => `${c.skillId}(${c.score})`)
+                  .join(' / ')}`
+              : ''}
+          </div>
+        </div>
+      )}
+
+      {open && history.length > 0 && (
+        <div className="card__b" style={{ display: 'grid', gap: 6, paddingTop: 0 }}>
+          <div className="meta-sm">历史相似案例（仅供参考，需用本次日志验证）</div>
+          {history.map((c) => (
+            <div
+              key={c.id}
+              className="mono"
+              style={{ fontSize: 12.5, color: 'var(--text-2)', display: 'flex', gap: 8 }}
+            >
+              <span className="tag" style={{ flex: 'none' }}>
+                {c.category ?? '未分类'}
+              </span>
+              <span style={{ wordBreak: 'break-all' }}>
+                {c.symptom} → {c.conclusion}
+              </span>
+              <span style={{ color: 'var(--text-4)', flex: 'none' }}>
+                #{c.id} · {c.score}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
 
       {open && logpack && (
@@ -176,5 +216,4 @@ export function EvidenceCard({ jobId }: { jobId: string }) {
     </Card>
   );
 }
-
 

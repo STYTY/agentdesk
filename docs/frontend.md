@@ -109,6 +109,7 @@ lib/notify.ts       桌面通知（非 Tauri 环境自动 no-op）
 | 任务详情 | REST 快照 + **SSE 增量** | 10s 兜底 | `features/job-detail/useJobStream.ts` |
 | 日志证据（按需） | `useQuery`（点开才请求） | 60s stale | `features/job-detail/EvidenceCard.tsx` + `/api/jobs/{id}/snapshot` |
 | 诊断流程 | 复用 `job` + SSE 事件 + 快照（与证据卡同 query key） | 无额外请求 | `features/job-detail/DiagnosisFlow.tsx` |
+| 历史案例 / 技能路由 | 与证据卡同一个快照 | 无额外请求 | `features/job-detail/EvidenceCard.tsx`（`derived.history` / `derived.skillRouting`） |
 | 策略规则 | `useQuery` | 10s stale | `features/policy/usePolicy.ts` |
 | 裁决日志 | `useQuery` 轮询 | 5s | `features/policy/usePolicy.ts` |
 | 指标 | `useQuery` 轮询 | 15s | `features/metrics/useMetrics.ts` |

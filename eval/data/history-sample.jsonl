@@ -1,0 +1,300 @@
+{"id":"H-00001","symptom":"数据库连接数达到上限，remaining connection slots 报错（巡检发现） trace=51029e","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767225600000}
+{"id":"H-00002","symptom":"支付网关 502，上游超时","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767225660000}
+{"id":"H-00003","symptom":"数据盘空间不足，数据库报错","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767225720000}
+{"id":"H-00004","symptom":"pod 内存超限被 kill，服务不可用","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767225780000}
+{"id":"H-00005","symptom":"配置中心推送后服务大量报错","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767225840000}
+{"id":"H-00006","symptom":"解析 order-db 超时，连接建立失败 trace=b9fadc","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767225900000}
+{"id":"H-00007","symptom":"网关证书链不完整，部分客户端握手失败 trace=8b9d4","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767225960000}
+{"id":"H-00008","symptom":"订单消息积压，下游处理不过来 trace=3eece0","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767226020000}
+{"id":"H-00009","symptom":"发版后订单详情接口 NullPointerException","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767226080000}
+{"id":"H-00010","symptom":"deployment 滚动更新卡住","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767226140000}
+{"id":"H-00011","symptom":"订单库连接池打满，接口大面积 502","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767226200000}
+{"id":"H-00012","symptom":"调用支付服务超时，网关返回 502（巡检发现） trace=981722","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767226260000}
+{"id":"H-00013","symptom":"node 磁盘 inode 耗尽 trace=1650a9","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767226320000}
+{"id":"H-00014","symptom":"pod 内存超限被 kill，服务不可用","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767226380000}
+{"id":"H-00015","symptom":"配置中心推送后服务大量报错 trace=1a4747","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767226440000}
+{"id":"H-00016","symptom":"coredns 大量超时，服务调用失败","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767226500000}
+{"id":"H-00017","symptom":"证书自动续期失败，服务不可用 trace=bd99ab","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767226560000}
+{"id":"H-00018","symptom":"kafka consumer lag 持续上涨 trace=ce286d","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767226620000}
+{"id":"H-00019","symptom":"order-service 发版后大量 500","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767226680000}
+{"id":"H-00020","symptom":"发布后错误率飙升，准备回滚（夜间）","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767226740000}
+{"id":"H-00021","symptom":"订单库连接池打满，接口大面积 502 trace=f7ecc7","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767226800000}
+{"id":"H-00022","symptom":"支付网关 502，上游超时 trace=8ea5fe","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767226860000}
+{"id":"H-00023","symptom":"node 磁盘 inode 耗尽 trace=f87dcb","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767226920000}
+{"id":"H-00024","symptom":"pod 内存超限被 kill，服务不可用 trace=c6dee6","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767226980000}
+{"id":"H-00025","symptom":"configmap 更新后 pod 启动失败","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767227040000}
+{"id":"H-00026","symptom":"集群内 DNS 解析间歇性失败","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767227100000}
+{"id":"H-00027","symptom":"HTTPS 访问报证书过期 trace=d89b15","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767227160000}
+{"id":"H-00028","symptom":"消息队列积压百万条，消费延迟 trace=57c8c","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767227220000}
+{"id":"H-00029","symptom":"新版本代码空指针，接口 500","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767227280000}
+{"id":"H-00030","symptom":"发布窗口内大量 502 trace=2f2972","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767227340000}
+{"id":"H-00031","symptom":"订单库连接池打满，接口大面积 502","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767227400000}
+{"id":"H-00032","symptom":"支付网关 502，上游超时 trace=7b9d53","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767227460000}
+{"id":"H-00033","symptom":"k8s node1 磁盘 92%，写入失败","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767227520000}
+{"id":"H-00034","symptom":"payment-service 内存持续上涨后崩溃 trace=7008ed","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767227580000}
+{"id":"H-00035","symptom":"数据库地址配错，服务连不上（高峰） trace=fe37c3","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767227640000}
+{"id":"H-00036","symptom":"解析 order-db 超时，连接建立失败（巡检发现）","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767227700000}
+{"id":"H-00037","symptom":"证书自动续期失败，服务不可用","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767227760000}
+{"id":"H-00038","symptom":"订单消息积压，下游处理不过来 trace=d83baf","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767227820000}
+{"id":"H-00039","symptom":"order-service 发版后大量 500","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767227880000}
+{"id":"H-00040","symptom":"deployment 滚动更新卡住 trace=844123","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767227940000}
+{"id":"H-00041","symptom":"订单库连接池打满，接口大面积 502","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767228000000}
+{"id":"H-00042","symptom":"调用支付服务超时，网关返回 502 trace=22e7bb","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767228060000}
+{"id":"H-00043","symptom":"k8s node1 磁盘 92%，写入失败 trace=3f834f","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767228120000}
+{"id":"H-00044","symptom":"payment-service 内存持续上涨后崩溃（夜间） trace=4ac066","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767228180000}
+{"id":"H-00045","symptom":"数据库地址配错，服务连不上","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767228240000}
+{"id":"H-00046","symptom":"coredns 大量超时，服务调用失败 trace=cd1c47","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767228300000}
+{"id":"H-00047","symptom":"mTLS 握手失败，调用方被拒","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767228360000}
+{"id":"H-00048","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767228420000}
+{"id":"H-00049","symptom":"发版后订单详情接口 NullPointerException","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767228480000}
+{"id":"H-00050","symptom":"发布窗口内大量 502 trace=3db9c","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767228540000}
+{"id":"H-00051","symptom":"订单库连接池打满，接口大面积 502","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767228600000}
+{"id":"H-00052","symptom":"网关报 upstream timed out 502","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767228660000}
+{"id":"H-00053","symptom":"k8s node1 磁盘 92%，写入失败（夜间） trace=cf734b","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767228720000}
+{"id":"H-00054","symptom":"java 应用堆内存溢出，频繁 Full GC（高峰） trace=4b5d","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767228780000}
+{"id":"H-00055","symptom":"configmap 更新后 pod 启动失败","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767228840000}
+{"id":"H-00056","symptom":"coredns 大量超时，服务调用失败 trace=b936c7","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767228900000}
+{"id":"H-00057","symptom":"HTTPS 访问报证书过期（巡检发现） trace=79ec73","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767228960000}
+{"id":"H-00058","symptom":"kafka consumer lag 持续上涨（巡检发现）","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767229020000}
+{"id":"H-00059","symptom":"新版本代码空指针，接口 500 trace=c10064","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767229080000}
+{"id":"H-00060","symptom":"发布后错误率飙升，准备回滚（发布后）","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767229140000}
+{"id":"H-00061","symptom":"order-db 连接池耗尽，请求超时（高峰） trace=48be1e","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767229200000}
+{"id":"H-00062","symptom":"支付网关 502，上游超时 trace=d15b9d","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767229260000}
+{"id":"H-00063","symptom":"node 磁盘 inode 耗尽 trace=cb0f8a","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767229320000}
+{"id":"H-00064","symptom":"java 应用堆内存溢出，频繁 Full GC","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767229380000}
+{"id":"H-00065","symptom":"configmap 更新后 pod 启动失败","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767229440000}
+{"id":"H-00066","symptom":"coredns 大量超时，服务调用失败（发布后）","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767229500000}
+{"id":"H-00067","symptom":"证书自动续期失败，服务不可用（夜间）","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767229560000}
+{"id":"H-00068","symptom":"rabbitmq 队列堆积，消费线程卡住 trace=a5fc8e","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767229620000}
+{"id":"H-00069","symptom":"order-service 发版后大量 500 trace=8f5f42","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767229680000}
+{"id":"H-00070","symptom":"发布后错误率飙升，准备回滚","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767229740000}
+{"id":"H-00071","symptom":"订单库连接池打满，接口大面积 502","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767229800000}
+{"id":"H-00072","symptom":"调用支付服务超时，网关返回 502","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767229860000}
+{"id":"H-00073","symptom":"数据盘空间不足，数据库报错 trace=20ffbb","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767229920000}
+{"id":"H-00074","symptom":"payment-service 内存持续上涨后崩溃（发布后） trace=44f051","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767229980000}
+{"id":"H-00075","symptom":"configmap 更新后 pod 启动失败","conclusion":"配置中心推送未生效，部分实例配置不一致","category":"config-error","at":1767230040000}
+{"id":"H-00076","symptom":"coredns 大量超时，服务调用失败（夜间） trace=247d9f","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767230100000}
+{"id":"H-00077","symptom":"证书自动续期失败，服务不可用 trace=aa663","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767230160000}
+{"id":"H-00078","symptom":"订单消息积压，下游处理不过来 trace=1bfe44","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767230220000}
+{"id":"H-00079","symptom":"新版本代码空指针，接口 500 trace=8ac744","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767230280000}
+{"id":"H-00080","symptom":"发布窗口内大量 502（巡检发现） trace=77499","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767230340000}
+{"id":"H-00081","symptom":"数据库连接数达到上限，remaining connection slots 报错 trace=7f5d75","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767230400000}
+{"id":"H-00082","symptom":"api-gateway 大量 504，上游响应慢（用户反馈） trace=18900","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767230460000}
+{"id":"H-00083","symptom":"数据盘空间不足，数据库报错（高峰）","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767230520000}
+{"id":"H-00084","symptom":"pod 内存超限被 kill，服务不可用 trace=6b4734","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767230580000}
+{"id":"H-00085","symptom":"超时参数配置错误导致大量失败（巡检发现）","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767230640000}
+{"id":"H-00086","symptom":"跨命名空间调用解析不到地址（高峰）","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767230700000}
+{"id":"H-00087","symptom":"证书自动续期失败，服务不可用 trace=13551e","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767230760000}
+{"id":"H-00088","symptom":"消息队列积压百万条，消费延迟","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767230820000}
+{"id":"H-00089","symptom":"代码异常导致订单查询失败 trace=bc1c2","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767230880000}
+{"id":"H-00090","symptom":"发布窗口内大量 502 trace=68f440","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767230940000}
+{"id":"H-00091","symptom":"hikari pool 饱和 94%，大量请求 502 trace=91bcf2","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767231000000}
+{"id":"H-00092","symptom":"api-gateway 大量 504，上游响应慢","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767231060000}
+{"id":"H-00093","symptom":"node 磁盘 inode 耗尽（发布后） trace=99d68e","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767231120000}
+{"id":"H-00094","symptom":"订单服务 OOMKilled，pod 反复重启（高峰） trace=8d4a14","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767231180000}
+{"id":"H-00095","symptom":"configmap 更新后 pod 启动失败（夜间）","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767231240000}
+{"id":"H-00096","symptom":"集群内 DNS 解析间歇性失败","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767231300000}
+{"id":"H-00097","symptom":"证书自动续期失败，服务不可用","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767231360000}
+{"id":"H-00098","symptom":"消息队列积压百万条，消费延迟 trace=2f3183","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767231420000}
+{"id":"H-00099","symptom":"发版后订单详情接口 NullPointerException","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767231480000}
+{"id":"H-00100","symptom":"发布后错误率飙升，准备回滚 trace=80e97f","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767231540000}
+{"id":"H-00101","symptom":"订单库连接池打满，接口大面积 502 trace=1784c5","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767231600000}
+{"id":"H-00102","symptom":"api-gateway 大量 504，上游响应慢","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767231660000}
+{"id":"H-00103","symptom":"数据盘空间不足，数据库报错 trace=780b6c","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767231720000}
+{"id":"H-00104","symptom":"pod 内存超限被 kill，服务不可用（夜间） trace=543385","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767231780000}
+{"id":"H-00105","symptom":"configmap 更新后 pod 启动失败","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767231840000}
+{"id":"H-00106","symptom":"跨命名空间调用解析不到地址（发布后） trace=f971b5","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767231900000}
+{"id":"H-00107","symptom":"mTLS 握手失败，调用方被拒 trace=29f1c9","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767231960000}
+{"id":"H-00108","symptom":"rabbitmq 队列堆积，消费线程卡住 trace=1ed61","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767232020000}
+{"id":"H-00109","symptom":"新版本代码空指针，接口 500（夜间） trace=7ddeb4","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767232080000}
+{"id":"H-00110","symptom":"回滚后服务恢复，但配置未回滚（发布后） trace=c29081","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767232140000}
+{"id":"H-00111","symptom":"order-db 连接池耗尽，请求超时 trace=e22f27","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767232200000}
+{"id":"H-00112","symptom":"api-gateway 大量 504，上游响应慢（夜间）","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767232260000}
+{"id":"H-00113","symptom":"k8s node1 磁盘 92%，写入失败（高峰）","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767232320000}
+{"id":"H-00114","symptom":"pod 内存超限被 kill，服务不可用","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767232380000}
+{"id":"H-00115","symptom":"超时参数配置错误导致大量失败（用户反馈）","conclusion":"配置中心推送未生效，部分实例配置不一致","category":"config-error","at":1767232440000}
+{"id":"H-00116","symptom":"跨命名空间调用解析不到地址","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767232500000}
+{"id":"H-00117","symptom":"网关证书链不完整，部分客户端握手失败 trace=dd5a49","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767232560000}
+{"id":"H-00118","symptom":"kafka consumer lag 持续上涨 trace=361261","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767232620000}
+{"id":"H-00119","symptom":"代码异常导致订单查询失败 trace=a20814","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767232680000}
+{"id":"H-00120","symptom":"回滚后服务恢复，但配置未回滚（发布后）","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767232740000}
+{"id":"H-00121","symptom":"数据库连接数达到上限，remaining connection slots 报错","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767232800000}
+{"id":"H-00122","symptom":"api-gateway 大量 504，上游响应慢","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767232860000}
+{"id":"H-00123","symptom":"node 磁盘 inode 耗尽 trace=c8557b","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767232920000}
+{"id":"H-00124","symptom":"pod 内存超限被 kill，服务不可用 trace=f27a5","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767232980000}
+{"id":"H-00125","symptom":"configmap 更新后 pod 启动失败 trace=d66c26","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767233040000}
+{"id":"H-00126","symptom":"coredns 大量超时，服务调用失败 trace=53c183","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767233100000}
+{"id":"H-00127","symptom":"证书自动续期失败，服务不可用（用户反馈） trace=f3fa7c","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767233160000}
+{"id":"H-00128","symptom":"kafka consumer lag 持续上涨（用户反馈） trace=14c11b","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767233220000}
+{"id":"H-00129","symptom":"发版后订单详情接口 NullPointerException","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767233280000}
+{"id":"H-00130","symptom":"发布窗口内大量 502 trace=7ec85a","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767233340000}
+{"id":"H-00131","symptom":"hikari pool 饱和 94%，大量请求 502","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767233400000}
+{"id":"H-00132","symptom":"调用支付服务超时，网关返回 502","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767233460000}
+{"id":"H-00133","symptom":"k8s node1 磁盘 92%，写入失败 trace=52a982","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767233520000}
+{"id":"H-00134","symptom":"pod 内存超限被 kill，服务不可用（夜间）","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767233580000}
+{"id":"H-00135","symptom":"数据库地址配错，服务连不上 trace=b2ebb8","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767233640000}
+{"id":"H-00136","symptom":"跨命名空间调用解析不到地址 trace=445f6d","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767233700000}
+{"id":"H-00137","symptom":"证书自动续期失败，服务不可用","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767233760000}
+{"id":"H-00138","symptom":"kafka consumer lag 持续上涨 trace=3c2791","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767233820000}
+{"id":"H-00139","symptom":"发版后订单详情接口 NullPointerException trace=8ffd92","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767233880000}
+{"id":"H-00140","symptom":"发布窗口内大量 502 trace=aa334","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767233940000}
+{"id":"H-00141","symptom":"数据库连接数达到上限，remaining connection slots 报错","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767234000000}
+{"id":"H-00142","symptom":"api-gateway 大量 504，上游响应慢 trace=e0e576","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767234060000}
+{"id":"H-00143","symptom":"数据盘空间不足，数据库报错","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767234120000}
+{"id":"H-00144","symptom":"pod 内存超限被 kill，服务不可用（发布后） trace=465e96","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767234180000}
+{"id":"H-00145","symptom":"超时参数配置错误导致大量失败 trace=b0c40c","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767234240000}
+{"id":"H-00146","symptom":"coredns 大量超时，服务调用失败","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767234300000}
+{"id":"H-00147","symptom":"mTLS 握手失败，调用方被拒 trace=5c5db0","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767234360000}
+{"id":"H-00148","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767234420000}
+{"id":"H-00149","symptom":"order-service 发版后大量 500","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767234480000}
+{"id":"H-00150","symptom":"发布后错误率飙升，准备回滚","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767234540000}
+{"id":"H-00151","symptom":"订单库连接池打满，接口大面积 502（高峰） trace=f5369c","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767234600000}
+{"id":"H-00152","symptom":"api-gateway 大量 504，上游响应慢","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767234660000}
+{"id":"H-00153","symptom":"k8s node1 磁盘 92%，写入失败（发布后） trace=dee0e","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767234720000}
+{"id":"H-00154","symptom":"payment-service 内存持续上涨后崩溃 trace=b09996","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767234780000}
+{"id":"H-00155","symptom":"超时参数配置错误导致大量失败 trace=abab0b","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767234840000}
+{"id":"H-00156","symptom":"集群内 DNS 解析间歇性失败 trace=1193d7","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767234900000}
+{"id":"H-00157","symptom":"网关证书链不完整，部分客户端握手失败（用户反馈）","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767234960000}
+{"id":"H-00158","symptom":"订单消息积压，下游处理不过来","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767235020000}
+{"id":"H-00159","symptom":"新版本代码空指针，接口 500（发布后）","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767235080000}
+{"id":"H-00160","symptom":"发布窗口内大量 502","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767235140000}
+{"id":"H-00161","symptom":"hikari pool 饱和 94%，大量请求 502 trace=19959a","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767235200000}
+{"id":"H-00162","symptom":"支付网关 502，上游超时","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767235260000}
+{"id":"H-00163","symptom":"node 磁盘 inode 耗尽","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767235320000}
+{"id":"H-00164","symptom":"pod 内存超限被 kill，服务不可用 trace=ee1562","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767235380000}
+{"id":"H-00165","symptom":"配置中心推送后服务大量报错","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767235440000}
+{"id":"H-00166","symptom":"解析 order-db 超时，连接建立失败 trace=51a9e7","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767235500000}
+{"id":"H-00167","symptom":"mTLS 握手失败，调用方被拒（发布后） trace=872288","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767235560000}
+{"id":"H-00168","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767235620000}
+{"id":"H-00169","symptom":"新版本代码空指针，接口 500 trace=971e6","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767235680000}
+{"id":"H-00170","symptom":"发布窗口内大量 502","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767235740000}
+{"id":"H-00171","symptom":"hikari pool 饱和 94%，大量请求 502","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767235800000}
+{"id":"H-00172","symptom":"网关报 upstream timed out 502（高峰） trace=d37963","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767235860000}
+{"id":"H-00173","symptom":"日志盘写满，应用无法写日志（发布后）","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767235920000}
+{"id":"H-00174","symptom":"订单服务 OOMKilled，pod 反复重启（巡检发现） trace=c3ced1","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767235980000}
+{"id":"H-00175","symptom":"配置中心推送后服务大量报错（发布后）","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767236040000}
+{"id":"H-00176","symptom":"coredns 大量超时，服务调用失败","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767236100000}
+{"id":"H-00177","symptom":"证书自动续期失败，服务不可用 trace=debf18","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767236160000}
+{"id":"H-00178","symptom":"消息队列积压百万条，消费延迟","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767236220000}
+{"id":"H-00179","symptom":"发版后订单详情接口 NullPointerException（发布后） trace=af3ed6","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767236280000}
+{"id":"H-00180","symptom":"deployment 滚动更新卡住 trace=7c78ab","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767236340000}
+{"id":"H-00181","symptom":"order-db 连接池耗尽，请求超时","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767236400000}
+{"id":"H-00182","symptom":"api-gateway 大量 504，上游响应慢 trace=8e9893","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767236460000}
+{"id":"H-00183","symptom":"k8s node1 磁盘 92%，写入失败 trace=b79c0b","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767236520000}
+{"id":"H-00184","symptom":"pod 内存超限被 kill，服务不可用","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767236580000}
+{"id":"H-00185","symptom":"数据库地址配错，服务连不上","conclusion":"配置中心推送未生效，部分实例配置不一致","category":"config-error","at":1767236640000}
+{"id":"H-00186","symptom":"集群内 DNS 解析间歇性失败","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767236700000}
+{"id":"H-00187","symptom":"HTTPS 访问报证书过期","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767236760000}
+{"id":"H-00188","symptom":"kafka consumer lag 持续上涨","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767236820000}
+{"id":"H-00189","symptom":"新版本代码空指针，接口 500 trace=ce3f20","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767236880000}
+{"id":"H-00190","symptom":"发布窗口内大量 502","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767236940000}
+{"id":"H-00191","symptom":"order-db 连接池耗尽，请求超时","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767237000000}
+{"id":"H-00192","symptom":"调用支付服务超时，网关返回 502 trace=c8c9","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767237060000}
+{"id":"H-00193","symptom":"日志盘写满，应用无法写日志 trace=dda3e9","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767237120000}
+{"id":"H-00194","symptom":"payment-service 内存持续上涨后崩溃","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767237180000}
+{"id":"H-00195","symptom":"超时参数配置错误导致大量失败 trace=b4d072","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767237240000}
+{"id":"H-00196","symptom":"跨命名空间调用解析不到地址（巡检发现）","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767237300000}
+{"id":"H-00197","symptom":"证书自动续期失败，服务不可用 trace=4c2366","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767237360000}
+{"id":"H-00198","symptom":"订单消息积压，下游处理不过来 trace=7a4d29","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767237420000}
+{"id":"H-00199","symptom":"代码异常导致订单查询失败","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767237480000}
+{"id":"H-00200","symptom":"发布窗口内大量 502 trace=82229","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767237540000}
+{"id":"H-00201","symptom":"order-db 连接池耗尽，请求超时","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767237600000}
+{"id":"H-00202","symptom":"网关报 upstream timed out 502","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767237660000}
+{"id":"H-00203","symptom":"日志盘写满，应用无法写日志","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767237720000}
+{"id":"H-00204","symptom":"java 应用堆内存溢出，频繁 Full GC trace=e9a221","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767237780000}
+{"id":"H-00205","symptom":"超时参数配置错误导致大量失败（夜间）","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767237840000}
+{"id":"H-00206","symptom":"解析 order-db 超时，连接建立失败 trace=3f0754","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767237900000}
+{"id":"H-00207","symptom":"证书自动续期失败，服务不可用（高峰） trace=1bccc0","conclusion":"自动续期任务失败，需修复 ACME 流程","category":"tls-cert","at":1767237960000}
+{"id":"H-00208","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767238020000}
+{"id":"H-00209","symptom":"order-service 发版后大量 500","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767238080000}
+{"id":"H-00210","symptom":"deployment 滚动更新卡住","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767238140000}
+{"id":"H-00211","symptom":"order-db 连接池耗尽，请求超时（巡检发现） trace=dc5632","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767238200000}
+{"id":"H-00212","symptom":"api-gateway 大量 504，上游响应慢 trace=a2fda9","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767238260000}
+{"id":"H-00213","symptom":"node 磁盘 inode 耗尽 trace=6557e6","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767238320000}
+{"id":"H-00214","symptom":"java 应用堆内存溢出，频繁 Full GC","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767238380000}
+{"id":"H-00215","symptom":"配置中心推送后服务大量报错","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767238440000}
+{"id":"H-00216","symptom":"解析 order-db 超时，连接建立失败 trace=d35db1","conclusion":"coredns 实例过载，需扩容并检查上游 DNS","category":"dns","at":1767238500000}
+{"id":"H-00217","symptom":"证书自动续期失败，服务不可用 trace=fcf946","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767238560000}
+{"id":"H-00218","symptom":"消息队列积压百万条，消费延迟 trace=809678","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767238620000}
+{"id":"H-00219","symptom":"新版本代码空指针，接口 500 trace=1854da","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767238680000}
+{"id":"H-00220","symptom":"deployment 滚动更新卡住 trace=a93268","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767238740000}
+{"id":"H-00221","symptom":"订单库连接池打满，接口大面积 502 trace=fa5352","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767238800000}
+{"id":"H-00222","symptom":"api-gateway 大量 504，上游响应慢","conclusion":"网关重试风暴放大流量，触发上游限流","category":"upstream-timeout","at":1767238860000}
+{"id":"H-00223","symptom":"日志盘写满，应用无法写日志 trace=c3a783","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767238920000}
+{"id":"H-00224","symptom":"payment-service 内存持续上涨后崩溃","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767238980000}
+{"id":"H-00225","symptom":"配置中心推送后服务大量报错","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767239040000}
+{"id":"H-00226","symptom":"跨命名空间调用解析不到地址","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767239100000}
+{"id":"H-00227","symptom":"HTTPS 访问报证书过期 trace=9d877f","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767239160000}
+{"id":"H-00228","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767239220000}
+{"id":"H-00229","symptom":"代码异常导致订单查询失败","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767239280000}
+{"id":"H-00230","symptom":"deployment 滚动更新卡住 trace=e3b7f8","conclusion":"发布未回滚配置，需同步回滚配置项","category":"deploy-rollback","at":1767239340000}
+{"id":"H-00231","symptom":"数据库连接数达到上限，remaining connection slots 报错（夜间）","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767239400000}
+{"id":"H-00232","symptom":"网关报 upstream timed out 502（巡检发现） trace=e2ebe3","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767239460000}
+{"id":"H-00233","symptom":"数据盘空间不足，数据库报错 trace=572699","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767239520000}
+{"id":"H-00234","symptom":"java 应用堆内存溢出，频繁 Full GC","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767239580000}
+{"id":"H-00235","symptom":"数据库地址配错，服务连不上","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767239640000}
+{"id":"H-00236","symptom":"coredns 大量超时，服务调用失败 trace=36a5ad","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767239700000}
+{"id":"H-00237","symptom":"HTTPS 访问报证书过期（用户反馈） trace=65d563","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767239760000}
+{"id":"H-00238","symptom":"rabbitmq 队列堆积，消费线程卡住","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767239820000}
+{"id":"H-00239","symptom":"发版后订单详情接口 NullPointerException","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767239880000}
+{"id":"H-00240","symptom":"发布窗口内大量 502 trace=4a8c7f","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767239940000}
+{"id":"H-00241","symptom":"订单库连接池打满，接口大面积 502 trace=cb15b7","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767240000000}
+{"id":"H-00242","symptom":"调用支付服务超时，网关返回 502 trace=b74e5a","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767240060000}
+{"id":"H-00243","symptom":"k8s node1 磁盘 92%，写入失败 trace=be2817","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767240120000}
+{"id":"H-00244","symptom":"java 应用堆内存溢出，频繁 Full GC（夜间） trace=f4224","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767240180000}
+{"id":"H-00245","symptom":"configmap 更新后 pod 启动失败","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767240240000}
+{"id":"H-00246","symptom":"coredns 大量超时，服务调用失败 trace=bdb087","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767240300000}
+{"id":"H-00247","symptom":"HTTPS 访问报证书过期","conclusion":"证书链缺少中间证书，需补全链","category":"tls-cert","at":1767240360000}
+{"id":"H-00248","symptom":"订单消息积压，下游处理不过来 trace=81faeb","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767240420000}
+{"id":"H-00249","symptom":"order-service 发版后大量 500","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767240480000}
+{"id":"H-00250","symptom":"回滚后服务恢复，但配置未回滚 trace=c6010","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767240540000}
+{"id":"H-00251","symptom":"hikari pool 饱和 94%，大量请求 502 trace=543629","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767240600000}
+{"id":"H-00252","symptom":"调用支付服务超时，网关返回 502 trace=18b496","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767240660000}
+{"id":"H-00253","symptom":"日志盘写满，应用无法写日志","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767240720000}
+{"id":"H-00254","symptom":"payment-service 内存持续上涨后崩溃 trace=d634c8","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767240780000}
+{"id":"H-00255","symptom":"配置中心推送后服务大量报错 trace=10291b","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767240840000}
+{"id":"H-00256","symptom":"跨命名空间调用解析不到地址 trace=15b89e","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767240900000}
+{"id":"H-00257","symptom":"网关证书链不完整，部分客户端握手失败 trace=357858","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767240960000}
+{"id":"H-00258","symptom":"订单消息积压，下游处理不过来","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767241020000}
+{"id":"H-00259","symptom":"order-service 发版后大量 500 trace=73e865","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767241080000}
+{"id":"H-00260","symptom":"deployment 滚动更新卡住","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767241140000}
+{"id":"H-00261","symptom":"order-db 连接池耗尽，请求超时 trace=7ef08f","conclusion":"长事务（idle in transaction）占用连接未释放，连接池耗尽","category":"pool-exhausted","at":1767241200000}
+{"id":"H-00262","symptom":"支付网关 502，上游超时","conclusion":"上游服务响应超过网关超时阈值，需调大超时并排查上游慢请求","category":"upstream-timeout","at":1767241260000}
+{"id":"H-00263","symptom":"node 磁盘 inode 耗尽","conclusion":"日志未轮转导致磁盘写满，需清理并配置轮转","category":"disk-full","at":1767241320000}
+{"id":"H-00264","symptom":"java 应用堆内存溢出，频繁 Full GC trace=12bd39","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767241380000}
+{"id":"H-00265","symptom":"超时参数配置错误导致大量失败","conclusion":"环境变量覆盖了配置文件，导致连接地址错误","category":"config-error","at":1767241440000}
+{"id":"H-00266","symptom":"集群内 DNS 解析间歇性失败（夜间）","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767241500000}
+{"id":"H-00267","symptom":"网关证书链不完整，部分客户端握手失败","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767241560000}
+{"id":"H-00268","symptom":"订单消息积压，下游处理不过来 trace=21917a","conclusion":"消费失败无限重试，需加死信队列与退避","category":"queue-backlog","at":1767241620000}
+{"id":"H-00269","symptom":"发版后订单详情接口 NullPointerException trace=7a49a5","conclusion":"发版引入数组越界，需回滚并补测试","category":"code-null-deref","at":1767241680000}
+{"id":"H-00270","symptom":"deployment 滚动更新卡住（用户反馈）","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767241740000}
+{"id":"H-00271","symptom":"连接池被长事务占满，接口超时 trace=bf6160","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767241800000}
+{"id":"H-00272","symptom":"order-api 502，上游连接超时（发布后） trace=7b28e3","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767241860000}
+{"id":"H-00273","symptom":"日志目录占满根分区","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767241920000}
+{"id":"H-00274","symptom":"容器 OOM，重启后短时间又挂（用户反馈） trace=3a3246","conclusion":"堆内存泄漏，需 dump 堆分析并修复泄漏点","category":"oom","at":1767241980000}
+{"id":"H-00275","symptom":"发布配置后接口 500","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767242040000}
+{"id":"H-00276","symptom":"DNS 5 秒超时导致请求堆积 trace=a5a859","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767242100000}
+{"id":"H-00277","symptom":"证书域名不匹配导致 502","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767242160000}
+{"id":"H-00278","symptom":"消费失败重试导致队列膨胀 trace=5f02e9","conclusion":"消费线程被慢调用阻塞，需扩容消费者并排查慢调用","category":"queue-backlog","at":1767242220000}
+{"id":"H-00279","symptom":"灰度版本报数组越界","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767242280000}
+{"id":"H-00280","symptom":"灰度发布新版本异常 trace=5a3126","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767242340000}
+{"id":"H-00281","symptom":"连接池被长事务占满，接口超时","conclusion":"连接池配置过小 + 慢查询堆积，导致获取连接超时","category":"pool-exhausted","at":1767242400000}
+{"id":"H-00282","symptom":"order-api 502，上游连接超时 trace=fd4fd","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767242460000}
+{"id":"H-00283","symptom":"日志目录占满根分区 trace=7a5103","conclusion":"inode 被小文件耗尽，需定位目录并清理","category":"disk-full","at":1767242520000}
+{"id":"H-00284","symptom":"容器 OOM，重启后短时间又挂（夜间） trace=6aa270","conclusion":"堆上限过小 + 缓存无上限，需调整 Xmx 与缓存淘汰","category":"oom","at":1767242580000}
+{"id":"H-00285","symptom":"发布配置后接口 500","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767242640000}
+{"id":"H-00286","symptom":"DNS 5 秒超时导致请求堆积","conclusion":"ndots 配置导致多次解析，需调整 search 域","category":"dns","at":1767242700000}
+{"id":"H-00287","symptom":"证书域名不匹配导致 502","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767242760000}
+{"id":"H-00288","symptom":"消费失败重试导致队列膨胀 trace=695d80","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767242820000}
+{"id":"H-00289","symptom":"灰度版本报数组越界","conclusion":"空指针由未判空的新字段引起，需修复并回滚","category":"code-null-deref","at":1767242880000}
+{"id":"H-00290","symptom":"灰度发布新版本异常 trace=319aa3","conclusion":"新版本引入回归，需回滚并补验收","category":"deploy-rollback","at":1767242940000}
+{"id":"H-00291","symptom":"连接池被长事务占满，接口超时 trace=d912c6","conclusion":"并发超过 max_connections，连接被耗尽；需扩容并排查泄漏","category":"pool-exhausted","at":1767243000000}
+{"id":"H-00292","symptom":"order-api 502，上游连接超时","conclusion":"上游实例健康检查失败被摘除，剩余实例过载","category":"upstream-timeout","at":1767243060000}
+{"id":"H-00293","symptom":"日志目录占满根分区","conclusion":"临时文件堆积占满磁盘，需清理 /tmp 并加配额","category":"disk-full","at":1767243120000}
+{"id":"H-00294","symptom":"容器 OOM，重启后短时间又挂","conclusion":"内存超限被 kubelet 杀死，需提高 limit 或优化内存占用","category":"oom","at":1767243180000}
+{"id":"H-00295","symptom":"发布配置后接口 500 trace=2cb788","conclusion":"配置错误导致连接失败，需回滚配置并加校验","category":"config-error","at":1767243240000}
+{"id":"H-00296","symptom":"DNS 5 秒超时导致请求堆积","conclusion":"网络策略阻断 DNS 流量，需放行 53 端口","category":"dns","at":1767243300000}
+{"id":"H-00297","symptom":"证书域名不匹配导致 502 trace=60f9a7","conclusion":"证书过期，需续期并补监控","category":"tls-cert","at":1767243360000}
+{"id":"H-00298","symptom":"消费失败重试导致队列膨胀 trace=5a3005","conclusion":"分区数不足限制并发，需扩分区","category":"queue-backlog","at":1767243420000}
+{"id":"H-00299","symptom":"灰度版本报数组越界（高峰）","conclusion":"反序列化失败导致 500，需兼容旧数据","category":"code-null-deref","at":1767243480000}
+{"id":"H-00300","symptom":"灰度发布新版本异常（高峰）","conclusion":"滚动更新 maxUnavailable 配置不当，导致容量不足","category":"deploy-rollback","at":1767243540000}

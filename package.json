@@ -21,6 +21,7 @@
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:verbose": "cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture",
     "eval": "node eval/run.mjs",
+    "history": "node eval/history.mjs",
     "probe:acp": "node eval/probe.mjs",
     "verify:lock": "node scripts/verify-lock.mjs",
     "check": "npm run verify:lock && npm run typecheck && npm run test",
@@ -35,4 +36,3 @@
     "@tauri-apps/cli": "2.13.0"
   }
 }
-

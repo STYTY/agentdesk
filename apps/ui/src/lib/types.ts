@@ -486,7 +486,32 @@ export interface JobSnapshot {
   derived?: {
     logpack?: LogpackView | null;
     evidence?: SnapshotEvidence;
+    /** 本次检索到的历史案例（弱监督参考） */
+    history?: HistoryCase[];
+    /** 技能路由结果 */
+    skillRouting?: SkillRoutingView;
   };
   timing?: { ttfi?: number | null; ttd?: number | null };
   prompt?: { version?: string; chars?: number };
+}
+
+export interface HistoryCase {
+  id: string;
+  symptom: string;
+  conclusion: string;
+  category: string | null;
+  score: number;
+}
+
+export interface RankedSkillView {
+  skillId: string;
+  score: number;
+  reasons: string[];
+}
+
+export interface SkillRoutingView {
+  chosen: string | null;
+  ambiguous: boolean;
+  margin: number;
+  candidates: RankedSkillView[];
 }

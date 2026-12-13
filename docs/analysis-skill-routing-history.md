@@ -4,7 +4,9 @@
 > - **② 诊断流程图已实现**（`DiagnosisFlow.tsx`，含分支显示）。
 > - **① 技能路由后端已实现**：`rank_skills()` 打分 + 候选 + 歧义快照。
 > - **③ 历史库后端已实现**：JSONL 加载、BM25 变体检索、先验加权、prompt v3 注入、`/api/history/*`。
-> - 仍未做：10k 语料生成、`eval/history.mjs`、界面历史案例展示、新断言。本文其余部分仍描述方案与验收。
+> - **③ 历史库已闭环**：`scripts/gen-history.mjs`（10k 合成语料）、`eval/history.mjs`（Recall@k）、
+>   详情页历史案例卡、`L1.history.injected` 断言都已落地。
+> - 基线：合成 10k Recall@3 = 69.0%（未达 70% 门槛），因此生产仍建议 `shadow`。
 > 适用对象：准备继续开发 AgentDesk 的工程师（含异地 agent）。
 
 ---
