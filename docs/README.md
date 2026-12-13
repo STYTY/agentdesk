@@ -34,6 +34,7 @@
 | SSE 事件有哪些字段 | [api.md#sse-事件契约](api.md#sse-事件契约) |
 | 编译不出来、窗口起不来 | [build.md §7](build.md#7-故障排查) |
 | crates 拉不下来 | [build.md §2](build.md#2-必做crates-镜像) |
+| 想知道诊断链路还可能怎么错、怎么先发现 | [failure-modes.md](failure-modes.md) |
 
 ---
 
@@ -42,7 +43,8 @@
 | 文件 | 内容 | 读者 |
 |---|---|---|
 | [architecture.md](architecture.md) | 分层、依赖方向、状态机、时序图、不变量、存储模型、已知缺口 | 所有人 |
-| [api.md](api.md) | 40 个端点的请求/响应、错误信封、SSE 契约、数据模型、curl 速查 | 对接方 |
+| [api.md](api.md) | 47 个端点的请求/响应、错误信封、SSE 契约、数据模型、curl 速查 | 对接方 |
+| [failure-modes.md](failure-modes.md) | 逐阶段失效模式、五个高危场景、检测信号与修复优先级 | 维护者 / 值班 |
 | [frontend.md](frontend.md) | 脚手架来源、目录职责、数据层、**每个界面元素的出处**、样式分层、可访问性 | 前端 |
 | [build.md](build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、产物、环境变量、故障排查 | 要跑起来的人 |
 | [packaging.md](packaging.md) | NSIS 打包、安装后目录布局、**schema 迁移/校验/回滚** | 要发版的人 |
@@ -76,7 +78,6 @@ pm ci / --locked、有意升级流程 | 要保证装出同样东西的人 |
 1. **只有 `Engine::ingest` 是消息入口**。任何新渠道都必须经过它，否则幂等失效、重复消耗 agent 轮次。
 2. **`policy::evaluate` 必须同步且必然返回**。它是 `session/request_permission` 的实现，任何阻塞都会把 agent 挂到超时。
 3. **前端不许自己推断裁决**。`policy_decision` 事件是唯一数据源。
-
 
 
 

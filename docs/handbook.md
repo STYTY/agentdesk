@@ -1007,6 +1007,8 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 ## 9. 故障排查
 
+> 具体症状查下表；**系统性失效模式、优先级与可加的检测信号**见 [failure-modes.md](failure-modes.md)。
+
 | 症状 | 查什么 |
 |---|---|
 | 引擎起不来 | 8021 是否被占；`--headless` 首行报错 |
@@ -1046,5 +1048,4 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
 
