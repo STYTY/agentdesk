@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/store/toast';
 import { useNotifications } from '@/store/notifications';
 import { isTauri } from '@/lib/notify';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { pushDetachedNotification } from './notifyWindow';
 import type { NotifyPayload } from './types';
 import type { Job } from '@/lib/types';
@@ -23,6 +24,23 @@ const SUMMARY: Record<string, string> = {
   failed: '诊断失败',
   blocked: '需要人工确认',
 };
+
+/**
+ * 是否应该走"失焦通知窗口"。
+ *
+ * document.hasFocus() 在 WebView2 里不可靠（窗口被隐藏时仍可能报 true），
+ * 以 Tauri 的 isFocused/isVisible 为准；浏览器里退化为 document 状态。
+ */
+async function shouldDetach(): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    const w = getCurrentWindow();
+    const [focused, visible] = await Promise.all([w.isFocused(), w.isVisible()]);
+    return !focused || !visible;
+  } catch {
+    return !document.hasFocus() || document.hidden;
+  }
+}
 
 export function useJobNotifications(jobs: Job[]) {
   const toast = useToast();
@@ -56,7 +74,7 @@ export function useJobNotifications(jobs: Job[]) {
 
     if (transitions.length === 0) return;
 
-    const detached = isTauri() && (!document.hasFocus() || document.hidden);
+    let detached = false;
 
     const deliver = async (payload: NotifyPayload, addToCenter = true) => {
       if (addToCenter) {
@@ -87,6 +105,7 @@ export function useJobNotifications(jobs: Job[]) {
     };
 
     void (async () => {
+      detached = await shouldDetach();
       // 一次轮询里完成太多：合并成一条，避免刷屏
       if (transitions.length > 2) {
         for (const job of transitions) {

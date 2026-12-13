@@ -193,6 +193,90 @@ fn data_dir() -> std::path::PathBuf {
     std::path::PathBuf::from("agentdesk-data")
 }
 
+/// 启动时预创建通知窗口（隐藏）：运行时窗口创建会卡在主线程，必须在 setup 里建。
+fn create_notify_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+
+    let target = match ui_target() {
+        WebviewUrl::External(url) => {
+            let base = url.as_str().trim_end_matches('/').to_string();
+            WebviewUrl::External(format!("{base}#/notify").parse().ok()?)
+        }
+        other => other,
+    };
+    // 与主窗口共用 WebView2 数据目录：独立目录会起第二个浏览器进程，
+    // CDP 调试端口与渲染环境都不共享（实测页面不渲染）。
+    let dir = data_dir().join("webview2");
+    let _ = std::fs::create_dir_all(&dir);
+
+    match WebviewWindowBuilder::new(app, "notify", target)
+        .title("AgentDesk 通知")
+        .inner_size(380.0, 170.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .resizable(false)
+        .focused(false)
+        // 窗口 + webview 两层背景都透明，否则卡片周围会露出一块白底
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        .data_directory(dir.clone())
+        .build()
+    {
+        Ok(w) => {
+            if let Some(mon) = app.primary_monitor().ok().flatten() {
+                let scale = mon.scale_factor();
+                let size = w
+                    .outer_size()
+                    .unwrap_or(tauri::PhysicalSize::new(380, 170));
+                let margin = (24.0 * scale).round() as i32;
+                let taskbar = (48.0 * scale).round() as i32;
+                let x = mon.position().x + margin;
+                let y = mon.position().y + mon.size().height as i32
+                    - size.height as i32
+                    - margin
+                    - taskbar;
+                let _ = w.set_position(PhysicalPosition::new(x, y));
+            }
+            Some(w)
+        }
+        Err(e) => {
+            eprintln!("[shell] notify window create failed: {e}");
+            None
+        }
+    }
+}
+
+/// 显示预创建的通知窗口（位置已在 setup 里算好）。
+#[tauri::command]
+fn show_notify_window(app: tauri::AppHandle) -> Result<(), String> {
+    let w = app
+        .get_webview_window("notify")
+        .ok_or_else(|| "notify window missing".to_string())?;
+    w.show().map_err(|e| e.to_string())?;
+    let _ = w.set_always_on_top(true);
+    Ok(())
+}
+
+/// 报告通知窗口的真实屏幕几何（测试与排障用）。
+#[tauri::command]
+fn notify_geometry(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let w = app
+        .get_webview_window("notify")
+        .ok_or_else(|| "notify window missing".to_string())?;
+    let pos = w.outer_position().map_err(|e| e.to_string())?;
+    let size = w.outer_size().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "x": pos.x,
+        "y": pos.y,
+        "width": size.width,
+        "height": size.height,
+        "visible": w.is_visible().unwrap_or(false),
+        "focused": w.is_focused().unwrap_or(false),
+    }))
+}
+
 /// Declare per-monitor-v2 DPI awareness before any window is created.
 ///
 /// A plain `cargo build` binary carries no application manifest, so Windows
@@ -228,6 +312,7 @@ pub fn run() {
     }
 
     builder
+        .invoke_handler(tauri::generate_handler![show_notify_window, notify_geometry])
         .setup(|app| {
             // Point the engine at bundled resources before it starts, so a
             // packaged install uses the shipped bridge script and skills instead
@@ -253,6 +338,7 @@ pub fn run() {
             if let Some(w) = create_main_window(app.handle()) {
                 let _ = w.set_focus();
             }
+            let _ = create_notify_window(app.handle());
 
             if let Err(e) = build_tray(app.handle()) {
                 eprintln!("[shell] tray unavailable ({e}) — continuing without it");

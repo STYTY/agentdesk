@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { isTauri } from '@/lib/notify';
 import type { NotifyPayload } from './types';
@@ -41,9 +42,26 @@ export function NotifyPage() {
     const prevBody = body.style.background;
     html.style.background = 'transparent';
     body.style.background = 'transparent';
+    // Windows 下 WebView2 的透明合成不稳定；把窗口背景设成与卡片一致的
+    // --panel，弹窗看起来就是一块与主界面同色的面板。
+    const applyPanelColor = () => {
+      const panel = getComputedStyle(document.documentElement)
+        .getPropertyValue('--panel')
+        .trim();
+      void getCurrentWebviewWindow()
+        .setBackgroundColor(panel || '#ffffff')
+        .catch(() => {});
+    };
+    applyPanelColor();
+    const observer = new MutationObserver(applyPanelColor);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
     return () => {
       html.style.background = prevHtml;
       body.style.background = prevBody;
+      observer.disconnect();
     };
   }, [tauri]);
 

@@ -8,6 +8,8 @@
     "core:window:allow-hide",
     "core:window:allow-show",
     "core:window:allow-set-position",
+    "core:window:allow-set-background-color",
+    "core:webview:allow-set-webview-background-color",
     "core:event:allow-listen",
     "core:event:allow-emit"
   ]
