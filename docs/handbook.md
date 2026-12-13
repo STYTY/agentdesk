@@ -62,6 +62,19 @@ cargo run -- --headless
 
 `AGENTDESK_DEBUG_WS=1` 打印数据目录选择理由。
 
+### 1.4 接入真实日志前先确认
+
+这四条不过，后面的"适配"都是在错误输入上做优化：
+
+| 检查 | 为什么 | 现在怎么处理 |
+|---|---|---|
+| **编码是 UTF-8** | 引擎用 `read_to_string` 读附件；GBK/UTF-16 会读失败，任务**静默退化成无日志咨询** | 先转码；日志里会有一条「附件读取失败或为空，跳过」 |
+| **单文件不要太大** | 附件全量读入内存，后续要过 triage、logpack、排序 | 先 `tail`/分段；不要直接把几百 MB 丢进去 |
+| **日志类型在支持范围内** | `detect()` 目前只认 alert / fault / ops / blackbox / debug 五类 | 见 §8.1 加 parser；**JSON-lines 应用日志（`{"level":"error",...}`）当前会被判成 unknown** |
+| **脱敏** | 结论会回写到聊天频道 | `redactOutput` + `restrictedChannels`，见 §5.1 |
+
+另外：**cargo 镜像不在仓库里**（本机放在 `~/.cargo/config.toml`），换环境需要自备可达的 crates 源。
+
 ---
 
 ## 2. 能力分支矩阵
@@ -576,9 +589,26 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 
 ### 6.3 加一条评测用例
 
-1. 日志放 `eval/data/`
-2. `eval/cases/basic.jsonl` 追加一行（`id`/`text`/`channel`/`author`）
+1. 日志放 `eval/data/<文件名>`
+2. `eval/cases/basic.jsonl` 追加一行：
+
+   ```json
+   {"id":"c-003","channel":"#ops-db","authorId":"U-eval-3","author":"eval",
+    "text":"@AgentDesk 502，见附件","attach":"order-api.log"}
+   ```
+
+   | 字段 | 说明 |
+   |---|---|
+   | `text` | 必填，消息正文 |
+   | `channel` | 会话频道，默认 `#ops-db` |
+   | `authorId` | **会话键的一部分**；不填会全部并到 `U-eval`，用例互相干扰 |
+   | `author` | 显示名（字符串），不是对象 |
+   | `attach` | `eval/data/` 下的文件名；`--live` 会自动复制到 `<workspace>/logs/` |
+   | `withLog` | 为 true 时让引擎生成一份 demo 日志（不需要样例文件） |
+
 3. `node eval/run.mjs --live http://127.0.0.1:8021`
+
+   `--live` 不调模型（用引擎当前模式），只负责把用例灌进去再断言快照。附件如果复制不到 `<workspace>/logs/`，任务会退化成"无日志咨询"——`--live` 会打印警告，别忽略。
 
 现在没有金标，只能算过程指标与断言，**不能算精确率**。
 
@@ -689,8 +719,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
 
 
 

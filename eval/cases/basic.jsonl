@@ -1,1 +1,2 @@
-{"id":"c-001","channel":"#ops-db","author":{"id":"U-eval","name":"eval"},"text":"@AgentDesk 订单接口 502，连接池好像打满了，日志见 order-api.log"}
+{"id":"c-001","channel":"#ops-db","authorId":"U-eval-1","author":"eval","text":"@AgentDesk 订单接口 502，连接池好像打满了，日志见附件","attach":"order-api.log"}
+{"id":"c-002","channel":"#dev-pay","authorId":"U-eval-2","author":"eval","text":"@AgentDesk order-db 也超时了，这是告警文件","attach":"alerts.json"}

@@ -12,7 +12,15 @@
  *
  * 产物：eval/runs/<ts>.json 与 <ts>.md
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,20 +60,62 @@ async function runLive(baseUrl) {
     console.log('[eval] 没有 eval/cases，跳过 --live');
     return;
   }
-  const files = readdirSync(casesDir).filter((f) => f.endsWith('.jsonl'));
+    const files = readdirSync(casesDir).filter((f) => f.endsWith('.jsonl'));
+
+    // 用例的附件放在 eval/data/，引擎只认 <workspace>/logs/<name>，先复制过去。
+    // 不复制的话任务会静默降级成"无日志咨询"，--live 看起来通过、其实没测日志。
+    let workspace = null;
+    try {
+      workspace = (await (await fetch(`${baseUrl}/api/config`)).json()).workspace ?? null;
+    } catch {
+      /* 引擎没给 workspace 就按原样跑，下面会提示 */
+    }
+    const dataDir = path.join(root, 'eval', 'data');
+    const attachNames = new Set();
+    for (const f of files) {
+      for (const line of readFileSync(path.join(casesDir, f), 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const c = JSON.parse(line);
+          if (c.attach) attachNames.add(c.attach);
+        } catch {
+          /* 坏行留给下面的解析报错 */
+        }
+      }
+    }
+    if (workspace) {
+      const logsDir = path.join(workspace, 'logs');
+      mkdirSync(logsDir, { recursive: true });
+      for (const name of attachNames) {
+        const src = path.join(dataDir, name);
+        if (existsSync(src)) {
+          copyFileSync(src, path.join(logsDir, name));
+          console.log(`[live] 附件 ${name} → ${path.join(logsDir, name)}`);
+        } else {
+          console.warn(`[live] eval/data 里没有 ${name}，该用例会退化成无日志咨询`);
+        }
+      }
+    }
   for (const f of files) {
     for (const line of readFileSync(path.join(casesDir, f), 'utf8').split('\n')) {
       if (!line.trim()) continue;
       const c = JSON.parse(line);
-      const res = await fetch(`${baseUrl}/api/chat/send`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
+        // 字段要和 /api/chat/send 对齐：author 是显示名（字符串），authorId 才是
+        // 会话键的一部分；attach 是 <workspace>/logs/ 下的文件名。
+        // 之前的 `author: {id,name}` 会被 API 忽略，所有用例并成同一个会话。
+        const body = {
           text: c.text,
           channel: c.channel ?? '#ops-db',
-          author: c.author ?? { id: 'U-eval', name: 'eval' },
-        }),
-      });
+          author: typeof c.author === 'string' ? c.author : 'eval',
+          authorId: c.authorId ?? (c.author?.id ?? 'U-eval'),
+        };
+        if (c.attach) body.attach = c.attach;
+        if (c.withLog) body.withLog = true;
+        const res = await fetch(`${baseUrl}/api/chat/send`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
       console.log(`[live] ${c.id}: ${res.status}`);
     }
   }
@@ -487,9 +537,6 @@ async function main() {
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });
-
-
-
 
 
 
