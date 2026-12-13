@@ -272,7 +272,8 @@
   background: var(--panel);
   border-top: 1px solid var(--border);
   font-size: 10.5px;
-  color: var(--text-3);
+  /* 状态栏是 10.5px 小字，对比度要够；text-3 在浅色下偏淡 */
+  color: var(--text-2);
   font-family: var(--font-mono);
   user-select: none;
   overflow: hidden;
@@ -1194,4 +1195,3 @@ textarea.inp {
   border: 1px solid var(--warn);
   color: var(--text-2);
 }
-

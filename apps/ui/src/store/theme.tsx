@@ -32,7 +32,8 @@ function readInitial(): Theme {
   } catch {
     /* private mode */
   }
-  return 'dark';
+  // 默认浅色：白天/投屏场景更常见；深色保留在标题栏一键切换。
+  return 'light';
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

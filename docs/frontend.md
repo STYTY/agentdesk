@@ -170,6 +170,10 @@ const PATHS = {
 组件**只读语义变量**，不写死颜色。切换主题 = 改 `<html data-theme>` 一个属性
 （`store/theme.tsx` 负责，存 localStorage）。
 
+**默认浅色**：`index.html` 的 `<html data-theme="light">` 保证首帧就是浅色；另有一段
+head 内联脚本读 `localStorage['agentdesk.theme']` 先行应用，所以深色用户刷新时不会
+看到白屏闪一下。切换入口在标题栏右上角（太阳/月亮图标），选择会持久化。
+
 语义层覆盖：背景四档（`--bg / --panel / --panel-2 / --panel-3`）、文字四档
 （`--text / --text-2 / --text-3 / --text-4`）、语义色三组（`--ok / --warn / --err`，各带
 `-soft` 底和 `-line` 边）、`--violet`（策略拦截）、`--accent`。

@@ -115,6 +115,16 @@ await send('Runtime.enable');
 // settle: first paint + data fetch + a couple of SSE frames
 await sleep(waitMs);
 
+// SHOT_JS：截图前在页面里执行一段脚本（点按钮、切主题、滚动都行）。
+// 用它验证"交互后的界面"，而不是只能截首屏。
+if (process.env.SHOT_JS) {
+  await send('Runtime.evaluate', {
+    expression: process.env.SHOT_JS,
+    awaitPromise: true,
+  });
+  await sleep(400);
+}
+
 const shot = await send('Page.captureScreenshot', {
     format: 'png',
     captureBeyondViewport: process.env.SHOT_FULL === '1',
@@ -126,4 +136,3 @@ ws.close();
 child.kill();
 await sleep(300);
 process.exit(0);
-

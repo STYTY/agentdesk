@@ -1,10 +1,19 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <title>AgentDesk</title>
+    <!-- 首帧前应用上次的主题，避免深色用户看到一闪的白屏（默认浅色） -->
+    <script>
+      try {
+        var saved = localStorage.getItem('agentdesk.theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
