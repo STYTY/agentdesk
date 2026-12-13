@@ -112,7 +112,11 @@ impl AcpSession {
         // Bun-compiled binary and fails its own logger init
         // ("FileSystem.open ... opencode.log") when spawned without an inherited
         // console. A brief console flash on spawn is the lesser evil.
-
+        //
+        // 2026-12-13 实测：加 CREATE_NEW_CONSOLE 并没有解决
+        // "reader EOF after 0 lines"（opencode 被引擎 spawn 时 ~380ms 就退出，
+        // 而被 node 用同样参数、同样 cwd、同样管道 spawn 时能正常握手）。
+        // 说明问题不只在控制台；先保留观测点，别再盲试。
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("spawn {program} failed: {e}"))?;
@@ -164,8 +168,18 @@ impl AcpSession {
         // reader thread
         let pending_r = pending.clone();
         std::thread::spawn(move || {
+            // 观测点 1：reader 是否真的起来了
+            super::logging::emit(
+                super::logging::Record::new(
+                    super::logging::Level::Info,
+                    "acp.raw",
+                    "reader thread started",
+                )
+                .redacted(),
+            );
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
+            let mut seen: usize = 0;
             loop {
                 line.clear();
                 match reader.read_line(&mut line) {
@@ -175,6 +189,18 @@ impl AcpSession {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
+                }
+                // 观测点 2：原始 stdout 前 20 行（"一行都没有"和"有行但解析失败"要能区分）
+                seen += 1;
+                if seen <= 20 {
+                    super::logging::emit(
+                        super::logging::Record::new(
+                            super::logging::Level::Debug,
+                            "acp.raw",
+                            format!("#{seen} {}", trimmed.chars().take(200).collect::<String>()),
+                        )
+                        .redacted(),
+                    );
                 }
                 let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
                     continue;
@@ -287,6 +313,15 @@ impl AcpSession {
                     None => {}
                 }
             }
+            // 观测点 3：reader 退出时收到了多少行
+            super::logging::emit(
+                super::logging::Record::new(
+                    super::logging::Level::Warn,
+                    "acp.raw",
+                    format!("reader EOF after {seen} lines"),
+                )
+                .redacted(),
+            );
         });
 
         let mut session = session;
