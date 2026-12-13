@@ -649,6 +649,17 @@ curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' \
 | 类型冲突检测（告警说 A、日志说 B） | ❌ |
 | 规则按类型分派（SKILL.md 的 `type` 字段） | ❌ |
 
+#### 后续待办（设计草案，暂不实现）
+
+以下四项**不在当前排期**，等真实日志证明需要时再做；先记下意图、落点和验收，避免重复设计。
+
+| 待办 | 意图 | 落点 | 验收 | 风险 |
+|---|---|---|---|---|
+| alert 时间锚定窗口 | 用首个告警的 `startsAt` 前后 5 分钟裁剪候选行，避免长日志淹没 | `context::build`：`rank_lines` 前按行级 `ts` 过滤 | 长日志任务的 prompt 只含窗口内行，`L1.loglines.has_error` 仍通过 | 时区/时钟偏差；无 alert 时退回全量 |
+| 关联键成组 | 同一 `trace`/`req` 的入口、错误、超时行**整组**进 prompt，而不是按分数各取几条 | `logpack::build` 输出 `groups: key → 行索引`；`render_logpack` 按组渲染（≤3 组） | 一个 trace 的多条相关行同时出现；`L2.evidence_consistency` 不掉 | 组太大时需要截断策略 |
+| 类型冲突检测 | 告警说"数据库不可用"，fault 里却有正常连接日志 → 输出"证据冲突"，降低置信度 | `perception` 或 `context` 生成 risk，进 prompt 与详情页风险横幅 | 构造矛盾样本能触发提示；正常多源不误报 | 规则容易误伤，需要真实样本校准 |
+| 规则按类型分派 | `SKILL.md` 的 step 增加 `type: alert,fault`，只对适用类型的行跑正则 | `skills::parse_skill` 解析字段；`analyze` 接收 kind 向量并过滤 | 单测：debug 行不触发 fault 专用规则 | 无 `type` 字段时须默认"全部类型"，否则旧技能失效 |
+
 **验证方式**：一次任务挂 5 个附件（alert / fault / ops / 2 份 blackbox），检查
 `derived.logpack.byKind` 四类齐全，prompt 含「告警 / 崩溃 / 变更 / 黑匣子」四段，
 `L2.kind_coverage` 通过。界面示例见 `screenshots/current/types-evidence.png`（JOB-2528，
@@ -1035,6 +1046,5 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
 
 
