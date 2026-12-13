@@ -499,6 +499,29 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 2. 表格列宽是固定的，字号变大后 `问题摘要` 会更早截断——改完要检查任务列表。
 3. 右栏列表不要用负 margin 贴边：字号一大，频道名会被卡片 `overflow: hidden` 裁掉（已踩过）。
 
+### 2.18 MCP 接入（客户端提供 / agent 预装）
+
+ACP 的 `session/new` 带 `mcpServers`，引擎把 `config.mcpServers` 原样透传。两条路都**已实测可用**（2026-12-13）：
+
+| 方式 | 配法 | 生效时间 | 实测 |
+|---|---|---|---|
+| 客户端提供（新 MCP） | `POST /api/config` 的 `mcpServers` | 下一个任务 | `echo_echo` 被调用，返回 `ECHO: mcp-ok` |
+| agent 预装（它自己的配置） | `<workspace>/.opencode/config/opencode/opencode.jsonc` 的 `mcp` 节 | 下一个 ACP 会话 | `pre_echo` 被调用，返回 `ECHO: pre-ok` |
+
+`mcpServers` 每项形状（ACP `McpServer`）：
+
+```json
+{ "name": "echo", "command": "node", "args": ["C:/path/scripts/mcp-echo.mjs"], "env": [] }
+```
+
+**注意**：
+
+1. agent 的 `XDG_CONFIG_HOME` 被指到 `<workspace>/.opencode/config`（见 §1.4/§9），所以**用户全局的 `~/.config/opencode/opencode.json` 不会被读取**。预装 MCP 必须写进上面那个隔离配置。
+2. MCP 工具在事件里是全名 `<server>_<tool>`（如 `echo_echo`、`pre_echo`）。
+3. 工具调用同样走策略引擎；未知 MCP 工具的类型可能被判成写操作，需要确认策略不会误拦。
+4. 仓库里的 `scripts/mcp-echo.mjs` 就是验证用的最小 MCP（stdio JSON-RPC，无依赖）：
+   配好后问一句「调用 echo 工具，参数 text=ok，把返回原文给我」，事件里应出现 `<server>_echo`，返回 `ECHO: ok`。
+
 ---
 
 ## 3. 快速验证一个改动
@@ -855,7 +878,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
 
 
 
