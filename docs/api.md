@@ -52,6 +52,8 @@ received · matched · queued · running · done · failed · blocked · cancele
 | 6.2 | POST | `/api/candidates/{id}/promote` | 确认候选 → 开工（写 `true_positive`） |
 | 6.3 | POST | `/api/candidates/{id}/dismiss` | 否掉候选（写 `false_positive`） |
 | 6.4 | GET | `/api/incidents` | 按 `incidentId` 分组的故障归并视图 |
+| 6.5 | GET | `/api/history/stats` | 历史诊断库状态（条数 / 模式 / 文件） |
+| 6.6 | POST | `/api/history/reload` | 重新加载历史库（改完 JSONL 不用重启） |
 | 6.5 | GET | `/api/jobs/{id}/snapshot` | 任务快照（界面展示日志证据用；未落盘时 404） |
 | 7 | GET | `/api/policy/rules` | 策略规则（有序） |
 | 8 | POST | `/api/policy/rules/{id}/toggle` | 启停策略规则 |
@@ -191,6 +193,22 @@ triage 判为「可能是问题」而被停泊的任务（`state=candidate`）�
 { "ok": true, "incidents": [ { "id": "INC-1797131154889", "merged": true, "jobs": 2,
   "jobIds": ["JOB-2510", "JOB-2511"], "entities": ["order-db", "订单库"],
   "firstAt": 1797131154000, "lastAt": 1797131165000, "severity": "critical" } ], "total": 1 }
+```
+
+### `GET /api/history/stats`
+
+历史诊断库状态。`count` 为 0 表示 `historyMode=off`、文件不存在或为空。
+
+```json
+{ "ok": true, "count": 10000, "mode": "on", "file": "history.jsonl" }
+```
+
+### `POST /api/history/reload`
+
+重新读取 `historyFile` 指向的 JSONL（改完语料不用重启引擎）。坏行跳过，不阻塞加载；文件缺失或全坏返回 400。
+
+```json
+{ "ok": true, "count": 10000 }
 ```
 
 ---
@@ -930,4 +948,3 @@ cat > workspace/chat/inbox/msg-1.json <<'EOF'
 EOF
 curl -X POST localhost:8021/api/chat/poll
 ```
-

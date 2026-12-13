@@ -1,7 +1,10 @@
 # 技能路由、诊断流程图与历史库接入：方案分析
 
-> 状态：**①③ 为设计稿（未实现）；② 诊断流程图已实现**（`DiagnosisFlow.tsx`，含分支显示；见 §4）。
-> 本文其余部分仍描述方案与验收。
+> 状态（2026-12-13）：
+> - **② 诊断流程图已实现**（`DiagnosisFlow.tsx`，含分支显示）。
+> - **① 技能路由后端已实现**：`rank_skills()` 打分 + 候选 + 歧义快照。
+> - **③ 历史库后端已实现**：JSONL 加载、BM25 变体检索、先验加权、prompt v3 注入、`/api/history/*`。
+> - 仍未做：10k 语料生成、`eval/history.mjs`、界面历史案例展示、新断言。本文其余部分仍描述方案与验收。
 > 适用对象：准备继续开发 AgentDesk 的工程师（含异地 agent）。
 
 ---
@@ -426,4 +429,3 @@ agent 回退 → 标黄："ACP 不可用，已用确定性结论"
 python docs/diagrams/build.py     # 生成三张 SVG
 # 再用 Chrome 转 PNG（见 docs/diagrams/README.md）
 ```
-

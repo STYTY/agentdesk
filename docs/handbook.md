@@ -474,6 +474,31 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 
 **验收**：两个频道同时报同一服务 → `/api/incidents` 里 1 个 `merged:true` 的 incident、2 个 job；`shadow` 下两个 job 的 `incidentId` 都是空。
 
+### 2.17 界面排版与可读性（2026-12 起）
+
+低分辨率屏幕上 10–11px 的小字不可读。2026-12 做了两轮整体 `+1px`，并同步调整密度。
+
+**字号基线**（`apps/ui/src/styles/*.css`）：
+
+| 用途 | 字号 |
+|---|---|
+| 正文（`body`） | **15px** |
+| 表格正文 / 导航项 | 14.5px |
+| 表头 / 状态栏 | 12.5px |
+| 辅助文字 `.meta-sm` | 13px |
+| 详情右栏键值 / 元信息带 | 13–13.5px |
+| 最小标签 | ≥ 11px |
+
+**布局基线**：标题栏 46px、状态栏 30px、侧栏 226px、页面 padding 24/28、详情右栏 320px、表格单元格纵向 padding 11px。
+
+**详情页头部**：面包屑 → 标题（右侧操作）→ **一条可换行的元信息带**（状态 / 触发 / 作者 / 时间 / SSE / triage / 归并组 / 日志类型 / 参考引用）。triage 的长理由只放在 tooltip；参考最多显示 4 条。目的：1440×900 下不用滚动就能看到诊断流程图。
+
+**改字号时的注意事项**：
+
+1. 先改 CSS，再改内联样式与 SVG 文字（`DiagnosisFlow.tsx`），否则会出现"这页大一号、那页小一号"。
+2. 表格列宽是固定的，字号变大后 `问题摘要` 会更早截断——改完要检查任务列表。
+3. 右栏列表不要用负 margin 贴边：字号一大，频道名会被卡片 `overflow: hidden` 裁掉（已踩过）。
+
 ---
 
 ## 3. 快速验证一个改动
@@ -537,6 +562,8 @@ npm run burst                                          # 并发压测：10 条�
 | 去抖 | `debounceMs`（4000）`debounceAdaptive`（true）`debounceAttachmentMs`（800）`debounceMaxWaitMs`（10000） |
 | 归并 | `incidentMerge`（off/shadow/on）`incidentWindowMs`（1800000）`entityAliases`（别名→规范名） |
 | logpack | `logpackEnabled`（默认 true） |
+| 历史库 | `historyMode`（off/shadow/on，默认 off）`historyFile`（history.jsonl）`historyTopK`（3）`historyMinScore`（2.0） |
+| 技能路由 | `skillRouting`（strict/ambiguous，默认 ambiguous）`skillMargin`（0.25） |
 | 评测 | `snapshotEnabled` |
 | 快路径 | `fastPath`（默认 true：确定性结论先出，agent 结果随后覆盖） |
 
@@ -565,7 +592,7 @@ if let Some(v) = patch.get("myOption").and_then(|v| v.as_u64()) { self.my_option
 | 字段 | 用途 |
 |---|---|
 | `input.{messages,attachments,question}` | 输入样本 |
-| `derived.{skillId,kind,logLines,citations,toolCalls,triage,perception,logpack,evidence,incidentId,kbRebuiltFiles,slot,maxConcurrentJobs}` | 用了哪些证据、怎么判断的 |
+| `derived.{skillId,kind,logLines,citations,toolCalls,triage,perception,logpack,evidence,incidentId,history,skillRouting,kbRebuiltFiles,slot,maxConcurrentJobs}` | 用了哪些证据、怎么判断的 |
 | `prompt.{version,chars,text}` | **原文**，离线重放（skill 模式为空是合法的） |
 | `timing.{ttfi,ttd,toolCalls,ttfc,debounceMs,kbMs}` | 过程指标（ACP 不暴露回合数，`turns` 已删除；`toolCalls` 是它的可用代理） |
 | `result.{state,severity,verdict}` | 结论 |
@@ -737,6 +764,56 @@ npm run review -- --stats
 
 **验收**：`.gz` 端到端 `done`；损坏 gz → 任务 `Failed` 且写明原因；压缩炸弹不撑爆内存；`check` 绿。
 
+### 8.7 历史诊断库（10k 弱监督语料）
+
+> **状态**：后端已就绪（2026-12）；语料生成、离线评测、界面展示**待做**。
+> 设计取舍见 `docs/analysis-skill-routing-history.md`。
+
+**定位**：历史库只提供"候选与先验"，不产出结论。先验只能参与技能路由排序，**不能越过规则证据**（step 命中 0 条的技能，prior 再高也不能当选）。
+
+**数据格式**（JSONL，每行一条，字段可缺省）：
+
+```json
+{"id":"H-001","symptom":"订单库连接池打满 502","conclusion":"长事务占用连接，连接池耗尽","category":"pool-exhausted","at":1765000000000}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 可缺省，缺省时自动编号 |
+| `symptom` | 现象（必填，或 conclusion 必填） |
+| `conclusion` | 当时的结论（**可能错**，只作参考） |
+| `category` | 分类（可选；评测 Recall 靠它） |
+| `at` | 毫秒时间戳（可选，用于时间切分） |
+
+**加载与接口**：
+
+| 项 | 说明 |
+|---|---|
+| 文件 | 默认 `<workspace>/history.jsonl`（`historyFile` 可改） |
+| 启动 | `historyMode != off` 时自动加载；坏行跳过并计数 |
+| 重载 | `POST /api/history/reload`（改完文件不用重启） |
+| 状态 | `GET /api/history/stats` → `{count, mode, file}` |
+| 检索 | ASCII 词 + 中文二元组 + 实体加权（BM25 变体），**不引入 embedding 依赖** |
+
+**两种模式**：
+
+| `historyMode` | 行为 |
+|---|---|
+| `off` | 不读文件，完全不参与 |
+| `shadow` | 计算先验并参与**技能路由排序**，但不写进 prompt |
+| `on` | 额外把 top-k 案例写进 prompt v3：`## 历史相似案例（仅供参考，必须用本次日志验证）` |
+
+**技能路由（随历史一起落地）**：`rank_skills()` 用四路信号打分——关键词（IDF 加权）、`steps` 正则在日志上的命中（×3）、历史先验（×1.5）、以及候选差；`skillRouting=ambiguous` 时歧义会写进事件与快照。路由结果落在 `derived.skillRouting`：`{chosen, ambiguous, margin, candidates:[{skillId,score,reasons}]}`。
+
+**快照与界面**：`derived.history` 与 `derived.skillRouting` 已在快照里；界面可经 `GET /api/jobs/{id}/snapshot` 读取（历史案例卡的展示**尚未实现**）。
+
+**验收门槛**（进入 `on` 之前必须全过）：
+
+1. 语料 10k 条；去重率 < 5%；分类法抽样一致率 ≥ 85%。
+2. `eval/history.mjs` 的 **Recall@3 ≥ 70%**（离线，不调模型；低于 50% 直接停）。
+3. 开 `on` 后金标准确率不低于 v2，且 `L2.history_grounded` 通过（新断言，待实现）。
+4. 回归：`skillRouting` 歧义时，不得让没有 step 命中的技能当选。
+
 ---
 
 ## 9. 故障排查
@@ -778,10 +855,6 @@ npm run review -- --stats
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
-
-
-
 
 
 

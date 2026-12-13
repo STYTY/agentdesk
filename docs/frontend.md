@@ -177,6 +177,9 @@ const PATHS = {
 head 内联脚本读 `localStorage['agentdesk.theme']` 先行应用，所以深色用户刷新时不会
 看到白屏闪一下。切换入口在标题栏右上角（太阳/月亮图标），选择会持久化。
 
+排版基线（字号、密度、详情页头部结构）见 handbook §2.17；改字号时 CSS、内联样式与
+`DiagnosisFlow` 的 SVG 文字要一起改，否则会出现页面之间不一致。
+
 语义层覆盖：背景四档（`--bg / --panel / --panel-2 / --panel-3`）、文字四档
 （`--text / --text-2 / --text-3 / --text-4`）、语义色三组（`--ok / --warn / --err`，各带
 `-soft` 底和 `-line` 边）、`--violet`（策略拦截）、`--accent`。
