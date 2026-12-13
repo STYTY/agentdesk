@@ -480,6 +480,9 @@ triage 判为「可能是问题」而被停泊的任务（`state=candidate`）�
 越界值会被修正并在响应外的 `/api/schema` `configNotes` 里说明（例如 `maxConcurrentJobs`
 夹到 1~16、非法 `triageMode` 回退 `off`）。
 
+`mcpServers` 的写法与生效时机见 [handbook §2.18](handbook.md#218-mcp-接入与使用)：每项是
+ACP 的 `{name, command, args, env}`，改动对**下一个任务**生效；仅在 `agentMode=opencode` 时使用。
+
 ---
 
 ## 20. 审计导出

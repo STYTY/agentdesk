@@ -547,29 +547,71 @@ node scripts/probes/effort.mjs <cwd>   # 每个条件新建会话，对比延迟
 2. 表格列宽是固定的，字号变大后 `问题摘要` 会更早截断——改完要检查任务列表。
 3. 右栏列表不要用负 margin 贴边：字号一大，频道名会被卡片 `overflow: hidden` 裁掉（已踩过）。
 
-### 2.18 MCP 接入（客户端提供 / agent 预装）
+### 2.18 MCP 接入与使用
 
-ACP 的 `session/new` 带 `mcpServers`，引擎把 `config.mcpServers` 原样透传。两条路都**已实测可用**（2026-12-13）：
+**前提**：MCP 只在 `agentMode=opencode`（ACP）下生效。`skill` 模式不启动 agent，也就没有 MCP。
+
+两条路都**已实测可用**（2026-12-13）：
 
 | 方式 | 配法 | 生效时间 | 实测 |
 |---|---|---|---|
-| 客户端提供（新 MCP） | `POST /api/config` 的 `mcpServers` | 下一个任务 | `echo_echo` 被调用，返回 `ECHO: mcp-ok` |
+| 客户端注入（新 MCP） | `POST /api/config` 的 `mcpServers` | 下一个任务 | `echo_echo` 被调用，返回 `ECHO: mcp-ok` |
 | agent 预装（它自己的配置） | `<workspace>/.opencode/config/opencode/opencode.jsonc` 的 `mcp` 节 | 下一个 ACP 会话 | `pre_echo` 被调用，返回 `ECHO: pre-ok` |
 
-`mcpServers` 每项形状（ACP `McpServer`）：
+#### 方式 A：客户端注入（推荐）
 
-```json
-{ "name": "echo", "command": "node", "args": ["C:/path/scripts/mcp-echo.mjs"], "env": [] }
+```bash
+# 1. 写配置（env 是 ACP 的 [{name,value}] 数组；带鉴权的 server 用这个）
+curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' -d '{
+  "agentMode": "opencode",
+  "mcpServers": [
+    { "name": "echo", "command": "node",
+      "args": ["C:/abs/path/scripts/mcp-echo.mjs"], "env": [] }
+  ]
+}'
+
+# 2. 确认模式（应为 opencode）
+curl localhost:8021/api/health
+
+# 3. 下一个任务生效，不需要重启引擎
+# 4. 验证：发一条触发诊断的消息，问「调用 echo 工具，参数 text=ok，把返回原文告诉我」
+#    事件里应出现 echo_echo，assistant 文本里应出现 ECHO: ok
+
+# 5. 停用
+curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' \
+  -d '{"mcpServers": []}'
 ```
 
-**注意**：
+#### 方式 B：agent 预装
 
-1. agent 的 `XDG_CONFIG_HOME` 被指到 `<workspace>/.opencode/config`（见 §1.4/§9），所以**用户全局的 `~/.config/opencode/opencode.json` 不会被读取**。预装 MCP 必须写进上面那个隔离配置。
-2. MCP 工具在事件里是全名 `<server>_<tool>`（如 `echo_echo`、`pre_echo`）。
-3. 工具调用同样走策略引擎；未知 MCP 工具的类型可能被判成写操作，需要确认策略不会误拦。
-4. 仓库里的 `scripts/mcp-echo.mjs` 就是验证用的最小 MCP（stdio JSON-RPC，无依赖）：
-   配好后问一句「调用 echo 工具，参数 text=ok，把返回原文给我」，事件里应出现 `<server>_echo`，返回 `ECHO: ok`。
+```jsonc
+// <workspace>/.opencode/config/opencode/opencode.jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "pre": { "type": "local", "command": ["node", "C:/abs/path/scripts/mcp-echo.mjs"], "enabled": true }
+  }
+}
+```
 
+下一个 ACP 会话生效（引擎不必重启）；`enabled: false` 即停用。鉴权参数放 `environment` 对象（opencode 本地 MCP 的字段，未实测）。
+
+#### 注意事项
+
+1. **全局配置不生效**：agent 的 `XDG_CONFIG_HOME` 指向 `<workspace>/.opencode/config`（见 §1.4/§9），用户全局的 `~/.config/opencode/opencode.json` 不会被读取；预装 MCP 必须写进上面那个隔离配置。
+2. **工具名**：事件与 agent 输出里是 `<server>_<tool>`（如 `echo_echo`、`pre_echo`）。
+3. **策略**：MCP 工具调用同样走策略引擎；未知 MCP 工具的类型可能被判成写操作，接生产 MCP 前先确认不会被 `never-ask` 误拦。
+4. **只验证了 stdio**：`command` + `args` 的本地 MCP 已实测；远程/HTTP MCP、带鉴权的 `env` 未验证。
+5. **验证脚本**：`scripts/mcp-echo.mjs` 是无依赖的 stdio MCP，只暴露一个 `echo` 工具。
+
+#### 工具没出现时怎么查
+
+| 现象 | 先查 |
+|---|---|
+| agent 完全没调 MCP 工具 | `GET /api/health` 的 `mode` 是否 `opencode`；`POST /api/agent/mode {"mode":"opencode"}` |
+| 客户端注入没生效 | 配置是否真的写进去了（`GET /api/config` 的 `mcpServers`）；是否在**下一个任务**才验证 |
+| 预装没生效 | 隔离配置路径是否正确；`command` 的绝对路径在该机器是否可执行 |
+| 启动失败 | `workspace/logs/agentdesk.jsonl` 里的 `acp.stderr`；手动执行一遍 MCP 命令看是否报错 |
 ---
 
 ## 3. 快速验证一个改动
