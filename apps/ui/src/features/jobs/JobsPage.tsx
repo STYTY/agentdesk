@@ -183,12 +183,12 @@ export function JobsPage() {
           <table className="tbl">
             <thead>
               <tr>
-                <th style={{ width: 96 }}>任务</th>
-                <th style={{ width: 128 }}>来源</th>
-                <th style={{ width: 116 }}>触发</th>
+                <th style={{ width: 92 }}>任务</th>
+                <th style={{ width: 120 }}>来源</th>
+                <th style={{ width: 112 }}>触发</th>
                 <th>问题摘要</th>
                 <th style={{ width: 110 }}>状态</th>
-                <th style={{ width: 108 }}>策略裁决</th>
+                <th style={{ width: 96 }}>策略裁决</th>
                 <th style={{ width: 72 }}>耗时</th>
                 <th style={{ width: 60 }}>时间</th>
               </tr>
@@ -262,7 +262,7 @@ function PolicyCell({ job }: { job: Job }) {
   return (
     <span
       className="row"
-      style={{ gap: 6, fontFamily: 'var(--font-mono)', fontSize: 10.5, whiteSpace: 'nowrap' }}
+      style={{ gap: 6, fontFamily: 'var(--font-mono)', fontSize: 12.5, whiteSpace: 'nowrap' }}
       title={`自动放行 ${allow} · 拒绝并改道 ${redirect} · 自动拒绝 ${deny}`}
     >
       <span style={{ color: 'var(--ok)' }}>放{allow}</span>
@@ -271,3 +271,6 @@ function PolicyCell({ job }: { job: Job }) {
     </span>
   );
 }
+
+
+

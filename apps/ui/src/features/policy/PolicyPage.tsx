@@ -248,7 +248,7 @@ export function PolicyPage() {
             style={{
               padding: '10px 14px',
               borderTop: '1px solid var(--border)',
-              fontSize: 10.5,
+              fontSize: 12.5,
               color: 'var(--text-3)',
               lineHeight: 1.65,
             }}
@@ -264,3 +264,5 @@ export function PolicyPage() {
     </div>
   );
 }
+
+

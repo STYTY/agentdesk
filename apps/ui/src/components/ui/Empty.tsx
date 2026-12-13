@@ -17,7 +17,7 @@ export function Empty({
       </div>
       <div>{title}</div>
       {hint ? (
-        <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-4)' }}>{hint}</div>
+        <div style={{ marginTop: 4, fontSize: 13, color: 'var(--text-4)' }}>{hint}</div>
       ) : null}
     </div>
   );
@@ -50,3 +50,5 @@ export function SkeletonRows({ rows = 5, height = 34 }: { rows?: number; height?
     </div>
   );
 }
+
+

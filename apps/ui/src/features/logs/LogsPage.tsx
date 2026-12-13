@@ -233,7 +233,7 @@ export function LogsPage() {
               margin: 0,
               padding: 14,
               fontFamily: 'var(--font-mono)',
-              fontSize: 10.5,
+              fontSize: 12.5,
               lineHeight: 1.75,
               color: 'var(--text-2)',
               background: 'var(--code-bg)',
@@ -249,7 +249,7 @@ export function LogsPage() {
       <div className="stats" style={{ marginTop: 14, marginBottom: 0 }}>
         <div className="stat">
           <div className="stat__k">日志目录</div>
-          <div className="stat__v" style={{ fontSize: 12, fontWeight: 500 }}>
+          <div className="stat__v" style={{ fontSize: 14, fontWeight: 500 }}>
             <span className="mono">{files.data?.dir ?? '-'}</span>
           </div>
           <div className="stat__d">
@@ -288,3 +288,5 @@ export function LogsPage() {
     </div>
   );
 }
+
+

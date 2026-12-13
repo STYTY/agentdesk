@@ -253,7 +253,7 @@ export function JobDetailPage() {
             </span>
             <span
               className="row"
-              style={{ gap: 5, fontSize: 11, color: live ? 'var(--ok)' : 'var(--text-4)' }}
+              style={{ gap: 5, fontSize: 13, color: live ? 'var(--ok)' : 'var(--text-4)' }}
             >
               <span className={live ? 'led' : 'led led--idle'} />
               {live ? '事件流已连接' : streamStatus === 'reconnecting' ? '重连中…' : '未连接'}
@@ -448,7 +448,7 @@ export function JobDetailPage() {
                 margin: 0,
                 padding: 14,
                 fontFamily: 'var(--font-mono)',
-                fontSize: 10.5,
+                fontSize: 12.5,
                 lineHeight: 1.75,
                 color: 'var(--text-2)',
                 background: 'var(--code-bg)',
@@ -548,7 +548,7 @@ export function JobDetailPage() {
                 <h2>结论摘要</h2>
                 {job.severity && <RiskBadge risk={job.severity} />}
               </div>
-              <div className="card__b" style={{ fontSize: 11.5, lineHeight: 1.7, color: 'var(--text-2)' }}>
+              <div className="card__b" style={{ fontSize: 13.5, lineHeight: 1.7, color: 'var(--text-2)' }}>
                 {job.verdict}
               </div>
             </div>
@@ -578,3 +578,5 @@ export function JobDetailPage() {
     </div>
   );
 }
+
+

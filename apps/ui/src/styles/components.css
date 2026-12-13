@@ -44,13 +44,13 @@
 }
 
 .brand__name {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: 0.2px;
 }
 
 .brand__sub {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
   padding-left: 2px;
 }
@@ -59,7 +59,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--text-2);
   padding: 3px 9px;
   border: 1px solid var(--border);
@@ -157,7 +157,7 @@
 }
 
 .nav-label {
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.7px;
   color: var(--text-4);
@@ -209,11 +209,11 @@
 
 .nav-item__txt {
   flex: 1;
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 
 .nav-item__badge {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 620;
   padding: 1px 6px;
   border-radius: 99px;
@@ -239,7 +239,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--text-3);
   padding: 7px 8px;
   background: var(--panel-2);
@@ -259,7 +259,7 @@
   color: var(--text-2);
   font-family: var(--font-mono);
   font-weight: 570;
-  font-size: 10px;
+  font-size: 12px;
   display: block;
 }
 
@@ -271,7 +271,7 @@
   padding: 0 10px;
   background: var(--panel);
   border-top: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 12.5px;
   /* 状态栏是 10.5px 小字，对比度要够；text-3 在浅色下偏淡 */
   color: var(--text-2);
   font-family: var(--font-mono);
@@ -322,7 +322,7 @@
   border: 1px solid var(--border-2);
   border-radius: var(--r-sm);
   background: var(--panel-2);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 520;
   color: var(--text-2);
   transition: background var(--dur), color var(--dur), border-color var(--dur),
@@ -396,7 +396,7 @@
 .btn--sm {
   height: 25px;
   padding: 0 9px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   border-radius: var(--r-xs);
   gap: 5px;
 }
@@ -418,7 +418,7 @@
   gap: 5.5px;
   padding: 2.5px 8px;
   border-radius: 99px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 560;
   white-space: nowrap;
   line-height: 1.5;
@@ -491,7 +491,7 @@
   border-radius: var(--r-xs);
   background: var(--panel-3);
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 520;
   white-space: nowrap;
 }
@@ -510,7 +510,7 @@
 }
 
 .risk {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 680;
   padding: 1px 6px;
   border-radius: var(--r-xs);
@@ -553,14 +553,14 @@
 }
 
 .card__h h2 {
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 600;
   letter-spacing: 0.1px;
   white-space: nowrap;
 }
 
 .card__h .sub {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -622,7 +622,7 @@
 }
 
 .stat__k {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
   display: flex;
   align-items: center;
@@ -646,14 +646,14 @@
 }
 
 .stat__v small {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-3);
   letter-spacing: 0;
 }
 
 .stat__d {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
   margin-top: 1px;
   display: flex;
@@ -690,7 +690,7 @@
 .chip {
   padding: 3.5px 10px;
   border-radius: 5px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--text-3);
   font-weight: 520;
   display: flex;
@@ -712,7 +712,7 @@
 
 .chip__n {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-4);
 }
 
@@ -749,7 +749,7 @@
   background: none;
   outline: none;
   width: 100%;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .search input::placeholder {
@@ -767,7 +767,7 @@
 }
 
 .tbl {
-  font-size: 12.5px;
+  font-size: 14.5px;
   width: 100%;
 }
 
@@ -789,7 +789,7 @@
 .tbl thead th {
   text-align: left;
   font-weight: 570;
-  font-size: 10.5px;
+  font-size: 12.5px;
   text-transform: uppercase;
   letter-spacing: 0.55px;
   color: var(--text-4);
@@ -824,13 +824,13 @@
 .tbl .num {
   text-align: right;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--text-2);
 }
 
 .jid {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--text-2);
   white-space: nowrap;
   display: flex;
@@ -846,12 +846,12 @@
 
 .src b {
   font-weight: 540;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
 .src span {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--text-4);
   font-family: var(--font-mono);
 }
@@ -865,7 +865,7 @@
 }
 
 .meta-sm {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-4);
   font-family: var(--font-mono);
   white-space: nowrap;
@@ -894,7 +894,7 @@
 .banner__b {
   flex: 1;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--text-2);
   line-height: 1.65;
 }
@@ -906,7 +906,7 @@
 
 .banner__b code {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12.5px;
   background: var(--panel-3);
   padding: 1px 4px;
   border-radius: var(--r-xs);
@@ -942,7 +942,7 @@
 
 .tab {
   padding: 9px 11px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-3);
   position: relative;
   font-weight: 520;
@@ -1024,7 +1024,7 @@
 }
 
 .field > label {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
   font-weight: 540;
   display: flex;
@@ -1035,7 +1035,7 @@
 .field > label .hint {
   color: var(--text-4);
   font-weight: 400;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .inp {
@@ -1045,7 +1045,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   outline: none;
-  font-size: 12px;
+  font-size: 14px;
   width: 100%;
   transition: border-color var(--dur);
 }
@@ -1067,7 +1067,7 @@ textarea.inp {
   padding: 34px 20px;
   text-align: center;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .empty__icon {
@@ -1129,7 +1129,7 @@ textarea.inp {
   border: 1px solid var(--border-2);
   border-radius: var(--r);
   padding: 9px 13px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text);
   box-shadow: var(--shadow);
   animation: toast-in 200ms var(--ease);
@@ -1172,7 +1172,7 @@ textarea.inp {
   color: var(--accent);
   padding: 1px 6px;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 12px;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 .tag--link:hover {
@@ -1187,7 +1187,7 @@ textarea.inp {
   align-items: flex-start;
   padding: 10px 12px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .notice--warn {
@@ -1195,3 +1195,5 @@ textarea.inp {
   border: 1px solid var(--warn);
   color: var(--text-2);
 }
+
+

@@ -38,9 +38,9 @@ interface BranchDef {
 const TERMINAL = new Set(['done', 'failed', 'blocked', 'canceled']);
 
 // 横向主链的几何参数（viewBox 1120×200）
-const NODE_W = 72;
+const NODE_W = 80;
 const NODE_H = 30;
-const STEP = 78;
+const STEP = 86;
 const NODE_Y = 20;
 const START_X = 10;
 
@@ -269,12 +269,12 @@ function branchLayout(
     ?.skillRouting;
 
   return [
-    { id: 'triage-candidate', at: 3, x: 210, y: 108, w: 140, label: '候选 → 停泊等待人工', taken: band === 'candidate' && job.state === 'candidate', status: 'warn' },
-    { id: 'triage-ignore', at: 3, x: 210, y: 148, w: 140, label: '忽略 → 直接丢弃', taken: band === 'ignore', status: 'skip' },
-    { id: 'evidence-fail', at: 5, x: 366, y: 108, w: 140, label: '附件无法读取 → 任务失败', taken: unreadable, status: 'err' },
-    { id: 'routing-ambiguous', at: 6, x: 520, y: 108, w: 140, label: '歧义 → top-2 注入', taken: Boolean(routing?.ambiguous), status: 'warn' },
-    { id: 'routing-none', at: 6, x: 520, y: 148, w: 140, label: '未命中 → Blocked', taken: job.state === 'blocked' && !job.skillId, status: 'err' },
-    { id: 'agent-fallback', at: 11, x: 834, y: 108, w: 170, label: 'ACP 不可用 → 回退确定性', taken: acpFallback, status: 'warn' },
+    { id: 'triage-candidate', at: 3, x: 200, y: 108, w: 156, label: '候选 → 停泊等待人工', taken: band === 'candidate' && job.state === 'candidate', status: 'warn' },
+    { id: 'triage-ignore', at: 3, x: 200, y: 148, w: 156, label: '忽略 → 直接丢弃', taken: band === 'ignore', status: 'skip' },
+    { id: 'evidence-fail', at: 5, x: 360, y: 108, w: 156, label: '附件无法读取 → 任务失败', taken: unreadable, status: 'err' },
+    { id: 'routing-ambiguous', at: 6, x: 524, y: 108, w: 156, label: '歧义 → top-2 注入', taken: Boolean(routing?.ambiguous), status: 'warn' },
+    { id: 'routing-none', at: 6, x: 524, y: 148, w: 156, label: '未命中 → Blocked', taken: job.state === 'blocked' && !job.skillId, status: 'err' },
+    { id: 'agent-fallback', at: 11, x: 826, y: 108, w: 180, label: 'ACP 不可用 → 回退确定性', taken: acpFallback, status: 'warn' },
   ];
 }
 
@@ -347,7 +347,7 @@ export function DiagnosisFlow({ job, events }: { job: Job; events: JobEvent[] })
 
       <div className="flow-card__body">
         <svg
-          viewBox={`0 0 1120 ${height}`}
+          viewBox={`0 0 1240 ${height}`}
           className="flow-svg"
           role="img"
           aria-label={`诊断流程，当前阶段：${currentLabel}`}
@@ -411,10 +411,10 @@ export function DiagnosisFlow({ job, events }: { job: Job; events: JobEvent[] })
                   opacity={s.status === 'skip' ? 0.6 : 1}
                 />
                 <circle cx={x + 13} cy={NODE_Y + NODE_H / 2} r={7.5} fill="var(--panel)" stroke={tone.stroke} strokeWidth={1.2} />
-                <text x={x + 13} y={NODE_Y + NODE_H / 2 + 3.5} fontSize={9} textAnchor="middle" fill={tone.text} fontWeight={600}>
+                <text x={x + 13} y={NODE_Y + NODE_H / 2 + 3.5} fontSize={12} textAnchor="middle" fill={tone.text} fontWeight={600}>
                   {ICON[s.status]}
                 </text>
-                <text x={x + 26} y={NODE_Y + NODE_H / 2 + 3.5} fontSize={10} fill={s.status === 'skip' ? 'var(--text-3)' : 'var(--text)'} fontWeight={600}>
+                <text x={x + 26} y={NODE_Y + NODE_H / 2 + 3.5} fontSize={13} fill={s.status === 'skip' ? 'var(--text-3)' : 'var(--text)'} fontWeight={600}>
                   {s.label}
                 </text>
               </g>
@@ -440,7 +440,7 @@ export function DiagnosisFlow({ job, events }: { job: Job; events: JobEvent[] })
                   strokeDasharray={active ? undefined : '4 3'}
                   opacity={active ? 1 : 0.55}
                 />
-                <text x={b.x + 9} y={b.y + 17} fontSize={10} fill={active ? tone.text : 'var(--text-3)'} fontWeight={active ? 600 : 400}>
+                <text x={b.x + 9} y={b.y + 17} fontSize={13} fill={active ? tone.text : 'var(--text-3)'} fontWeight={active ? 600 : 400}>
                   {b.label}
                 </text>
               </g>
@@ -457,3 +457,6 @@ export function DiagnosisFlow({ job, events }: { job: Job; events: JobEvent[] })
     </section>
   );
 }
+
+
+

@@ -162,7 +162,7 @@ export function RulesPage() {
                   </div>
                 </div>
 
-                <div style={{ fontSize: 10.5, color: 'var(--text-3)', marginBottom: 6 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginBottom: 6 }}>
                   每日命中趋势
                 </div>
                 <MiniBars data={result.series} />
@@ -172,7 +172,7 @@ export function RulesPage() {
                 <div
                   style={{
                     padding: '8px 14px 4px',
-                    fontSize: 10.5,
+                    fontSize: 12.5,
                     color: 'var(--text-3)',
                   }}
                 >
@@ -199,3 +199,5 @@ export function RulesPage() {
     </div>
   );
 }
+
+

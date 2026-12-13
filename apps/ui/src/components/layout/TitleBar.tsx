@@ -54,7 +54,7 @@ export function TitleBar({
 
       <div className="tb-chip" title="当前审批策略">
         <Icon name="shieldCheck" size={11} />
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5 }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
           {policyMode === 'never_ask' ? 'never-ask' : policyMode}
         </span>
       </div>
@@ -104,3 +104,5 @@ export function TitleBar({
     </header>
   );
 }
+
+

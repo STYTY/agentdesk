@@ -63,7 +63,7 @@ export function KnowledgeCard({
       <div className="fcard__b">
         <div className="fcard__label">{reason}</div>
         {citations.length === 0 ? (
-          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+          <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
             没有匹配片段，检查 docsDir / repos 配置
           </div>
         ) : (
@@ -205,3 +205,5 @@ export function SkillCard({
     </div>
   );
 }
+
+

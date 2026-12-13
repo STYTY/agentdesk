@@ -21,7 +21,7 @@ body,
 
 body {
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.55;
   color: var(--text);
   background: var(--bg);
@@ -152,7 +152,7 @@ table {
 }
 
 .ph p {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-3);
   margin-top: 3px;
   display: flex;
@@ -221,3 +221,5 @@ table {
     transition-duration: 0.01ms !important;
   }
 }
+
+

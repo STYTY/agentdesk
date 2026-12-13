@@ -103,7 +103,7 @@ export function EvidenceCard({ jobId }: { jobId: string }) {
                   <div
                     key={`${line.src}-${line.line}-${i}`}
                     className="mono"
-                    style={{ fontSize: 11, display: 'flex', gap: 8 }}
+                    style={{ fontSize: 13, display: 'flex', gap: 8 }}
                   >
                     <span style={{ color: 'var(--text-4)', flex: 'none' }}>
                       {lineTime(line)}
@@ -176,3 +176,5 @@ export function EvidenceCard({ jobId }: { jobId: string }) {
     </Card>
   );
 }
+
+
