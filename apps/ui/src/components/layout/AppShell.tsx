@@ -1,9 +1,15 @@
-import { Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Outlet, useNavigate } from 'react-router-dom';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { TitleBar } from './TitleBar';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { useJobsQuery } from '@/features/jobs/useJobs';
 import { useSystemQuery } from '@/features/system/useSystem';
+import { useJobNotifications } from '@/features/notifications/useJobNotifications';
+import { flushPendingNotifications } from '@/features/notifications/notifyWindow';
+import { isTauri } from '@/lib/notify';
 
 /**
  * App shell: titlebar / sidebar / outlet / statusbar.
@@ -12,10 +18,37 @@ import { useSystemQuery } from '@/features/system/useSystem';
  * shared through React Query's cache — pages re-use the same keys.
  */
 export function AppShell() {
+  const navigate = useNavigate();
   const { data: system, isError } = useSystemQuery();
   const { data: jobsData } = useJobsQuery();
 
   const jobs = jobsData?.jobs ?? [];
+  useJobNotifications(jobs);
+
+  // 通知窗口发来的“打开任务”，以及它就绪后补发排队的通知
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unOpen: UnlistenFn | undefined;
+    let unReady: UnlistenFn | undefined;
+    void listen<{ jobId?: string }>('notify:open', (e) => {
+      const w = getCurrentWindow();
+      void w.show();
+      void w.unminimize();
+      void w.setFocus();
+      if (e.payload?.jobId) navigate(`/jobs/${e.payload.jobId}`);
+    }).then((u) => {
+      unOpen = u;
+    });
+    void listen('notify:ready', () => {
+      void flushPendingNotifications();
+    }).then((u) => {
+      unReady = u;
+    });
+    return () => {
+      unOpen?.();
+      unReady?.();
+    };
+  }, [navigate]);
   const blockedCount = jobs.filter((j) => j.state === 'blocked').length;
 
   const poolBusy = system?.pool.filter((s) => s.state === 'busy').length ?? 0;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +10,6 @@ import { useJobStream } from './useJobStream';
 import { EvidenceCard } from './EvidenceCard';
 import { DiagnosisFlow } from './DiagnosisFlow';
 import { cancelJob, dismissCandidate, promoteCandidate, retryJob } from '@/lib/api';
-import { notifyDesktop } from '@/lib/notify';
 import { useToast } from '@/store/toast';
 import {
   formatClock,
@@ -141,25 +140,6 @@ export function JobDetailPage() {
     onError: (e: Error) => toast.push('err', e.message),
   });
   const timeline = useMemo(() => (job ? buildTimeline(job, events) : []), [job, events]);
-
-  // Desktop-only: raise an OS notification when a job lands in a state the
-  // operator must look at. The webview keeps running while hidden in the tray.
-  const notifiedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!job) return;
-    const key = `${job.id}:${job.state}`;
-    if (notifiedFor.current === key) return;
-    if (job.state === 'blocked') {
-      notifiedFor.current = key;
-      void notifyDesktop(
-        `${job.id} 被策略拦截`,
-        job.verdict ?? '只读路径已用尽，需人工接手',
-      );
-    } else if (job.state === 'done') {
-      notifiedFor.current = key;
-      void notifyDesktop(`${job.id} 诊断完成`, job.verdict ?? '根因已定位');
-    }
-  }, [job]);
 
   if (isLoading) {
     return (

@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notify",
+  "description": "Permissions for the detached notification window: it only listens for notification payloads, renders them, hides itself, and reports which job to open.",
+  "windows": ["notify"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-position",
+    "core:event:allow-listen",
+    "core:event:allow-emit"
+  ]
+}
