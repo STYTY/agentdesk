@@ -651,7 +651,8 @@ curl -X POST localhost:8021/api/config -H 'Content-Type: application/json' \
 
 **验证方式**：一次任务挂 5 个附件（alert / fault / ops / 2 份 blackbox），检查
 `derived.logpack.byKind` 四类齐全，prompt 含「告警 / 崩溃 / 变更 / 黑匣子」四段，
-`L2.kind_coverage` 通过。
+`L2.kind_coverage` 通过。界面示例见 `screenshots/current/types-evidence.png`（JOB-2528，
+格式栏显示 5 个来源、覆盖率 5/5）。
 
 ---
 
@@ -1034,7 +1035,6 @@ npm run history -- --file workspace/history.jsonl                          # Rec
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
-
 
 
 
