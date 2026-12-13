@@ -361,21 +361,31 @@ eval/probe.mjs --repeat N 对这三项各跑 N 次取多数，平票算否；evi
 踩过的坑：`prompt()` 把超时错误放进返回值的 `error` 字段而不是抛出，第一版循环只 `try/catch`，于是**超时被当成投了反对票**（耗时 12005ms 的"false"）。现在每个采样点都检查 `error`，失败的样本进 `errors`、不给票；全部失败 → 结论 `null`。
 推荐：npm run probe:acp -- --repeat 3
 
-## 7. 免费额度用尽的表现（实测）
+## 7. ACP 握手失败的两个原因（实测，易混淆）
 
-`npm run probe:acp` 与 ACP 诊断同时开始超时，但**不是初始化慢**：
+两者都会表现为 `initialize timed out`，但根因不同，必须分开：
 
-```text
-engine: acp spawn failed: initialize timed out
-stderr: Error: Unexpected error / Unknown: FileSystem.open (...opencode.log)
-opencode 自己的日志: AI_APICallError: Free usage limit reached
+| 现象 | 根因 | 判定 |
+|---|---|---|
+| opencode 自己的日志出现 `AI_APICallError: Free usage limit reached` | 免费额度用尽 | 看 `%USERPROFILE%\.local\share\opencode\log\opencode.log` |
+| `Error: Unexpected error` + `Unknown: FileSystem.open (...opencode.log)`，**一行 stdout 都没有** | 数据目录（`~/.local/share/opencode`）对该子进程不可写，Bun 的 logger 初始化失败 | 用 `AgentDesk.exe --acp-probe` 复现；换一个可写的 `XDG_DATA_HOME` 立刻正常 |
+
+第二条曾经被我误判为额度问题：当时 `opencode.log` 里确实有额度报错，但额度恢复后仍然失败。
+真正的判别点是 **reader 有没有收到任何一行**：
+
+- `reader EOF after 0 lines` → 进程起来就死了 → 数据目录/权限类问题
+- 有行但超时 → 协议层（能力字段/版本）问题
+
+**修复**：引擎现在给 agent 子进程设置隔离的 `XDG_DATA_HOME / XDG_CONFIG_HOME / XDG_CACHE_HOME`
+（默认落在 `<workspace>/.opencode`），不再依赖家目录可写。实测修复后：
+
+```
+acpSession = ses_d92c2ea43ffeF6BGlyAnDt3Wa4
+tokens     = 3011 / 1074
+toolCalls  = 6
+ttfi=71ms  ttd=25495ms
 ```
 
-前两行会把人引向网络/权限方向（我一开始就去查了 ACL 和文件锁，都正常）。真正的线索在 opencode 自己的日志：
-`%USERPROFILE%\.local\share\opencode\log\opencode.log`。
-
-结论：
-- ACK 超时 ≠ 网络问题，先看 `opencode.log` 里的 `stream error`
-- 免费额度是**按天/按量**耗尽的，跑批探测会把它打光；跑完密集探测后隔一段时间再采样
-- 探针此时应把结论写成 `null`（未知）而不是 `false`（能力不可用）——这两种情况必须区分
+排查工具：`AgentDesk.exe --acp-probe [--env-clear] [--no-stderr] [--no-stdout] [--cmd "..."]`。
+它就是"把 spawn 方式做成开关"，上面那张判别表就是这么得出的。
 

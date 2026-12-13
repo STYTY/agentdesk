@@ -113,10 +113,21 @@ impl AcpSession {
         // ("FileSystem.open ... opencode.log") when spawned without an inherited
         // console. A brief console flash on spawn is the lesser evil.
         //
-        // 2026-12-13 实测：加 CREATE_NEW_CONSOLE 并没有解决
-        // "reader EOF after 0 lines"（opencode 被引擎 spawn 时 ~380ms 就退出，
-        // 而被 node 用同样参数、同样 cwd、同样管道 spawn 时能正常握手）。
-        // 说明问题不只在控制台；先保留观测点，别再盲试。
+        // agent 的数据目录隔离：默认 ~/.local/share/opencode 在本机不可写，
+        // Bun 的 logger 初始化失败 → 一行输出都没有就 EOF。
+        // 用 AGENTDESK_ACP_HOME 或 set_agent_home() 指到可写目录（通常是 workspace 下）。
+        let home = AGENT_HOME
+            .get()
+            .cloned()
+            .or_else(|| std::env::var("AGENTDESK_ACP_HOME").ok().map(std::path::PathBuf::from));
+        if let Some(home) = home {
+            for (k, v) in agent_env(&home) {
+                if std::fs::create_dir_all(&v).is_ok() {
+                    cmd.env(k, v);
+                }
+            }
+        }
+
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("spawn {program} failed: {e}"))?;
@@ -409,5 +420,57 @@ impl AcpSession {
             json!({ "sessionId": sid }),
             Duration::from_secs(5),
         );
+    }
+}
+
+/* ── agent 数据目录隔离 ─────────────────────────────────────────── */
+
+/// agent 的数据/配置/缓存目录。
+///
+/// 默认放在 workspace 下：`~/.local/share/opencode` 在本机对引擎的子进程不可写，
+/// Bun 的 logger 初始化会失败，表现为 **ACP 一行输出都没有、~380ms EOF**，
+/// 然后 initialize 超时。把 XDG_* 指到 workspace 内即可正常握手（已实测）。
+static AGENT_HOME: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_agent_home(dir: std::path::PathBuf) {
+    let _ = AGENT_HOME.set(dir);
+}
+
+/// 传给 agent 子进程的隔离环境变量。
+pub fn agent_env(home: &std::path::Path) -> Vec<(String, String)> {
+    vec![
+        (
+            "XDG_DATA_HOME".to_string(),
+            home.join("data").to_string_lossy().to_string(),
+        ),
+        (
+            "XDG_CONFIG_HOME".to_string(),
+            home.join("config").to_string_lossy().to_string(),
+        ),
+        (
+            "XDG_CACHE_HOME".to_string(),
+            home.join("cache").to_string_lossy().to_string(),
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod agent_home_tests {
+    use super::*;
+
+    #[test]
+    fn agent_env_isolates_data_config_cache() {
+        let home = std::path::Path::new("W:/ws/.opencode");
+        let env = agent_env(home);
+        assert_eq!(env.len(), 3);
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "XDG_DATA_HOME" && v.ends_with("data")));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "XDG_CONFIG_HOME" && v.ends_with("config")));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "XDG_CACHE_HOME" && v.ends_with("cache")));
     }
 }

@@ -10,6 +10,12 @@ fn main() {
         return;
     }
 
+    // `--acp-probe` 是 ACP spawn 的可对照实验（诊断握手失败用）。
+    if std::env::args().any(|a| a == "--acp-probe") {
+        agentdesk_lib::engine::acp_probe::run();
+        return;
+    }
+
     // `--migrate-dry-run` prints the pending migration steps and changes nothing.
     if std::env::args().any(|a| a == "--migrate-dry-run") {
         agentdesk_lib::engine::run_migrate_dry_run();
@@ -49,3 +55,4 @@ fn main() {
     }
     agentdesk_lib::run();
 }
+

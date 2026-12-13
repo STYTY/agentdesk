@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod acp;
+pub mod acp_probe;
 pub mod commands;
 pub mod config;
 pub mod context;
@@ -109,6 +110,8 @@ pub struct Engine {
 impl Engine {
     pub fn new(workspace: PathBuf) -> Arc<Self> {
         std::fs::create_dir_all(&workspace).ok();
+        // agent 的数据目录放在 workspace 下：家目录对该子进程不可写会让 ACP 握手失败
+        crate::engine::acp::set_agent_home(workspace.join(".opencode"));
         let db_path = workspace.join("agentdesk.db");
         let db = db::Db::open(&db_path).expect("sqlite open");
 
@@ -1808,6 +1811,8 @@ pub fn run_rollback() {
         }
     }
 }
+
+
 
 
 

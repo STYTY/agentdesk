@@ -607,7 +607,8 @@ npm run eval -- --from <旧快照目录>
 | 快照不落盘 | `snapshotEnabled`；日志搜 `snapshot` |
 | `eval` 找不到快照 | `--from` 指定；或先跑一次诊断 |
 | 诊断很慢 | 日志看 `timing`；ACP 默认 20s 超时；换 skill 模式对比 |
-| ACP 总是 initialize timed out | 先看 `%USERPROFILE%\.local\share\opencode\log\opencode.log`：`Free usage limit reached` 就是额度用尽，与网络/权限无关 |
+| ACP 总是 initialize timed out，`reader EOF after 0 lines` | 数据目录不可写（Bun logger 挂了）。用 `AgentDesk.exe --acp-probe` 复现；引擎已默认把 `XDG_*` 指到 `<workspace>/.opencode` |
+| ACP 超时但 opencode.log 里有 `Free usage limit reached` | 免费额度用尽，与网络/权限无关，隔一段时间再跑 |
 | 写操作没被拦 | 正常——见 §2.3；边界是 sandbox cwd |
 | 子 agent 看不到 | 正常——见 §2.6 |
 | 模型设置失败 | 值可能已下线——见 §2.7，逐个试 |
@@ -634,6 +635,7 @@ npm run eval -- --from <旧快照目录>
 
 **先探测，按分支选路，再一次只改一层、每次都带数字。**
 拿不出数字的改动，不要合；探测不出能力的假设，不要建。
+
 
 
 
