@@ -5,7 +5,7 @@ import subprocess
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / "dist" / "AgentDesk-20261215-windows-x64.zip"
+out = root / "dist" / "AgentDesk-20261215-performance-windows-x64.zip"
 out.parent.mkdir(exist_ok=True)
 exe = root / "src-tauri/target/release/agentdesk.exe"
 paths = subprocess.check_output(

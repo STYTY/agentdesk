@@ -103,13 +103,15 @@ async function run() {
         channel: '#ops-db',
         authorId: 'site-' + num,
       });
-      const job = await waitFor(async () =>
-        (await api('jobs')).jobs.find(
-          (j) =>
-            !ids.has(j.id) &&
-            (!r.id || j.id === r.id) &&
-            ['failed', 'blocked', 'done'].includes(j.state),
-        ),
+      const job = await waitFor(
+        async () =>
+          (await api('jobs')).jobs.find(
+            (j) =>
+              !ids.has(j.id) &&
+              (!r.id || j.id === r.id) &&
+              ['failed', 'blocked', 'done'].includes(j.state),
+          ),
+        Number(process.env.AGENTDESK_LARGE_MIB) ? 240000 : 20000,
       );
       assert.equal(job.state, 'done', JSON.stringify(job));
       const detail = await api('jobs/' + job.id);
@@ -135,6 +137,127 @@ async function run() {
       const j = await diagnose('device=A17', [(await res.json()).name]);
       assert(j.report.evidence.length === 2);
     });
+    await check('大日志回溯首错、请求隔离与原始行号', async () => {
+      const filler = ('INFO ' + 'x'.repeat(1018) + '\n').repeat(10240);
+      const data =
+        filler +
+        'ERROR device=B99 request_id=R9 unrelated\n' +
+        'DEBUG device=A17 request_id=R9 before-open\n' +
+        'ERROR device=A17 request_id=R9 EACCES early-failure\n' +
+        'DEBUG device=A17 request_id=R9 after-open\n' +
+        filler.repeat(3);
+      const res = await fetch(url + 'manual/file?name=large-debug.log', { method: 'POST', body: data });
+      assert(res.ok);
+      const j = await diagnose('device=A17 request_id=R9', [(await res.json()).name]);
+      const ev = j.report.evidence;
+      assert(
+        ev.some((e) => e.line === 10243 && e.text.includes('early-failure')),
+        'missing original line 10243',
+      );
+      assert(ev.some((e) => e.line === 10242) && ev.some((e) => e.line === 10244));
+      assert(!ev.some((e) => e.device === 'B99'));
+      assert.equal(j.report.largeLogs[0].lines, 40964);
+    });
+    // Optional scale run. Generate on disk without allocating a file-sized JS string.
+    if (process.env.AGENTDESK_LARGE_MIB) {
+      const mib = Number(process.env.AGENTDESK_LARGE_MIB);
+      assert(Number.isInteger(mib) && mib >= 16 && mib <= 4096);
+      await check('工作区大日志按错误码回溯', async () => {
+        const name = 'scale-debug.log';
+        const file = path.join(logs, name);
+        const block = Buffer.from(('INFO ' + 'z'.repeat(1018) + '\n').repeat(1024));
+        const at = Math.floor(mib / 3);
+        const fd = fs.openSync(file, 'wx');
+        try {
+          for (let i = 0; i < mib; i++) {
+            if (i === at) fs.writeSync(fd, 'ERROR device=A17 E4711 startup\n');
+            fs.writeSync(fd, block);
+          }
+        } finally {
+          fs.closeSync(fd);
+        }
+        const start = performance.now();
+        const job = await diagnose('device=A17 E4711', [name], true);
+        const stats = job.report.largeLogs[0];
+        assert.equal(stats.lines, mib * 1024 + 1);
+        assert(job.report.evidence.some((e) => e.line === at * 1024 + 1 && e.text.includes('E4711')));
+        console.log({ mib, elapsedMs: Math.round(performance.now() - start), ...stats });
+        fs.unlinkSync(file);
+      });
+    }
+    await check('一个清单加载 24 个产物、部分失败与缓存失效', async () => {
+      const dir = path.join(logs, 'batch');
+      fs.mkdirSync(dir);
+      const manifest = {
+        version: 1,
+        packageId: 'demo-24',
+        parserVersion: 'fixture-v1',
+        status: 'partial',
+        errors: ['blackbox skipped'],
+        files: [],
+      };
+      for (let i = 0; i < 24; i++) {
+        const file = 'part' + i + '.txt';
+        fs.writeFileSync(path.join(dir, file), 'ERROR device=A17 E47' + i + ' sample\n');
+        manifest.files.push({ path: file, source: i === 23 ? 'debug' : 'ops' });
+      }
+      manifest.files.push({ path: 'missing.log', source: 'fault' });
+      const save = () =>
+        fs.writeFileSync(path.join(dir, 'index.agentdesk.json'), JSON.stringify(manifest));
+      save();
+      const run = () => diagnose('device=A17', ['batch/index.agentdesk.json']);
+      const first = await run();
+      assert.equal(first.report.performance.files, 24);
+      assert.equal(first.report.unreadable.length, 2);
+      assert(first.report.evidence.some((e) => e.source === 'debug' && e.file.endsWith('part23.txt')));
+      const next = await run();
+      assert.equal(next.report.performance.cacheHits, 24);
+      fs.appendFileSync(path.join(dir, 'part23.txt'), 'ERROR device=A17 E900 changed\n');
+      const changed = await run();
+      assert.equal(changed.report.performance.cacheHits, 23);
+      assert(changed.report.evidence.some((e) => e.text.includes('changed')));
+      manifest.parserVersion = 'fixture-v2';
+      save();
+      const updated = await diagnose('device=A17', ['batch/index.agentdesk.json'], true);
+      assert.equal(updated.report.performance.cacheHits, 0);
+      assert.equal(updated.report.packages[0].parserVersion, 'fixture-v2');
+    });
+    await check('拒绝未就绪清单及越界产物', async () => {
+      for (const [status, file] of [
+        ['pending', 'debug.log'],
+        ['ready', '../debug.log'],
+      ]) {
+        fs.writeFileSync(
+          path.join(logs, 'bad.agentdesk.json'),
+          JSON.stringify({
+            version: 1,
+            status,
+            packageId: 'invalid',
+            parserVersion: 'v1',
+            files: [{ path: file, source: 'debug' }],
+          }),
+        );
+        const r = await api('manual', { text: '无效包测试', files: ['bad.agentdesk.json'] });
+        const j = await waitFor(async () =>
+          (await api('jobs')).jobs.find((x) => x.id === r.id && x.state === 'failed'),
+        );
+        assert.match(j.verdict, /清单|日志包/);
+      }
+    });
+    await check('任务服务端翻页与全局筛选', async () => {
+      const full = (await api('jobs')).jobs;
+      const page = await api('jobs?limit=2&offset=2');
+      assert.deepEqual(
+        page.jobs.map((j) => j.id),
+        full.slice(2, 4).map((j) => j.id),
+      );
+      assert.equal(page.total, full.length);
+      const failed = await api('jobs?limit=1&state=failed&q=' + encodeURIComponent('无效包测试'));
+      assert.equal(failed.total, 2);
+      assert.equal(failed.jobs.length, 1);
+      assert.equal(failed.counts.all, full.length);
+      assert(!page.jobs.some((x) => x.report));
+    });
     let base;
     await check('聊天提及 + 专业日志', async () => {
       const j = await diagnose('连接池打满 502', ['order-api.log'], true);
@@ -144,6 +267,58 @@ async function run() {
       const j = await diagnose('设备启动失败 device=A17', files, true);
       assert.equal(new Set(j.report.evidence.map((x) => x.source)).size, 7);
       assert(!JSON.stringify(j.report.evidence).includes('B03'));
+    });
+    await check('外发简报不含内部日志、字段或附件', async () => {
+      const job = await diagnose('device=A17', ['fs.log'], true);
+      const delivery = JSON.parse(read(path.join(ws, 'chat/outbox', job.id + '.json')));
+      const brief = (await api('jobs/' + job.id)).brief;
+      assert.equal(delivery.verdict, brief);
+      assert(delivery.text.includes(brief));
+      assert.match(brief, /文件访问受限/);
+      assert(!/fs\.log|A17|EACCES|\/cfg\//.test(JSON.stringify(delivery)));
+      const simulated = await api('commands', { authorId: 'engineer', text: '/detail ' + job.id });
+      assert(!simulated.reply.includes('fs.log'));
+      await assert.rejects(() => api('chat/send', { authorId: 'engineer', text: '/detail ' + job.id }));
+      await assert.rejects(() => api('chat/send', { authorId: 'engineer', text: '/jobs' }));
+    });
+    await check('内部私信按人员、会话、频道和受限权限隔离', async () => {
+      const dir = path.join(ws, 'private');
+      fs.mkdirSync(path.join(dir, 'inbox'), { recursive: true });
+      const grant = { directChannel: 'dm-1', channels: ['#ops-db'], restricted: false };
+      const save = () =>
+        fs.writeFileSync(path.join(dir, 'access.json'), JSON.stringify({ engineer: grant }));
+      save();
+      let id = 0;
+      async function detail(job, userId = 'engineer', directChannel = 'dm-1') {
+        const file = 'request-' + ++id + '.json';
+        fs.writeFileSync(
+          path.join(dir, 'inbox', file),
+          JSON.stringify({ userId, directChannel, text: '/detail ' + job.id }),
+        );
+        await api('chat/poll', {});
+        const out = path.join(dir, 'replies', file);
+        await waitFor(() => fs.existsSync(out));
+        return JSON.parse(read(out));
+      }
+      await api('config', { restrictedChannels: ['#ops-db'] });
+      const j = await diagnose('device=A17', ['fs.log'], true);
+      assert.equal(j.visibility, 'restricted');
+      assert((await detail(j)).error);
+      grant.restricted = true;
+      save();
+      assert((await detail(j, 'other')).error);
+      assert((await detail(j, 'engineer', 'public')).error);
+      grant.channels = ['wrong'];
+      save();
+      assert((await detail(j)).error);
+      grant.channels = ['#ops-db'];
+      save();
+      const d = await detail(j);
+      assert.equal(d.recipientId, 'engineer');
+      assert.match(d.text, /fs\.log:1/);
+      assert.equal(d.visibility, 'private');
+      assert(!(await detail({ id: 'JOB-NOT-FOUND' })).text);
+      await api('config', { restrictedChannels: [] });
     });
     await check('手动七源与通用取证', async () => {
       base = await diagnose('device=A17 启动停滞', files);
@@ -340,7 +515,11 @@ else if (cmd === 'doctor') {
     node: process.version,
     profile: JSON.parse(read(path.join(root, 'profiles/default/profile.json'))).name,
   });
-  assert(exe && (Number(process.versions.node.split('.')[0]) > 20 || /^20\.(?:19|[2-9]\d)\./.test(process.versions.node)));
+  assert(
+    exe &&
+      (Number(process.versions.node.split('.')[0]) > 20 ||
+        /^20\.(?:19|[2-9]\d)\./.test(process.versions.node)),
+  );
 } else if (cmd === 'validate') {
   console.log(await studio('validate', { profile: JSON.parse(read(arg)) }));
 } else if (cmd === 'score') await score();

@@ -153,10 +153,59 @@ dialog.studio::backdrop {
   border-left: 3px solid var(--accent);
   background: linear-gradient(95deg, var(--accent-soft), transparent 65%), var(--panel);
 }
-.ev-list {
-  max-height: 265px;
-  overflow: auto;
+.brief-preview {
+  margin: 12px 0;
+  border-left: 3px solid var(--ok);
 }
+.brief-preview span {
+  margin-left: 12px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.brief-preview p {
+  margin: 8px 0;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.brief-preview small {
+  color: var(--text-3);
+}
+.diagnosis,
+.brief-preview,
+.ph__text h1 {
+  overflow-wrap: anywhere;
+}
+.ev-list {
+  min-width: 0;
+}
+.ev-list pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: none;
+}
+.ev-list details[open] {
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 4px 8px 10px;
+}
+.app__main {
+  scrollbar-gutter: stable;
+}
+.evlog {
+  scrollbar-gutter: stable;
+}
+.detail-meta .tag {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1150px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ev-list summary {
   font-size: 13px;
   cursor: pointer;

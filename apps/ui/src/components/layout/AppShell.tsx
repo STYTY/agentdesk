@@ -50,7 +50,7 @@ export function AppShell() {
       unReady?.();
     };
   }, [navigate]);
-  const blockedCount = jobs.filter((j) => j.state === 'blocked').length;
+  const blockedCount = jobsData?.counts.blocked ?? 0;
 
   const poolBusy = system?.pool.filter((s) => s.state === 'busy').length ?? 0;
   const poolCapacity = system?.pool.length ?? 4;

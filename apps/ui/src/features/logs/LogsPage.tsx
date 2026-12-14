@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
@@ -38,9 +38,28 @@ export function LogsPage() {
   const [tab, setTab] = useState<Tab>('structured');
   const [rawFile, setRawFile] = useState<string | null>(null);
 
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState(0);
+  const [height, setHeight] = useState(window.innerHeight);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(term), 200);
+    return () => clearTimeout(t);
+  }, [term]);
+  useEffect(() => {
+    setScroll(0);
+    viewport.current?.scrollTo(0, 0);
+  }, [query, level, tab]);
+  useEffect(() => {
+    const resize = () => setHeight(window.innerHeight);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
   const logs = useQuery({
-    queryKey: ['logs', level, term],
-    queryFn: () => fetchLogs({ level, q: term, limit: 300 }),
+    queryKey: ['logs', level, query],
+    queryFn: () => fetchLogs({ level, q: query, limit: 300 }),
+    enabled: tab === 'structured',
     refetchInterval: 2000,
     staleTime: 1000,
   });
@@ -73,6 +92,10 @@ export function LogsPage() {
   });
 
   const items: LogRecord[] = logs.data?.items ?? [];
+  const start = Math.max(
+    0,
+    Math.floor(Math.min(scroll, Math.max(0, items.length * 28 - height + 300)) / 28) - 6,
+  );
   const currentLevel = logs.data?.level ?? 'info';
 
   return (
@@ -80,8 +103,7 @@ export function LogsPage() {
       <div className="ph">
         <div className="ph__text">
           <h1>运行日志</h1>
-          <p>
-            查看结构化事件或原始日志，点击任务编号可追溯诊断。</p>
+          <p>查看结构化事件或原始日志，点击任务编号可追溯诊断。</p>
         </div>
         <div className="ph__actions">
           <span className="meta-sm">级别</span>
@@ -103,7 +125,10 @@ export function LogsPage() {
 
       <div className="toolbar">
         <div className="chips">
-          <button className={`tab${tab === 'structured' ? ' tab--on' : ''}`} onClick={() => setTab('structured')}>
+          <button
+            className={`tab${tab === 'structured' ? ' tab--on' : ''}`}
+            onClick={() => setTab('structured')}
+          >
             结构化
           </button>
           <button className={`tab${tab === 'raw' ? ' tab--on' : ''}`} onClick={() => setTab('raw')}>
@@ -180,38 +205,50 @@ export function LogsPage() {
           ) : items.length === 0 ? (
             <Empty icon="terminal" title="没有匹配的日志" hint="换个级别或清空搜索" />
           ) : (
-            <div className="evlog" style={{ maxHeight: 'calc(100vh - 300px)' }}>
-              {items.map((r, i) => (
-                <div className="ev" key={`${r.at}-${i}`}>
-                  <span className="ev__t">{formatClock(r.at)}</span>
-                  <span
-                    className={`ev__lv ev__lv--${r.level}`}
-                    style={{ color: LEVEL_TONE[r.level] }}
+            <div
+              ref={viewport}
+              onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+              className="evlog"
+              style={{ maxHeight: 'calc(100vh - 300px)' }}
+            >
+              <div
+                style={{
+                  height: items.length * 28,
+                  paddingTop: Math.min(start, items.length) * 28,
+                  boxSizing: 'border-box',
+                }}
+              >
+                {items.slice(start, start + Math.ceil(height / 28) + 12).map((r, i) => (
+                  <div
+                    className="ev"
+                    style={{ height: 28, boxSizing: 'border-box' }}
+                    key={`${r.at}-${i}`}
                   >
-                    {r.level.toUpperCase()}
-                  </span>
-                  <span className="ev__lv" style={{ color: 'var(--text-4)', width: 76 }}>
-                    {r.target}
-                  </span>
-                  {r.jobId && (
-                    <button
-                      className="tag tag--link"
-                      style={{ marginRight: 6, flex: 'none', fontFamily: 'var(--font-mono)' }}
-                      title={
-                        r.sessionId
-                          ? `打开 ${r.jobId}（会话 ${r.sessionId}）`
-                          : `打开 ${r.jobId}`
-                      }
-                      onClick={() => navigate(`/jobs/${r.jobId}`)}
-                    >
-                      {r.jobId}
-                    </button>
-                  )}
-                  <span className="ev__m" title={r.fields ? JSON.stringify(r.fields) : r.msg}>
-                    {r.msg}
-                  </span>
-                </div>
-              ))}
+                    <span className="ev__t">{formatClock(r.at)}</span>
+                    <span className={`ev__lv ev__lv--${r.level}`} style={{ color: LEVEL_TONE[r.level] }}>
+                      {r.level.toUpperCase()}
+                    </span>
+                    <span className="ev__lv" style={{ color: 'var(--text-4)', width: 76 }}>
+                      {r.target}
+                    </span>
+                    {r.jobId && (
+                      <button
+                        className="tag tag--link"
+                        style={{ marginRight: 6, flex: 'none', fontFamily: 'var(--font-mono)' }}
+                        title={
+                          r.sessionId ? `打开 ${r.jobId}（会话 ${r.sessionId}）` : `打开 ${r.jobId}`
+                        }
+                        onClick={() => navigate(`/jobs/${r.jobId}`)}
+                      >
+                        {r.jobId}
+                      </button>
+                    )}
+                    <span className="ev__m" title={r.fields ? JSON.stringify(r.fields) : r.msg}>
+                      {r.msg}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -220,11 +257,7 @@ export function LogsPage() {
           <CardHeader
             title={rawFile ?? 'agentdesk.jsonl'}
             sub={rawFile ? '历史轮转文件（只读）' : '实时尾随'}
-            right={
-              <span className="meta-sm">
-                {tail.data ? tail.data.split('\n').length : 0} 行
-              </span>
-            }
+            right={<span className="meta-sm">{tail.data ? tail.data.split('\n').length : 0} 行</span>}
           />
           <pre
             style={{
@@ -248,7 +281,9 @@ export function LogsPage() {
         <div className="stat">
           <div className="stat__k">日志目录</div>
           <div className="stat__v" style={{ fontSize: 14, fontWeight: 500 }}>
-            <span className="mono log-directory" title={files.data?.dir}>{files.data?.dir ?? '-'}</span>
+            <span className="mono log-directory" title={files.data?.dir}>
+              {files.data?.dir ?? '-'}
+            </span>
           </div>
           <div className="stat__d">
             {files.data?.files.length ?? 0} 个文件 · 轮转保留{' '}
@@ -286,5 +321,3 @@ export function LogsPage() {
     </div>
   );
 }
-
-

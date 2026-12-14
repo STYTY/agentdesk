@@ -60,8 +60,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /* ── jobs ──────────────────────────────────────────────────────── */
 
-export function fetchJobs(params: { state?: string; q?: string } = {}): Promise<JobsResponse> {
+export function fetchJobs(params: { state?: string; q?: string; incident?: string; page?: number } = {}): Promise<JobsResponse> {
   const sp = new URLSearchParams();
+  sp.set('limit','50');
+  sp.set('offset',String((params.page ?? 0)*50));
+  if(params.incident) sp.set('incident',params.incident);
   if (params.state && params.state !== 'all') sp.set('state', params.state);
   if (params.q) sp.set('q', params.q);
   const qs = sp.toString();

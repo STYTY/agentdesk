@@ -1,5 +1,5 @@
 import { Manual } from '@/features/studio/Studio';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
@@ -33,42 +33,36 @@ export function JobsPage() {
   const [params, setParams] = useSearchParams();
   const incident = params.get('incident');
 
-  const { data, isLoading, isError, refetch, isFetching } = useJobsQuery();
+  const [page, setPage] = useState(0);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(term.trim()), 200);
+    return () => clearTimeout(t);
+  }, [term]);
+  useEffect(() => setPage(0), [filter, query, incident]);
+  const { data, isLoading, isError, refetch, isFetching } = useJobsQuery(
+    page,
+    filter,
+    query,
+    incident ?? '',
+  );
   const { data: metrics } = useMetricsQuery();
   const sendDemo = useSendDemo();
-
-  const jobs = data?.jobs ?? [];
-
-  const counts = useMemo(() => {
-    const acc: Record<string, number> = { all: jobs.length };
-    for (const j of jobs) acc[j.state] = (acc[j.state] ?? 0) + 1;
-    return acc;
-  }, [jobs]);
+  const rows = data?.jobs ?? [];
+  const total = data?.total ?? 0;
+  const counts = data?.counts ?? {};
+  const current = page;
+  useEffect(() => {
+    if (data && page > 0 && page * 50 >= total) setPage(Math.max(0, Math.ceil(total / 50) - 1));
+  }, [data, page, total]);
+  const runningCount = counts.running ?? 0;
+  const blockedCount = counts.blocked ?? 0;
 
   const chips: ChipItem[] = FILTERS.map((f) => ({
     value: f.value,
     label: f.label,
     count: counts[f.value] ?? 0,
   }));
-
-  const rows = useMemo(() => {
-    const q = term.trim().toLowerCase();
-    return jobs.filter((j) => {
-      if (incident && j.incidentId !== incident) return false;
-      if (filter !== 'all' && j.state !== filter) return false;
-      if (!q) return true;
-      return [j.id, j.question, j.channel, j.requester.name, j.trigger.label]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [jobs, filter, term, incident]);
-
-  const [page,setPage]=useState(0);
-  useEffect(()=>setPage(0),[filter,term,incident]);
-  const current=Math.min(page,Math.max(0,Math.ceil(rows.length/50)-1));
-  const runningCount = jobs.filter((j) => j.state === 'running').length;
-  const blockedCount = jobs.filter((j) => j.state === 'blocked').length;
 
   return (
     <div className="page">
@@ -92,7 +86,7 @@ export function JobsPage() {
           >
             {sendDemo.isPending ? '发送中…' : '模拟消息'}
           </Button>
-          <Manual/>
+          <Manual />
         </div>
       </div>
 
@@ -107,7 +101,7 @@ export function JobsPage() {
         <StatCard
           label="进行中"
           value={runningCount}
-          unit={`/ ${metrics?.capacity??"—"} 槽位`}
+          unit={`/ ${metrics?.capacity ?? '—'} 槽位`}
           detail={<span>队列 {counts.queued ?? 0} 个等待</span>}
           tone="ok"
           icon="cpu"
@@ -196,7 +190,7 @@ export function JobsPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.slice(current*50,current*50+50).map((j: Job) => (
+              {rows.map((j: Job) => (
                 <tr
                   key={j.id}
                   className="is-clickable"
@@ -223,7 +217,11 @@ export function JobsPage() {
                       </span>
                     )}
                     {j.visibility !== 'channel' && (
-                      <span className="tag tag--manual" style={{ marginRight: 6 }} title="结论仅发送给提问者">
+                      <span
+                        className="tag tag--manual"
+                        style={{ marginRight: 6 }}
+                        title="结论仅发送给提问者"
+                      >
                         仅提问者
                       </span>
                     )}
@@ -252,11 +250,17 @@ export function JobsPage() {
           </table>
         )}
       </div>
-      {rows.length>50&&<div className="toolbar" style={{marginTop:12}}>
-        <Button disabled={!current} onClick={()=>setPage(current-1)}>上一页</Button>
-        {current+1} / {Math.ceil(rows.length/50)} · 共 {rows.length} 条
-        <Button disabled={(current+1)*50>=rows.length} onClick={()=>setPage(current+1)}>下一页</Button>
-      </div>}
+      {total > 50 && (
+        <div className="toolbar" style={{ marginTop: 12 }}>
+          <Button disabled={!current} onClick={() => setPage(current - 1)}>
+            上一页
+          </Button>
+          {current + 1} / {Math.ceil(total / 50)} · 共 {total} 条
+          <Button disabled={(current + 1) * 50 >= total} onClick={() => setPage(current + 1)}>
+            下一页
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -278,6 +282,3 @@ function PolicyCell({ job }: { job: Job }) {
     </span>
   );
 }
-
-
-

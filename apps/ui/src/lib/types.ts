@@ -333,6 +333,7 @@ export interface DryRunResult {
 /* ── metrics ───────────────────────────────────────────────────── */
 
 export interface Metrics {
+  scanner?: {reading:number;waiting:number;cached:number;cacheBytes:number};
   capacity?: number;
   range: string;
   totals: {
@@ -409,11 +410,13 @@ export interface SystemInfo {
 /* ── envelopes ─────────────────────────────────────────────────── */
 
 export interface JobsResponse {
+  counts: Record<string,number>;
   jobs: Job[];
   total: number;
 }
 
 export interface JobDetailResponse {
+  brief?: string;
   job: Job;
   events: JobEvent[];
   decisions: PolicyDecision[];

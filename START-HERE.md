@@ -1,5 +1,8 @@
 # AgentDesk · Windows x64 交付版
 
+**本轮交接优先阅读 [现场适配任务书](docs/site-adaptation.md)。** 包含解析产物、内部私信、外发边界、性能回放及回退步骤。
+
+
 用于把聊天求助或手工提交的日志整理成可追溯的诊断线索。桌面端为 Tauri + React，引擎用 Rust 和 SQLite。首次打开默认浅色。先看 [界面验收](docs/ui-audit.md)、[实现与测试记录](docs/acceptance.md)，交给其他 Agent 时连同整个 ZIP 和 [任务说明](AGENTS.md) 一起给。
 
 ## 十分钟体验
@@ -15,6 +18,10 @@ node scripts/site.mjs verify
 3. 双击 Start-AgentDesk.cmd。未设置 AGENTDESK_WORKSPACE 时工作区位于 %LOCALAPPDATA%\AgentDesk-Site\workspace。直接双击 bin 下的程序可能使用不同的工作区。打开「Agent 与 MCP」明确选「本地规则」，尤其在已经安装 OpenCode 的机器上。检查设置中回传地址、命令、代码仓路径，先仅用样例。
 4. 选择「诊断任务 → 手动诊断」，输入「启动停滞 device=A17」，全选 eval/data/site 中七个 .log 文件。打开详情应看到七类来源，点 DEBUG 应只剩两行。也可点击「模拟消息」走聊天入口。实际聊天平台需另接消息适配器。
 5. 在详情提交实际原因，在「案例知识库」审核，选「参与诊断」后用相似问题检索。切换到「仅观察」对照。现场接入从 [接入指南](docs/handoff.md) 继续。
+
+## 大日志
+
+超过 8 MiB 自动分块扫描。单文件上传上限 1 GiB，更大文件可放进工作区 logs 目录后填写相对文件名。详见 [使用与限制](docs/large-logs.md)。
 
 ## 源码和设计稿
 

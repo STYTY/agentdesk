@@ -112,7 +112,7 @@ export function MetricsPage() {
           icon="shield"
         />
         <StatCard
-          label={"近 "+range+" 已记录成本"}
+          label={'近 ' + range + ' 已记录成本'}
           value={`$${data.totals.costUsd.toFixed(1)}`}
           detail={<span>均 ${data.totals.costPerRun.toFixed(3)} / 次</span>}
           tone="warn"
@@ -120,6 +120,17 @@ export function MetricsPage() {
         />
       </div>
 
+      {data.scanner && (
+        <Card>
+          <CardHeader title="日志扫描与缓存" sub="当前引擎 · 随看板刷新" />
+          <div className="card__b studio-row">
+            <span>读取中 {data.scanner.reading} / 4</span>
+            <span>等待读取 {data.scanner.waiting}</span>
+            <span>缓存 {data.scanner.cached} 份</span>
+            <span>样本占用 {(data.scanner.cacheBytes / 1048576).toFixed(1)} / 32 MiB</span>
+          </div>
+        </Card>
+      )}
       <div className="m-grid m-grid--2">
         <Card>
           <CardHeader title="每日触发量" sub="按北京时间统计" />

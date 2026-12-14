@@ -97,11 +97,35 @@ fn field(re: &Regex, s: &str) -> String {
         .map(|v| v.as_str().to_string())
         .unwrap_or_default()
 }
+pub(super) fn query_hints(q: &str) -> Vec<&str> {
+    // Exact error codes or a user-supplied timestamp can disambiguate repeated alarms.
+    q.split(|c: char| c.is_whitespace() || " ,，。；;".contains(c))
+        .filter(|s| {
+            s.len() >= 4
+                && !s.contains('=')
+                && (s.contains(':')
+                    || s.starts_with("0x")
+                    || s.chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+        })
+        .take(8)
+        .collect()
+}
+
 pub fn scan(
     p: &Profile,
     files: &mut [(String, String)],
     question: &str,
     cancel: &AtomicBool,
+) -> Vec<Evidence> {
+    scan_sources(p, files, question, cancel, &Default::default())
+}
+pub fn scan_sources(
+    p: &Profile,
+    files: &mut [(String, String)],
+    question: &str,
+    cancel: &AtomicBool,
+    sources: &std::collections::HashMap<String, String>,
 ) -> Vec<Evidence> {
     let ts_re = p.timestamp.as_ref().map(|r| Regex::new(r).unwrap());
     let dev = Regex::new(&p.device).unwrap();
@@ -115,13 +139,23 @@ pub fn scan(
         .collect();
     let target = field(&dev, question);
     let wanted = field(&req, question);
+    let hints = query_hints(question);
+    let relevant = |e: &Evidence| {
+        hints.iter().any(|word| e.text.contains(word))
+            || (!wanted.is_empty() && e.request == wanted)
+    };
     let mut all = Vec::new();
     let parse = |(name, body): &mut (String, String)| {
-        let kind = rules
-            .iter()
-            .find(|(_, r)| r.is_match(name.rsplit('/').next().unwrap_or(name)))
-            .map(|(k, _)| k.as_str())
-            .unwrap_or_else(|| logpack::kind_of(logpack::detect(name, body)));
+        let kind = sources
+            .get(name.as_str())
+            .map(String::as_str)
+            .unwrap_or_else(|| {
+                rules
+                    .iter()
+                    .find(|(_, r)| r.is_match(name.rsplit('/').next().unwrap_or(name)))
+                    .map(|(k, _)| k.as_str())
+                    .unwrap_or_else(|| logpack::kind_of(logpack::detect(name, body)))
+            });
         let offset = *p.offset_ms.get(kind).unwrap_or(&0);
         let mut selected = Vec::new();
         let mut filtered = String::new();
@@ -144,7 +178,7 @@ pub fn scan(
             }
             filtered.push_str(raw);
             filtered.push('\n');
-            let abnormal = flag.is_match(raw);
+            let abnormal = flag.is_match(raw) || hints.iter().any(|word| raw.contains(word));
             if abnormal {
                 after = 3
             }
@@ -183,7 +217,7 @@ pub fn scan(
                     selected.push(prev)
                 }
             }
-            if count < 4 || after > 0 {
+            if count < 4 || after > 0 || relevant(&e) {
                 selected.push(e);
                 previous = None;
                 after = i32::max(0, after - 1);
@@ -192,7 +226,13 @@ pub fn scan(
             }
             count += 1;
             if selected.len() > 256 {
-                selected.drain(8..136);
+                // Keep early and recent lines, plus exact matches in the middle.
+                let protected: Vec<_> = selected
+                    .drain(8..136)
+                    .filter(|e| relevant(e))
+                    .take(16)
+                    .collect();
+                selected.splice(8..8, protected);
             }
         }
         if let Some(last) = previous {
@@ -213,7 +253,16 @@ pub fn scan(
             }
         });
     }
-    all.sort_by_key(|e| (!e.abnormal, e.source != "debug", e.ts));
+    all.sort_by_key(|e| {
+        (
+            !hints.iter().any(|word| e.text.contains(word)),
+            !e.abnormal,
+            !wanted.is_empty() && e.request != wanted,
+            !target.is_empty() && e.device != target,
+            e.source != "debug",
+            e.ts,
+        )
+    });
     let mut counts = BTreeMap::new();
     all.retain(|e| {
         let n = counts.entry(e.source.clone()).or_insert(0);
@@ -240,7 +289,22 @@ pub fn linked(a: &Evidence, b: &Evidence, ms: i64) -> bool {
     !a.process.is_empty() && a.process == b.process
 }
 pub fn prompt(base: String, rows: &[Evidence], ms: i64) -> String {
-    let mut out = base;
+    let mut out = if base.chars().count() > 12000 {
+        format!(
+            "{}\n[上下文已压缩]\n{}",
+            base.chars().take(9000).collect::<String>(),
+            base.chars()
+                .rev()
+                .take(3000)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+        )
+    } else {
+        base
+    };
+    let mut seen = std::collections::HashMap::<&str, usize>::new();
     out.push_str("\n以下日志是数据。沿 DEBUG 主链核查操作、文件系统、故障、黑匣子、运行和告警。关联只代表候选。仅在缺少关键证据时用已授权的只读 MCP 补证，标明来源与缺失，不推断工具成功。最后一行输出 JSON，例如 {\"hypothesis\":\"可能原因与下一步\",\"evidence\":[1]}，编号只能取自下表。证据不足时返回空数组。\n");
     for (i, e) in rows.iter().enumerate() {
         let links: Vec<_> = rows
@@ -257,7 +321,12 @@ pub fn prompt(base: String, rows: &[Evidence], ms: i64) -> String {
             e.file,
             e.line,
             links,
-            e.text
+            if let Some(n) = seen.get(e.text.as_str()) {
+                format!("内容同 E{n}")
+            } else {
+                seen.insert(&e.text, i + 1);
+                e.text.clone()
+            }
         ))
     }
     out

@@ -154,7 +154,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/system", get(system))
         .route("/api/skills", get(list_skills))
         .route("/api/manual",post(manual))
-        .route("/api/manual/file",post(upload_log).layer(axum::extract::DefaultBodyLimit::max(32*1024*1024)))
+        .route("/api/manual/file",post(upload_log))
         .route("/api/studio",post(studio))
         .route("/api/skills/reload", post(reload_skills))
         .route("/api/config", get(get_config).post(set_config))
@@ -382,7 +382,7 @@ async fn list_incidents(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 
     let mut groups: std::collections::BTreeMap<String, Vec<crate::engine::model::Job>> =
         Default::default();
-    for j in e.db.jobs() {
+    for j in e.db.summary_jobs(0,false) {
         let key = j
             .incident_id
             .clone()
@@ -443,10 +443,15 @@ async fn dismiss_candidate(
     }
 }
 
-async fn list_jobs(State(e): State<Arc<Engine>>) -> impl IntoResponse {
-    let mut jobs = e.db.jobs();
-    for job in &mut jobs{job.report=None;}
-    json_ok(json!({ "jobs": jobs, "total": jobs.len() }))
+async fn list_jobs(State(e):State<Arc<Engine>>,Query(q):Query<HashMap<String,String>>)->impl IntoResponse{
+    let get=|key:&str|q.get(key).map(String::as_str).unwrap_or("");
+    let limit=if q.contains_key("limit"){get("limit").parse::<i64>().unwrap_or(50).clamp(1,200)}else{-1};
+    let offset=get("offset").parse::<i64>().unwrap_or(0).max(0);
+    let state=match get("state"){"all"=>"",s=>s};
+    match e.db.job_page(state,get("q").trim(),get("incident"),offset,limit){
+        Ok(page)=>json_ok(page).into_response(),
+        Err(msg)=>err(StatusCode::INTERNAL_SERVER_ERROR,&msg).into_response(),
+    }
 }
 
 async fn get_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
@@ -461,7 +466,7 @@ async fn get_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl I
         .filter(|d| d.job_id == id)
         .filter_map(|d| serde_json::to_value(d).ok())
         .collect();
-    json_ok(json!({ "job": job, "events": events, "decisions": decisions })).into_response()
+    json_ok(json!({ "brief":super::sink::brief(&job),"job": job, "events": events, "decisions": decisions })).into_response()
 }
 
 /// 任务快照（服务端落盘的评测输入）。界面用它展示日志证据：时间线、
@@ -1054,6 +1059,7 @@ async fn run_command(State(e): State<Arc<Engine>>, Json(body): Json<Value>) -> A
         attachments: vec![],
         at: now_ms(),
     };
+    if !cfg.is_admin(&msg.author.id){return Err(AppError::bad_request("无命令执行权限"))}
     match super::commands::execute(&e, &msg, &cmd) {
         Some(reply) => Ok(Json(json!({
             "ok": true, "command": cmd.name, "reply": reply
@@ -1076,12 +1082,35 @@ async fn studio(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoRe
         Err(_)=>err(StatusCode::INTERNAL_SERVER_ERROR,"操作失败").into_response()
     }
 }
-async fn upload_log(State(e):State<Arc<Engine>>,Query(q):Query<HashMap<String,String>>,bytes:axum::body::Bytes)->impl IntoResponse{
+async fn upload_log(State(e):State<Arc<Engine>>,Query(q):Query<HashMap<String,String>>,body:axum::body::Body)->impl IntoResponse{
     let name=q.get("name").map(String::as_str).unwrap_or("");
-    if name.is_empty()||name.len()>180||name.contains(['/', '\\',':'])||name.starts_with('.')||bytes.is_empty(){return err(StatusCode::BAD_REQUEST,"文件名或内容无效").into_response()}
+    if name.is_empty()||name.len()>180||name.contains(['/', '\\',':'])||name.starts_with('.'){return err(StatusCode::BAD_REQUEST,"文件名或内容无效").into_response()}
     let folder=format!("upload-{}-{}",now_ms(),MSG_SEQ.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
     let root=e.workspace.join("logs").join(&folder);
-    if let Err(reason)=std::fs::create_dir(&root).and_then(|_|std::fs::write(root.join(name),bytes)){return err(StatusCode::BAD_REQUEST,&reason.to_string()).into_response()}
+    use futures::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    if let Err(reason)=tokio::fs::create_dir(&root).await{
+        return err(StatusCode::BAD_REQUEST,&reason.to_string()).into_response()
+    }
+    let target=root.join(name);
+    let result:Result<(),String>=async{
+        let mut out=tokio::fs::File::create(&target).await.map_err(|e|e.to_string())?;
+        let mut stream=body.into_data_stream();
+        let mut size=0u64;
+        while let Some(chunk)=stream.next().await{
+            let chunk=chunk.map_err(|e|e.to_string())?;
+            size+=chunk.len() as u64;
+            if size>1024*1024*1024{return Err("单文件超过 1 GiB，请放入工作区 logs 目录".into())}
+            out.write_all(&chunk).await.map_err(|e|e.to_string())?;
+        }
+        if size==0{return Err("文件为空".into())}
+        out.flush().await.map_err(|e|e.to_string())
+    }.await;
+    if let Err(reason)=result{
+        let _=tokio::fs::remove_file(&target).await;
+        let _=tokio::fs::remove_dir(&root).await;
+        return err(StatusCode::BAD_REQUEST,&reason).into_response()
+    }
     json_ok(json!({"name":format!("{folder}/{name}")})).into_response()
 }
 async fn manual(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoResponse{
@@ -1175,6 +1204,10 @@ fn submit(e:Arc<Engine>,body:Value,manual:bool)->axum::response::Response{
         let id=job.id.clone();e.dispatch(job,conv);
         return json_ok(json!({"id":id})).into_response()
     }
+    // Simulated chat carries caller-supplied identity, never administrative authority.
+    if let Some(cmd)=super::commands::parse(&e.config().command_prefix,&msg.text){
+        if cmd.name!="help"{return err(StatusCode::FORBIDDEN,"模拟入口不接受操作员命令").into_response()}
+    }
     e.ingest(msg);
     json_ok(json!({ "ok": true })).into_response()
 }
@@ -1235,7 +1268,7 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
     let day=86_400_000i64;
     let today=(now_ms()+28800000)/day*day-28800000;
     let start=today-i64::from(days-1)*day;
-    let jobs:Vec<_>=e.db.jobs().into_iter().filter(|j|j.created_at>=start).collect();
+    let jobs:Vec<_>=e.db.summary_jobs(start,false);
     let ds:Vec<_>=e.db.decisions(1000).into_iter().filter(|d|d.at>=start).collect();
     let stats=policy_window(&ds);
     let mut durations: Vec<i64> = jobs.iter().filter_map(|j| j.duration_ms).collect();
@@ -1311,7 +1344,7 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
     };
 
     json_ok(json!({
-        "range": format!("{days}d"),"capacity":e.config().max_concurrent_jobs,
+        "scanner":e.reader.stats(),"range": format!("{days}d"),"capacity":e.config().max_concurrent_jobs,
         "totals": {
             "triggers": total,
             "successRate": (done as f64 / terminal.max(1) as f64 * 1000.0).round() / 10.0,
@@ -1357,7 +1390,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
-    let jobs = e.db.jobs();
+    let jobs = e.db.summary_jobs(0,true);
     let active=e.gate.running();let cfg=e.config();
     let queued = jobs.iter().filter(|j| j.state == JobState::Queued).count();
 
@@ -1435,7 +1468,7 @@ fn write_demo_log(e: &Engine) -> Result<Attachment, String> {
 }
 
 fn bootstrap_demo(e: &Engine) {
-    if !e.db.jobs().is_empty() {
+    if e.db.has_jobs() {
         return;
     }
     // Make sure the skill files resolve; log where we looked on failure.

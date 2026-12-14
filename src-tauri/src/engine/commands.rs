@@ -55,6 +55,7 @@ pub fn parse(prefix: &str, text: &str) -> Option<Command> {
 pub fn names() -> Vec<&'static str> {
     vec![
         "help",
+        "detail",
         "status",
         "jobs",
         "blocked",
@@ -83,11 +84,15 @@ fn fmt_age(ms: i64) -> String {
 /// Execute a command. `None` means "not a command I know" (caller falls through).
 pub fn execute(engine: &Arc<Engine>, msg: &ChatMessage, cmd: &Command) -> Option<String> {
     let cfg = engine.config();
-    let jobs = engine.db.jobs();
+    if cmd.name == "detail" {
+        return Some("详情仅限已授权的内部私信入口。".into());
+    }
+    let jobs = engine.db.summary_jobs(0, false);
 
     let reply = match cmd.name.as_str() {
         "help" => format!(
             "可用命令（前缀 `{}`）：\n\
+             /detail 任务号    仅限授权内部私信入口\n\
              /status          引擎与队列概况\n\
              /jobs [n]        最近 n 个任务\n\
              /blocked         被策略拦截、需要人工的任务\n\
@@ -127,7 +132,11 @@ pub fn execute(engine: &Arc<Engine>, msg: &ChatMessage, cmd: &Command) -> Option
                  对话聚合 {} 个（{} 条待处理）· 去抖 {}ms\n\
                  累计裁决 {} 条 · 最慢 {:.2}ms · 人工介入 0\n\
                  已运行 {}",
-                if cfg.paused { "⏸ 已暂停" } else { "▶ 运行中" },
+                if cfg.paused {
+                    "⏸ 已暂停"
+                } else {
+                    "▶ 运行中"
+                },
                 running,
                 queued,
                 blocked,
@@ -163,9 +172,7 @@ pub fn execute(engine: &Arc<Engine>, msg: &ChatMessage, cmd: &Command) -> Option
                         j.state.as_str(),
                         j.channel,
                         j.skill_id.clone().unwrap_or_else(|| "-".into()),
-                        j.verdict
-                            .clone()
-                            .unwrap_or_else(|| j.question.chars().take(24).collect())
+                        super::sink::brief(j)
                     ));
                 }
                 out
@@ -186,7 +193,7 @@ pub fn execute(engine: &Arc<Engine>, msg: &ChatMessage, cmd: &Command) -> Option
                         "`{}` {} · {}\n",
                         j.id,
                         j.channel,
-                        j.verdict.clone().unwrap_or_else(|| "-".into())
+                        super::sink::brief(j)
                     ));
                 }
                 out
@@ -229,7 +236,12 @@ pub fn execute(engine: &Arc<Engine>, msg: &ChatMessage, cmd: &Command) -> Option
                         s.id,
                         s.name,
                         s.steps.len(),
-                        s.matches.iter().take(4).cloned().collect::<Vec<_>>().join("/")
+                        s.matches
+                            .iter()
+                            .take(4)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("/")
                     ));
                 }
                 out

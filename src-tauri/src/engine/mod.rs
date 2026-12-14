@@ -5,6 +5,8 @@ pub mod access;
 pub mod acp;
 pub mod acp_probe;
 pub mod attachment;
+mod bundle;
+mod private_reply;
 pub mod commands;
 pub mod config;
 pub mod context;
@@ -116,6 +118,8 @@ pub struct Engine {
     pub captures: Mutex<HashMap<String, snapshot::Capture>>,
     /// 历史诊断库（弱监督先验）：只读检索，不产出结论
     pub history: RwLock<history::History>,
+    batch_gate:gate::Gate,
+    reader:bundle::Reader,
     pub studio_lock:Mutex<()>,
     /// 被聊天白名单拦下的消息数（健康检查里可见）
     pub whitelist_denied: std::sync::atomic::AtomicU64,
@@ -221,6 +225,8 @@ impl Engine {
             job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
             history: RwLock::new(history::History::empty()),
+            batch_gate:gate::Gate::new(),
+            reader:bundle::Reader::new(),
             studio_lock:Mutex::new(()),
             whitelist_denied: std::sync::atomic::AtomicU64::new(0),
             gate: gate::Gate::new(),
@@ -845,6 +851,7 @@ impl Engine {
         let final_state = match self.run_turn(&job_id, &conv, &cancel) {
             Ok(state) => state,
             Err(e) => {
+                self.patch_job(&job_id, |job| job.verdict=Some(format!("诊断中断：{e}")));
                 self.emit(&job_id, ev_notice("redirect", format!("诊断中断：{e}")));
                 *self.last_error.lock().unwrap() = Some(e);
                 JobState::Failed
@@ -912,39 +919,53 @@ impl Engine {
         cancel: &AtomicBool,
     ) -> Result<JobState, String> {
         /* 1. attachments → parsed facts */
-        let mut log_text = String::new();
         let mut log_name = String::new();
         let mut files: Vec<(String, String)> = Vec::new();
 
-        let mut truncated=std::collections::HashSet::new();
-        let mut unreadable: Vec<String> = Vec::new();
-        for att in &conv.attachments() {
-            // 路径校验：只允许 workspace/logs 下的相对路径（防绝对路径/../ 越界）
-            let path = match attachment::resolve_log_path(&self.workspace, &att.path) {
-                Ok(p) => p,
-                Err(e) => {
-                    self.emit(
-                        job_id,
-                        ev_notice("warn", format!("附件 {} 被拒绝：{}", att.name, e)),
-                    );
-                    unreadable.push(format!("{}（{}）", att.name, e));
-                    continue;
+        let profile=site::Profile::load(&self.workspace)?;
+        let question_text=conv.text();
+        let mut maps=std::collections::HashMap::<String,Vec<usize>>::new();
+        let mut large_logs=Vec::new();
+        // Keep concurrent multi-file sample sets bounded, independent of the agent slot count.
+        let batch_slot=if conv.attachments().iter().any(|a|a.name.ends_with(".agentdesk.json")) {
+            loop{
+                if cancel.load(Ordering::Relaxed){return Ok(JobState::Canceled)}
+                if let Some(slot)=self.batch_gate.acquire(2,Duration::from_millis(150)){break Some(slot)}
+            }
+        }else{None};
+        let scan_start=std::time::Instant::now();
+        let plan=bundle::expand(&self.workspace,conv.attachments(),&profile)?;
+        let config_key=serde_json::to_string(&(&profile,&plan.packages)).map_err(|e|e.to_string())?;
+        let mut unreadable=plan.errors;
+        let mut cache_hits=0;
+        let mut input_bytes=0u64;
+        let cap=attachment::MAX_BYTES.min(16*1024*1024/plan.files.len().max(1) as u64);
+        let read=|att:&Attachment| self.reader.read(&self.workspace,att,cap,&profile,&question_text,cancel,&config_key);
+        if !plan.files.is_empty(){
+            self.emit(job_id,ev_notice("info",format!("扫描 {} 个文件，并行上限 {}",plan.files.len(),profile.workers.min(4))));
+        }
+        for chunk in plan.files.chunks(profile.workers.min(4)){
+            if cancel.load(Ordering::Relaxed){return Ok(JobState::Canceled)}
+            let results=std::thread::scope(|scope|{
+                let handles:Vec<_>=chunk.iter().map(|att|scope.spawn(||read(att))).collect();
+                handles.into_iter().map(|h|h.join().unwrap_or_else(|_|Err("扫描线程异常".into()))).collect::<Vec<_>>()
+            });
+            for (att,result) in chunk.iter().zip(results){
+            let (loaded,cached,size)=match result{
+                Ok(result)=>result,
+                Err(_) if cancel.load(Ordering::Relaxed)=>return Ok(JobState::Canceled),
+                Err(reason)=>{
+                    self.emit(job_id,ev_notice("warn",format!("附件 {} 无法读取：{}",att.name,reason)));
+                    unreadable.push(format!("{}（{}）",att.name,reason));
+                    continue
                 }
             };
-            // 编码/大小都在 attachment::load 里处理；失败要显式记录，
-            // 不能让任务悄悄退化成"无日志咨询"。
-            let loaded = match attachment::load(&path) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.emit(
-                        job_id,
-                        ev_notice("warn", format!("附件 {} 无法读取：{}", att.name, e)),
-                    );
-                    unreadable.push(format!("{}（{}）", att.name, e));
-                    continue;
-                }
-            };
-            if !loaded.notes.is_empty(){truncated.insert(att.name.clone());}
+            input_bytes+=size;
+            cache_hits+=usize::from(cached);
+            if !loaded.original.is_empty(){
+                large_logs.push(json!({"file":att.name,"lines":loaded.lines,"selected":loaded.original.len(),"clipped":loaded.clipped}));
+                maps.insert(att.name.clone(),loaded.original);
+            }
             for note in &loaded.notes {
                 self.emit(job_id, ev_notice("warn", note.clone()));
             }
@@ -952,16 +973,13 @@ impl Engine {
             let facts = skills::parse_file(&att.name, &att.path, &content);
             self.emit(job_id, ev_file(&facts));
             self.emit(job_id, ev_state(JobState::Matched));
-            files.push((att.name.clone(), content.clone()));
-            if !log_text.is_empty() {
-                log_text.push('\n');
-            }
-            log_text.push_str(&content);
+            files.push((att.name.clone(),content));
             log_name = att.name.clone();
+            }
         }
 
         // 有附件但一个都读不出来：这是失败，不是"没有日志"。
-        if log_text.is_empty() && !unreadable.is_empty() {
+        if files.is_empty() && !unreadable.is_empty() {
             let reason = format!("附件无法读取：{}", unreadable.join("；"));
             self.patch_job(job_id, |j| {
                 j.state = JobState::Failed;
@@ -986,18 +1004,20 @@ impl Engine {
 
         // No attachment → a consultation, not an incident. Answer from the
         // configured code repos and docs rather than failing to find a log.
-        if log_text.is_empty() {
+        if files.is_empty() {
             return self.run_knowledge(job_id, conv, cancel);
         }
 
 
-        let profile=site::Profile::load(&self.workspace)?;
-        let mut rows=site::scan(&profile,&mut files,&conv.text(),cancel);
+        let original=|name:&str,line:usize|maps.get(name).and_then(|m|m.get(line.saturating_sub(1))).copied().unwrap_or(line);
+        let scan_ms=scan_start.elapsed().as_millis();
+        let parse_start=std::time::Instant::now();
+        let mut rows=site::scan_sources(&profile,&mut files,&conv.text(),cancel,&plan.sources);
         if cancel.load(Ordering::SeqCst){return Ok(JobState::Canceled)}
-        for e in &mut rows{if truncated.contains(&e.file){e.file.push_str("（尾段）")}}
-        log_text=files.iter().map(|(_,c)|c.as_str()).collect::<Vec<_>>().join("\n");
+        for e in &mut rows{e.line=original(&e.file,e.line)}
+        let log_text=files.iter().map(|(_,c)|c.as_str()).collect::<String>();
         let links=rows.iter().enumerate().map(|(i,a)|rows.iter().enumerate().filter(|(j,b)|i!=*j&&site::linked(a,b,profile.window_ms)).map(|(j,_)|j+1).collect::<Vec<_>>()).collect::<Vec<_>>();
-        let mut report=json!({"links":links,"version":1,"profile":profile.name,"evidence":rows,"truncated":truncated,"unreadable":unreadable,"status":"preliminary"});
+        let mut report=json!({"packages":plan.packages,"performance":{"files":files.len(),"cacheHits":cache_hits,"bytes":input_bytes,"scanMs":scan_ms,"parseMs":parse_start.elapsed().as_millis()},"links":links,"version":1,"profile":profile.name,"evidence":rows,"truncated":[],"largeLogs":large_logs,"unreadable":unreadable,"status":"preliminary"});
         self.patch_job(job_id,|j|j.report=Some(report.clone()));
         let reason = format!(
             "识别到 {} 的求助消息，并收到日志 {}（{} 行，{} 条 ERROR / {} 条 WARN）。正在核对跨文件证据。",
@@ -1132,6 +1152,26 @@ impl Engine {
         /* 4.6 证据包：排序后的日志行 + 技能命中 + 知识引用 + 只读工具 */
         let question = conv.text();
         let mut pack = context::build(self, &skill, &question, &log_text, &files);
+        if !maps.is_empty(){
+            if let Some(lp)=&mut pack.logpack{
+                for l in lp.timeline.iter_mut().chain(lp.by_kind.values_mut().flatten()){
+                    l.line=original(&l.src,l.line as usize) as u32;
+                }
+            }
+            for l in &mut pack.log_lines{
+                let mut offset=0;
+                for (name,body) in &files{
+                let len=body.lines().count();
+                    let line=l.line as usize;
+                    if line>offset && line<=offset+len{
+                        l.line=original(name,line-offset) as u32;
+                        l.text=format!("[{}] {}",name,l.text);
+                        break;
+                    }
+                    offset+=len;
+                }
+            }
+        }
         // shadow：记录但不注入；on：注入 prompt 与路由先验（先验已在上面用过）
         if cfg_route.history_mode == "on" && !hist_cases.is_empty() {
             pack.history = hist_cases.clone();
@@ -1168,7 +1208,7 @@ impl Engine {
         let mut facts=Vec::new();
         for f in findings.iter().take(3){
             if let Some((name,line))=files.iter().find_map(|(n,t)|t.lines().position(|l|f.samples.iter().any(|x|!x.is_empty()&&l.trim().starts_with(x))).map(|i|(n,i+1))){
-                facts.push(format!("{}（命中 {} 次，{}{}:{}）",f.message,f.hits,name,if truncated.contains(name){"（尾段）"}else{""},line));
+                facts.push(format!("{}（命中 {} 次，{}:{}）",f.message,f.hits,name,original(name,line)));
             }
         }
         if facts.is_empty(){for e in rows.iter().filter(|e|e.abnormal).take(2){facts.push(format!("{}:{} {}",e.file,e.line,e.text))}}
@@ -1191,6 +1231,7 @@ impl Engine {
             })
             .collect();
 
+        report["actions"]=json!(actions);
         let note = format!(
             "确定性 skill「{}」产出，{} 步规则命中 {} 项；规则命中仅为线索，需复核因果。",
             skill.name,
@@ -1219,6 +1260,8 @@ impl Engine {
         }
 
         /* 5. optional real ACP turn */
+        drop(batch_slot);
+        let agent_start=std::time::Instant::now();
         let acp_ok=is_acp && self.run_acp(job_id,&prompt,&files,profile.timeout_seconds,cancel);
         if cancel.load(Ordering::SeqCst){return Ok(JobState::Canceled)}
         if acp_ok{
@@ -1230,6 +1273,7 @@ impl Engine {
                 report["agent"]=json!(safe);
             }
         }
+        report["performance"]["agentMs"]=json!(agent_start.elapsed().as_millis());
         report["summary"]=json!(root);
         report["status"]=json!("needs_review");
         if is_acp && !acp_ok {
@@ -1685,7 +1729,7 @@ impl Engine {
     /// or the queue, the slot count and the success rate all lie forever.
     pub fn reconcile_orphans(&self) -> usize {
         let mut fixed = 0;
-        for mut job in self.db.jobs() {
+        for mut job in self.db.active_jobs() {
             if !job.state.is_active() {
                 continue;
             }
@@ -1788,7 +1832,8 @@ impl Engine {
 
         /* 1. operator command? handled immediately, never becomes a job */
         if let Some(cmd) = commands::parse(&cfg.command_prefix, &msg.text) {
-            if !cfg.is_admin(&msg.author.id) {
+            if cmd.name=="detail"{self.log("warn","详情命令只接受专用私信入口");return true}
+            if cmd.name!="help" && (cfg.admin_users.is_empty() || !cfg.is_admin(&msg.author.id)) {
                 self.log(
                     "warn",
                     &format!("command /{} denied for {}", cmd.name, msg.author.id),
@@ -1900,6 +1945,7 @@ impl Engine {
 
     /// Poll every enabled chat source once. Returns how many new messages landed.
     pub fn poll_chat_sources(self: &Arc<Self>) -> usize {
+        private_reply::poll(self);
         let cfg = self.config.read().unwrap().clone();
         if cfg.chat_source != ChatSourceKind::Folder {
             return 0;

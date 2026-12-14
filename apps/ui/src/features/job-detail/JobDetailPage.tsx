@@ -4,7 +4,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { JobStateBadge, Pill, RiskBadge, TriggerTag, VerdictPill } from '@/components/ui/Badge';
+import { JobStateBadge, Pill, TriggerTag, VerdictPill } from '@/components/ui/Badge';
 import { Empty, Skeleton } from '@/components/ui/Empty';
 import { EventStream } from '@/components/domain/EventStream';
 import { useJobStream } from './useJobStream';
@@ -109,11 +109,11 @@ export function JobDetailPage() {
     onError: (e: Error) => toast.push('err', e.message),
   });
 
-  const navigate=useNavigate();
+  const navigate = useNavigate();
   const retryMut = useMutation({
     mutationFn: () => retryJob(id as string),
     onSuccess: (next) => {
-      navigate('/jobs/'+next.id);
+      navigate('/jobs/' + next.id);
       toast.push('ok', '保留原始报告，已创建本地重跑任务');
       void qc.invalidateQueries({ queryKey: ['job', id] });
       void qc.invalidateQueries({ queryKey: ['jobs'] });
@@ -196,20 +196,22 @@ export function JobDetailPage() {
 
       <div className="ph" style={{ marginBottom: 14 }}>
         <div className="ph__text">
-          <h1 style={{ fontSize: 16 }}>
-            {job.question}
-          </h1>
+          <h1 style={{ fontSize: 16 }}>{job.question}</h1>
         </div>
         <div className="ph__actions">
           <Button
             icon="copy"
+            disabled={!data?.brief || running}
             onClick={() => {
-              const text = job.verdict || job.question;
-              void navigator.clipboard.writeText(text).then(()=>toast.push('ok','报告已复制'),()=>toast.push('err','复制失败'));
-
+              const text = data?.brief;
+              if (!text) return;
+              void navigator.clipboard.writeText(text).then(
+                () => toast.push('ok', '对外简报已复制'),
+                () => toast.push('err', '复制失败'),
+              );
             }}
           >
-            复制结果
+            复制简报
           </Button>
           {running ? (
             <Button
@@ -280,8 +282,11 @@ export function JobDetailPage() {
         {job.perception && job.perception.attachments.length > 0 && (
           <>
             <span className="detail-meta__sep" />
-            <span className="meta-sm">日志</span>
-            {job.perception.attachments.map((a) => (
+            <span className="meta-sm">
+              日志 {job.perception.attachments.length} 份
+              {job.perception.attachments.length > 5 ? ' · 前 5 份' : ''}
+            </span>
+            {job.perception.attachments.slice(0, 5).map((a) => (
               <span className="tag" key={a.name} title={`${a.lines} 行 · ${a.errors} 条错误`}>
                 {a.name.split('/').pop()} · {a.kind}
               </span>
@@ -321,26 +326,49 @@ export function JobDetailPage() {
       )}
 
       {job.state === 'blocked' && (
-        <div className="banner banner--warn" style={{ borderColor: 'var(--violet-line)', background: 'var(--violet-soft)' }}>
+        <div
+          className="banner banner--warn"
+          style={{ borderColor: 'var(--violet-line)', background: 'var(--violet-soft)' }}
+        >
           <Icon name="shieldAlert" size={16} style={{ color: 'var(--violet)' }} />
           <div className="banner__b">
             {events.some((e) => e.type === 'notice' && e.text.includes('skill')) ? (
               <>
-                <b>没有匹配的技能。</b>当前上下文没有命中任何诊断技能，引擎只返回了原始证据。
-                可在 <code>skills/</code> 里补充规则，或换一种更具体的描述。
+                <b>没有匹配的技能。</b>当前上下文没有命中任何诊断技能，引擎只返回了原始证据。 可在{' '}
+                <code>skills/</code> 里补充规则，或换一种更具体的描述。
               </>
             ) : (
               <>
                 <b>该任务被策略拦截。</b>Agent 已用尽只读路径，所需证据必须通过写操作获得，而
-                <code>never-ask</code> 策略不允许自动放行，也无法转人工确认。已在结论中标注需人工执行的变更。
+                <code>never-ask</code>{' '}
+                策略不允许自动放行，也无法转人工确认。已在结论中标注需人工执行的变更。
               </>
             )}
           </div>
         </div>
       )}
 
-      <EvidencePanel key={job.id} job={job}/>
-      <details className="flow-more"><summary>查看诊断流程与执行分支</summary><DiagnosisFlow job={job} events={events} /></details>
+      <section className="card brief-preview">
+        <div className="card__b">
+          <strong>对外简报预览</strong>
+          <span>
+            {job.trigger.kind === 'manual'
+              ? '手动任务仅本机查看'
+              : job.visibility === 'channel'
+                ? '频道简报'
+                : '仅限提问者'}
+          </span>
+          <p>{data?.brief}</p>
+          <small>
+            授权人员可在内部私信中查询 <code>/detail {job.id}</code>
+          </small>
+        </div>
+      </section>
+      <EvidencePanel key={job.id} job={job} />
+      <details className="flow-more">
+        <summary>查看诊断流程与执行分支</summary>
+        <DiagnosisFlow job={job} events={events} />
+      </details>
 
       {job.state !== 'candidate' && (
         <div style={{ marginBottom: 12 }}>
@@ -363,10 +391,7 @@ export function JobDetailPage() {
             >
               策略裁决 {decisions.length > 0 && `(${decisions.length})`}
             </button>
-            <button
-              className={`tab${tab === 'raw' ? ' tab--on' : ''}`}
-              onClick={() => setTab('raw')}
-            >
+            <button className={`tab${tab === 'raw' ? ' tab--on' : ''}`} onClick={() => setTab('raw')}>
               事件 JSON
             </button>
             <div className="tabs__right">
@@ -514,18 +539,6 @@ export function JobDetailPage() {
               </div>
             </div>
           </div>
-
-          {job.verdict && (
-            <div className="card">
-              <div className="card__h">
-                <h2>结论摘要</h2>
-                {job.severity && <RiskBadge risk={job.severity} />}
-              </div>
-              <div className="card__b" style={{ fontSize: 13.5, lineHeight: 1.7, color: 'var(--text-2)' }}>
-                {job.verdict}
-              </div>
-            </div>
-          )}
 
           <div className="card">
             <div className="card__h">

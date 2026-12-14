@@ -29,7 +29,17 @@ type Report = {
   links?: number[][];
   summary?: string;
   evidence: Evidence[];
+  packages?: { id: string; parserVersion: string; status: string; count: number }[];
+  performance?: {
+    files: number;
+    cacheHits: number;
+    bytes: number;
+    scanMs: number;
+    parseMs: number;
+    agentMs?: number;
+  };
   truncated: string[];
+  largeLogs?: { file: string; lines: number; selected: number; clipped: number }[];
   unreadable: string[];
   history?: Hit[];
   agent?: string;
@@ -524,8 +534,8 @@ export function Manual() {
         .split(/\r?\n/)
         .map((x) => x.trim())
         .filter(Boolean);
-      if (files.length + names.length > 16 || files.some((x) => x.size > 32 * 1024 * 1024))
-        throw Error('最多 16 个附件，单文件上传上限 32 MB');
+      if (files.length + names.length > 16 || files.some((x) => x.size > 1024 * 1024 * 1024))
+        throw Error('最多 16 个附件，单文件上传上限 1 GiB，更大文件请放到工作区 logs 目录');
       for (const f of files) {
         const r = await request<{ name: string }>(
           '/api/manual/file?name=' + encodeURIComponent(f.name),
@@ -565,13 +575,17 @@ export function Manual() {
           <input type="file" multiple onChange={(e) => pick(Array.from(e.target.files ?? []))} />
         </label>
         <small>
-          最多 16 个文件，每个不超过 32 MiB。超过 8 MiB 仅读尾段。
+          最多 16 个文件，每个可上传 1 GiB。更大文件请用下方工作区路径。
           <br />
           附件副本保存在工作区，使用外部模型前请确认数据范围。
         </small>
         <label>
-          或填写工作区 logs 下的文件名，每行一个
-          <textarea value={paths} onChange={(e) => edit(e.target.value)} placeholder="debug.log" />
+          工作区 logs 下的日志或解析清单，每行一个
+          <textarea
+            value={paths}
+            onChange={(e) => edit(e.target.value)}
+            placeholder="例如 batch01/index.agentdesk.json 或 debug.log"
+          />
         </label>
         <output />
         <div className="studio-row">
@@ -592,6 +606,12 @@ export function EvidencePanel({ job }: { job: Job }) {
     [reason, set] = useState(''),
     act = useAction();
   const rows = r?.evidence ?? [];
+  const [visible, show] = useState(10);
+  const filtered = rows.map((e, i) => ({ e, i })).filter(({ e }) => !filter || filter === e.source);
+  const selectSource = (value: string) => {
+    choose(value);
+    show(10);
+  };
   const kinds = [...new Set([...Object.keys(labels).slice(0, 7), ...rows.map((x) => x.source)])];
   return (
     <div className="studio card studio-panel diagnosis">
@@ -599,9 +619,11 @@ export function EvidencePanel({ job }: { job: Job }) {
         {job.provisional
           ? '本地初判 · Agent 复核中'
           : job.state === 'done'
-            ? '诊断摘要 · 待人工核对'
+            ? '内部诊断 · 待人工核对'
             : '诊断进度'}
-        　{r?.findings?.length ? r.skill : '通用取证'}
+        <span className="tag" style={{ marginLeft: 10 }}>
+          {r?.findings?.length ? r.skill : '通用取证'}
+        </span>
       </h3>
       <div style={{ whiteSpace: 'pre-wrap' }}>
         {job.verdict?.replace(/upload-\d+-\d+\//g, '') || '正在提取本地证据…'}
@@ -609,7 +631,7 @@ export function EvidencePanel({ job }: { job: Job }) {
       {r && (
         <>
           <div className="studio-row">
-            <button className={!filter ? 'selected' : ''} onClick={() => choose('')}>
+            <button className={!filter ? 'selected' : ''} onClick={() => selectSource('')}>
               全部 {rows.length}
             </button>
             {kinds.map((k) => {
@@ -619,42 +641,86 @@ export function EvidencePanel({ job }: { job: Job }) {
                   key={k}
                   disabled={!count}
                   className={filter === k ? 'selected' : ''}
-                  onClick={() => choose(k)}
+                  onClick={() => selectSource(k)}
                 >
                   {labels[k] ?? k} {count || '无'}
                 </button>
               );
             })}
           </div>
+          {r.packages?.map((pkg, i) => (
+            <p key={i}>
+              日志包 {pkg.id} · 解析器 {pkg.parserVersion} · {pkg.count} 个产物 ·{' '}
+              {pkg.status === 'ready' ? '解析完成' : '部分解析'}
+            </p>
+          ))}
+          {r.performance && (
+            <p>
+              已读 {r.performance.files} 个文件 · 缓存命中 {r.performance.cacheHits} · 扫描{' '}
+              {r.performance.scanMs} ms · 关联 {r.performance.parseMs} ms
+              {r.performance.agentMs ? ' · Agent ' + r.performance.agentMs + ' ms' : ''}
+            </p>
+          )}
+          {r.largeLogs?.slice(0, 5).map((log) => (
+            <p key={log.file} style={{ overflowWrap: 'anywhere' }}>
+              <strong>{log.file.split('/').pop()}</strong> · 全文扫描 {log.lines.toLocaleString()} 行 ·
+              选取 {log.selected.toLocaleString()} 行分析 · 引用原始行号
+              {log.clipped > 0 && <span> · {log.clipped} 行过长，已裁剪</span>}
+            </p>
+          ))}
+          {r.largeLogs && r.largeLogs.length > 5 && (
+            <small>仅展示前 5 个分块扫描文件，共 {r.largeLogs.length} 个。</small>
+          )}
           {(r.truncated.length > 0 || r.unreadable.length > 0) && (
             <p>
-              尾段行号从读取起点计算。截断 {r.truncated.join('、') || '无'} · 未读取{' '}
-              {r.unreadable.join('、') || '无'}
+              {r.truncated.length > 0 && '旧版尾段相对行号 · ' + r.truncated.join('、') + ' · '}未读取{' '}
+              {r.unreadable.slice(0, 5).join('、') || '无'}
+              {r.unreadable.length > 5 ? ' 等 ' + r.unreadable.length + ' 项' : ''}
             </p>
           )}
           <div className="ev-list">
-            {rows.map((e, i) =>
-              filter && filter !== e.source ? null : (
-                <details key={i}>
-                  <summary>
-                    <code>
-                      E{i + 1}　{e.file.split('/').pop()}:{e.line}
-                    </code>
-                    　{e.text.slice(0, 100)}
-                  </summary>
-                  <pre>
-                    {e.file}:{e.line}
-                    {'\n'}
-                    {e.text}
-                  </pre>
-                  <small>
-                    {e.device}　{e.request}　候选关联{' '}
-                    {r.links?.[i]?.map((n) => 'E' + n).join(' · ') || '无'}
-                  </small>
-                </details>
-              ),
-            )}
+            {filtered.slice(0, visible).map(({ e, i }) => (
+              <details key={i}>
+                <summary>
+                  <code>
+                    E{i + 1}　{e.file.split('/').pop()}:{e.line}
+                  </code>
+                  　{e.text.slice(0, 100)}
+                </summary>
+                <pre>
+                  {e.file}:{e.line}
+                  {'\n'}
+                  {e.text}
+                </pre>
+                <small>
+                  {e.device}　{e.request}　候选关联{' '}
+                  {r.links?.[i]?.map((n) => 'E' + n).join(' · ') || '无'}
+                </small>
+              </details>
+            ))}
           </div>
+          {filtered.length > 10 && (
+            <div className="studio-row">
+              {visible < filtered.length && (
+                <button onClick={() => show(visible + 10)}>
+                  再显示 {Math.min(10, filtered.length - visible)} 条
+                </button>
+              )}
+              {visible > 10 && (
+                <button
+                  onClick={() => {
+                    show(10);
+                    document.querySelector('.diagnosis')?.scrollIntoView({ block: 'start' });
+                  }}
+                >
+                  收起证据
+                </button>
+              )}
+              <small>
+                已显示 {Math.min(visible, filtered.length)} / {filtered.length}
+              </small>
+            </div>
+          )}
           {r.history?.map((h) => (
             <p key={h.id}>
               相似案例 {h.id}　{h.symptom} → {h.conclusion}

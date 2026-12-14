@@ -146,6 +146,104 @@ impl Db {
         Ok(())
     }
 
+    pub fn job_page(
+        &self,
+        state: &str,
+        query: &str,
+        incident: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<serde_json::Value, String> {
+        let conn = self.conn.lock().unwrap();
+        let mut counts = std::collections::HashMap::new();
+        let mut all = 0i64;
+        let mut stmt = conn
+            .prepare("SELECT state,count(*) FROM jobs GROUP BY state")
+            .map_err(str_err)?;
+        for row in stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            .map_err(str_err)?
+        {
+            let (key, n) = row.map_err(str_err)?;
+            counts.insert(key, n);
+            all += n;
+        }
+        counts.insert("all".into(), all);
+        let filter=" WHERE (?1='' OR state=?1) AND (?2='' OR json_extract(data,'$.incidentId')=?2)
+            AND (?3='' OR instr(lower(id || ' ' || coalesce(json_extract(data,'$.question'),'') || ' ' ||
+            coalesce(json_extract(data,'$.channel'),'') || ' ' || coalesce(json_extract(data,'$.requester.name'),'') ||
+            ' ' || coalesce(json_extract(data,'$.trigger.label'),'')),lower(?3))>0)";
+        let total = if query.is_empty() && incident.is_empty() {
+            *counts
+                .get(if state.is_empty() { "all" } else { state })
+                .unwrap_or(&0)
+        } else {
+            conn.query_row(
+                &format!("SELECT count(*) FROM jobs{filter}"),
+                params![state, incident, query],
+                |r| r.get(0),
+            )
+            .map_err(str_err)?
+        };
+        let mut page=conn.prepare(&format!("SELECT json_remove(data,'$.report') FROM jobs{filter} ORDER BY created_at DESC,id DESC LIMIT ?4 OFFSET ?5")).map_err(str_err)?;
+        let data = page
+            .query_map(params![state, incident, query, limit, offset], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(str_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(str_err)?;
+        drop(page);
+        drop(stmt);
+        drop(conn);
+        let jobs = data
+            .iter()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({"jobs":jobs,"total":total,"counts":counts}))
+    }
+
+    pub fn summary_jobs(&self, since: i64, active: bool) -> Vec<Job> {
+        let conn = self.conn.lock().unwrap();
+        let sql = if active {
+            "SELECT json_remove(data,'$.report') FROM jobs WHERE state IN ('running','queued') AND created_at>=?1"
+        } else {
+            "SELECT json_remove(data,'$.report') FROM jobs WHERE created_at>=?1"
+        };
+        let Ok(mut stmt) = conn.prepare(sql) else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([since], |r| r.get::<_, String>(0)) else {
+            return Vec::new();
+        };
+        rows.flatten()
+            .filter_map(|s| serde_json::from_str(&s).ok())
+            .collect()
+    }
+
+    pub fn active_jobs(&self) -> Vec<Job> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT data FROM jobs WHERE state IN ('received','matched','running','queued')",
+        ) else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
+            return Vec::new();
+        };
+        rows.flatten()
+            .filter_map(|s| serde_json::from_str(&s).ok())
+            .collect()
+    }
+    pub fn has_jobs(&self) -> bool {
+        self.conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT EXISTS(SELECT 1 FROM jobs)", [], |r| r.get(0))
+            .unwrap_or(false)
+    }
+
     pub fn jobs(&self) -> Vec<Job> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = match conn.prepare("SELECT data FROM jobs ORDER BY created_at DESC") {
@@ -225,8 +323,7 @@ impl Db {
 
     pub fn decisions(&self, limit: usize) -> Vec<PolicyDecision> {
         let conn = self.conn.lock().unwrap();
-        let Ok(mut stmt) =
-            conn.prepare("SELECT data FROM decisions ORDER BY at DESC LIMIT ?1")
+        let Ok(mut stmt) = conn.prepare("SELECT data FROM decisions ORDER BY at DESC LIMIT ?1")
         else {
             return vec![];
         };
@@ -261,9 +358,7 @@ impl Db {
 
     pub fn settle_decisions(&self, job_id: &str, outcome: &str) {
         let conn = self.conn.lock().unwrap();
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT id, data FROM decisions WHERE job_id=?1",
-        ) else {
+        let Ok(mut stmt) = conn.prepare("SELECT id, data FROM decisions WHERE job_id=?1") else {
             return;
         };
         let rows: Vec<(String, String)> = stmt
@@ -277,7 +372,10 @@ impl Db {
                 if d.outcome == "pending" && d.verdict != super::model::Verdict::Allow {
                     d.outcome = outcome.to_string();
                     let data = serde_json::to_string(&d).unwrap_or_default();
-                    let _ = conn.execute("UPDATE decisions SET data=?1 WHERE id=?2", params![data, id]);
+                    let _ = conn.execute(
+                        "UPDATE decisions SET data=?1 WHERE id=?2",
+                        params![data, id],
+                    );
                 }
             }
         }
@@ -341,8 +439,7 @@ impl Db {
 
     pub fn messages(&self, limit: usize) -> Vec<super::model::ChatMessage> {
         let conn = self.conn.lock().unwrap();
-        let Ok(mut stmt) =
-            conn.prepare("SELECT data FROM chat_messages ORDER BY at DESC LIMIT ?1")
+        let Ok(mut stmt) = conn.prepare("SELECT data FROM chat_messages ORDER BY at DESC LIMIT ?1")
         else {
             return vec![];
         };
@@ -395,9 +492,9 @@ impl Db {
         q: Option<&str>,
     ) -> Vec<serde_json::Value> {
         let conn = self.conn.lock().unwrap();
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT at, level, msg, data FROM system_events ORDER BY at DESC LIMIT ?1",
-        ) else {
+        let Ok(mut stmt) = conn
+            .prepare("SELECT at, level, msg, data FROM system_events ORDER BY at DESC LIMIT ?1")
+        else {
             return vec![];
         };
         let Ok(rows) = stmt.query_map(params![(limit * 4) as i64], |r| {
@@ -422,7 +519,8 @@ impl Db {
                 }
             }
             if let Some(n) = &needle {
-                let hay = format!("{msg} {}", data.clone().unwrap_or_default()).to_ascii_lowercase();
+                let hay =
+                    format!("{msg} {}", data.clone().unwrap_or_default()).to_ascii_lowercase();
                 if !hay.contains(n.as_str()) {
                     continue;
                 }
@@ -454,9 +552,13 @@ impl Db {
         .flatten()
     }
 
-    pub fn save_local(&self,key:&str,value:&str)->Result<(),String>{
-        let conn=self.conn.lock().unwrap();
-        conn.execute("INSERT OR REPLACE INTO kv (k,v) VALUES (?1,?2)",params![key,value]).map_err(str_err)?;
+    pub fn save_local(&self, key: &str, value: &str) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO kv (k,v) VALUES (?1,?2)",
+            params![key, value],
+        )
+        .map_err(str_err)?;
         Ok(())
     }
 

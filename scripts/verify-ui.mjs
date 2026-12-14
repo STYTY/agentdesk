@@ -161,6 +161,9 @@ try {
   await shot('manual');
   await click('开始诊断');
   await p.locator('.ev-list details').first().waitFor();
+  await p.getByText('对外简报预览').waitFor();
+  await p.getByRole('button', { name: '复制简报' }).waitFor();
+  assert(!/fs\.log|A17|EACCES/.test(await p.locator('.brief-preview p').innerText()));
   await click('DEBUG 2');
   assert.equal(await p.locator('.ev-list details').count(), 2);
   await shot('detail');
@@ -224,6 +227,54 @@ try {
       }
     }
   }
+  await goto('jobs');
+  await p.getByText('手动诊断', { exact: false }).first().click();
+  await p.locator('dialog textarea').first().fill('启动失败 device=A17');
+  const big = path.join(ws, 'early-debug.log');
+  fs.writeFileSync(
+    big,
+    'INFO device=A17 open\nERROR device=A17 EACCES early\n' + ('x'.repeat(1023) + '\n').repeat(9216),
+  );
+  await p.locator('input[type=file]').setInputFiles(big);
+  await click('开始诊断');
+  await p
+    .getByText(/全文扫描/)
+    .first()
+    .waitFor({ timeout: 30000 });
+  await p.locator('.ev-list summary').filter({ hasText: 'early-debug.log:2' }).first().waitFor();
+  await shot('large-log');
+  await goto('jobs');
+  fs.writeFileSync(
+    path.join(ws, 'logs', 'case.agentdesk.json'),
+    JSON.stringify({
+      version: 1,
+      packageId: 'UI-01',
+      parserVersion: 'fixture-v1',
+      status: 'ready',
+      files: [{ path: 'early-debug.log', source: 'debug' }],
+    }),
+  );
+  fs.copyFileSync(big, path.join(ws, 'logs', 'early-debug.log'));
+  await p.getByText('手动诊断', { exact: false }).first().click();
+  await p.locator('dialog textarea').first().fill('device=A17');
+  await p.locator('dialog textarea').last().fill('case.agentdesk.json');
+  await click('开始诊断');
+  await p.getByText(/日志包 UI-01/).waitFor({ timeout: 30000 });
+  await p
+    .getByText(/缓存命中/)
+    .first()
+    .waitFor();
+  await shot('bundle');
+  await goto('logs');
+  const scrollArea = p.locator('.evlog').first();
+  await scrollArea.waitFor();
+  await scrollArea.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await sleep(250);
+  assert((await scrollArea.locator('.ev').count()) > 0);
+  assert((await scrollArea.locator('.ev').count()) < 60);
+  await goto('metrics');
+  await p.getByText('日志扫描与缓存').first().waitFor();
+
   await p.setViewportSize({ width: 380, height: 170 });
   await goto('notify');
   await measure('notification');
