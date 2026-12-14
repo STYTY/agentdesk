@@ -195,7 +195,7 @@ fn data_dir() -> std::path::PathBuf {
 
 /// 启动时预创建通知窗口（隐藏）：运行时窗口创建会卡在主线程，必须在 setup 里建。
 fn create_notify_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
-    use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+    use tauri::{PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
     let target = match ui_target() {
         WebviewUrl::External(url) => {

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentDesk · 诊断工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f4f7fc;--card:#fff;--ink:#172944;--mut:#60728c;--line:#e1e8f1;--blue:#345ed6;--soft:#ebf1ff;--mint:#087e72;--warn:#a85b13;--red:#bf464c;--shadow:0 3px 8px #1b366404;--pad:clamp(16px,2.6vw,48px);color-scheme:light}
+.dark{--bg:#101720;--card:#17212d;--ink:#dfe8f2;--mut:#a3b5c9;--line:#2c4055;--blue:#98baff;--soft:#213450;--mint:#77d5bf;--warn:#efbf83;--red:#fa9b9b;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 13px;max-width:100%}
+button,summary,tr[data-click]{cursor:pointer}
+button{display:inline-flex;justify-content:center;align-items:center;gap:7px;white-space:nowrap;transition:background .14s}
+button:hover,tr[data-click]:hover,summary:hover{background:var(--soft);color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.primary{background:#365fd6;color:white;border-color:#365fd6;box-shadow:0 2px 4px #305ad31a}
+.primary:hover{background:#284fbc;color:white}
+.ghost,.nav,.pill{border:none;background:transparent}
+svg{vertical-align:middle;flex:none}
+aside{position:fixed;inset:0 auto 0 0;width:210px;border-right:1px solid var(--line);background:var(--card);padding:0 14px 14px;display:flex;flex-direction:column;overflow:auto;z-index:3}
+.brand{display:flex;gap:10px;align-items:center;padding:22px 12px 14px;font-size:21px;font-weight:700;letter-spacing:-.7px}
+.logo{display:grid;place-items:center;width:33px;height:33px;border-radius:10px;color:white;background:linear-gradient(140deg,#638dff,#254dcc)}
+.nav{width:100%;justify-content:flex-start;gap:12px;padding:11px 14px;text-align:left;margin:2px 0;color:var(--mut);font-weight:500}
+.nav b{margin-left:auto;font-size:12px}
+.group{color:var(--mut);margin:22px 14px 7px;font-size:12px;letter-spacing:1px}
+.on{color:var(--blue);background:var(--soft);font-weight:600}
+main{margin-left:210px}
+header,.row,.flex,.tags{display:flex;align-items:center;gap:10px}
+.row,header{justify-content:space-between}
+.row,.tags{flex-wrap:wrap}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:0 var(--pad);height:64px}
+main>section{padding:26px var(--pad) 50px;max-width:1640px;margin:auto}
+h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:-.5px}h2{font-size:16px}h3{font-size:14px}
+small,.sub,.mono{color:var(--mut);font-size:13px}
+.mono,code,time{font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+.blue{color:var(--blue)}.good{color:var(--mint)}.wait{color:var(--warn)}.bad{color:var(--red)}
+.card{background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:13px;min-width:0}
+.box{padding:20px}
+.grid,.stats,.split,.tri{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.split{grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr)}
+.tri{grid-template-columns:190px minmax(0,1fr) 270px}
+.mt{margin-top:18px}
+.metric{padding:17px 19px;position:relative;overflow:hidden}
+.metric strong{font-size:29px;display:block;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.6}
+.spark{position:absolute;right:7%;bottom:21%;width:40%;height:46px}
+.badge{font-size:12px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;white-space:nowrap}
+.badge:before,.dot{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
+.badge{background:color-mix(in srgb,currentColor 9%,transparent)}
+.tabs{display:flex;overflow:auto;gap:5px}
+.pill{padding:7px 12px}
+.toolbar{padding:15px 18px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:13px}
+td,th{padding:15px 18px;border-top:1px solid var(--line)}
+th{font-weight:500;color:var(--mut);background:color-mix(in srgb,var(--bg) 75%,var(--card))}
+td.title{white-space:normal;min-width:200px;max-width:420px;overflow-wrap:anywhere}
+td.title b{font-size:14px;font-weight:600}
+.item{padding:15px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:none}
+.line{height:6px;border-radius:4px;background:var(--bg);overflow:hidden;margin:9px 0}
+.line i{height:100%;display:block;background:currentColor;border-radius:4px}
+.insight{border-left:3px solid var(--blue);background:linear-gradient(95deg,var(--soft),var(--card) 65%)}
+.insight h2{font-size:18px;margin:9px 0 5px}
+details{border-left:1px solid var(--line);padding:0 0 20px 19px;margin-left:6px;position:relative}
+details:before{content:"";background:var(--mut);width:8px;height:8px;border-radius:50%;position:absolute;left:-4.5px;top:8px}
+details[open]:before{background:var(--blue);box-shadow:0 0 0 4px var(--soft)}
+summary{list-style:none;border-radius:4px}summary:after{content:"＋";float:right;color:var(--mut)}details[open] summary:after{content:"−"}
+pre{font:13px/1.7 Consolas,monospace;background:var(--bg);padding:13px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;margin:10px 0 0}
+dialog{width:500px;max-width:94vw;border:none;background:var(--card);color:var(--ink);border-radius:16px;box-shadow:0 16px 80px #10204333;padding:22px}
+dialog::backdrop{background:#12243c55}
+label{display:grid;gap:6px;margin:14px 0}
+textarea{resize:vertical;min-height:88px}
+#toast{background:#183353;color:white;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);border-radius:9px;padding:11px 20px;z-index:6}
+#toast:empty{display:none}
+.menu{display:none}
+.foot{margin-top:auto;padding:30px 10px 4px}
+.compact td{padding-block:8px}
+@media(max-width:1220px){.tri{grid-template-columns:180px minmax(0,1fr)}.tri>:last-child{grid-column:1/-1}.stats{gap:10px}.metric{padding:14px}.spark{width:32%}}
+@media(max-width:980px){main{margin:0}aside{display:none}aside.open{display:flex;box-shadow:0 0 0 100vw #12243c55}.menu{display:inline-flex}.split{grid-template-columns:1fr}}
+@media(max-width:740px){.stats{grid-template-columns:1fr 1fr}.grid,.tri{grid-template-columns:1fr}.hide{display:none}header{gap:0;padding:0 9px}.flex{gap:5px}.box{padding:15px}.row{gap:9px}.spark{width:34%}.metric strong{font-size:25px}.metric small{font-size:11px}.toolbar{padding:12px}.toolbar input{width:100%}.tabs{max-width:100%}.tri>:first-child .nav{width:auto;padding:7px}.tri>:first-child .nav b{display:none}h1{font-size:21px}.ghost{padding:7px}.item .flex{flex-wrap:wrap}}
+@media(max-width:740px){
+table,tbody{display:block}thead{display:none}
+tr{display:flex;flex-wrap:wrap;align-items:center;padding:13px 15px;border-top:1px solid var(--line);gap:7px 12px}
+table td,.compact td{display:block;border:0;padding:0;white-space:normal;min-width:0;overflow-wrap:anywhere}
+td.title{flex:1 1 100%;min-width:0;max-width:none}
+td:last-child{margin-left:auto}td button{padding:4px 8px}
+}
+</style>
+<body><aside></aside><main><header></header><section></section></main><dialog></dialog><div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s), main=$('section'), dlg=$('dialog');
+const paths={
+pulse:'M2 12h5l3-9 4 18 3-9h5',jobs:'M4 4h16v16H4z M8 9h8M8 14h5',inc:'M3 3h6v6H3z M15 15h6v6h-6z M6 9v9h9M15 6h4v4',kb:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',logs:'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4',metrics:'M3 3v18h18M7 16v-4m5 4V5m5 11V9',rules:'M3 6h5m4 0h9M3 17h10m4 0h4M8 4h4v4H8zM13 15h4v4h-4z',policy:'M12 2l8 3v7q0 6-8 10-8-4-8-10V5zM8 12l3 3 5-6',settings:'M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4M9 17v4',bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4z M10 21h4',moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11',sun:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',plus:'M12 5v14M5 12h14',menu:'M3 6h18M3 12h18M3 18h18',arrow:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',close:'M6 6l12 12M6 18 18 6',agent:'M4 7h16v13H4z M12 7V3M8 12v2m8-2v2M2 11v5m20-5v5'}
+function icon(k){return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const btn=(t,a,c='',i='')=>'<button type="button" class="'+c+'" data-click="'+a+'">'+(i?icon(i):'')+t+'</button>';
+const tool=(t,k,a,c='')=>'<button type="button" class="ghost '+c+'" title="'+t+'" aria-label="'+t+'" data-click="'+a+'">'+icon(k)+'</button>';
+const badge=(t,c='blue')=>'<span class="badge '+c+'">'+t+'</span>';
+const views={jobs:'诊断任务',inc:'故障归并',kb:'知识库',logs:'日志检索',metrics:'指标看板',pulse:'系统状态',rules:'触发规则',policy:'策略管理',agent:'Agent 配置',settings:'偏好设置',bell:'通知中心',detail:'诊断详情'};
+const src=['DEBUG','操作日志','文件系统','故障日志','黑匣子','运行日志','告警日志'];
+const scenarios=[
+['切换配置后，设备一直停在启动界面','配置文件读取被拒','设备 A17','启动异常','切换至配置 B','开始加载 B.ini','open /cfg/B.ini → EACCES','读取返回 rc=13','初始化中止','状态停在 LOADING','进程心跳正常','启动等待超时','核对运行账户及 A、B 两份配置的读取权限。','运行账户发生变化'],
+['订单接口间歇性返回 502','连接池饱和，获取连接超时','订单服务','接口异常','启动批量对账','申请数据库连接','','等待连接超过 3 秒','连接获取超时','连接池占用 50/50','请求队列持续增长','网关 502 比例上升','核对故障期间的长事务与连接归还记录。','连接未归还'],
+['运行两小时后界面卡死，通信正常','主线程长时间等待锁','设备 C06','界面卡顿','打开趋势图','请求渲染锁','','等待锁超过 5 秒','绘制超时','界面停在刷新状态','通信心跳正常','界面无响应','采集主线程调用栈，核实锁的持有者。','渲染队列堆积'],
+['数据归档失败，磁盘写入中断','归档目录空间不足','存储节点','存储异常','启动归档','写入数据块','write → ENOSPC','写入失败 rc=28','归档任务中止','可用空间 0 MB','后台采集仍在运行','存储空间不足','核对归档卷剩余容量与保留策略。','目录配额耗尽'],
+['升级后采集模块频繁断连','握手协议版本不一致','采集网关','通信异常','升级采集端','协商协议 v3','','对端返回仅支持 v2','握手失败','连接状态 RETRY','模块周期性重试','采集链路离线','对照两端协议版本及兼容列表。','对端升级未完成']
+];
+let jobs=[0,1,2,3,4,1,0,3].map((s,i)=>({s,id:2521-i,name:scenarios[s][0],status:['分析中','待复核','待复核','已确认','分析中','已确认','待复核','已确认'][i],time:['14:21','14:06','13:58','13:42','12:19','11:50','10:38','09:15'][i]}));
+let kb=scenarios.map((s,i)=>({name:s[0],cause:s[1],s:i,state:'已审核'}));
+let page='jobs',job=jobs[0],tab=0,filter='全部',q='',source=-1,dark=false,compact=false,unread=true,period=0,mode='单次综合推理',rmode='仅观察',workers=3,form='',noteTimer;
+let rules=[['群聊中提及 AgentDesk','包含 @AgentDesk 时创建诊断任务',true],['收到日志附件','识别 .log、.txt 和 .jsonl 文件',true],['重复消息归并','同一设备 5 分钟内的消息合并处理',true],['仅文本咨询','无日志附件时检索历史案例',false]];
+let policy=[['本地日志只读','只允许分析附件副本',true],['敏感字段脱敏','构建证据包前隐藏账户和联系方式',true],['结论人工复核','确认后再允许回传结果',true]];
+const state=t=>badge(t,t==='已确认'||t==='已审核'?'good':t==='分析中'?'blue':'wait');
+const s=()=>scenarios[job.s];
+const title=(t,sub='',actions='')=>'<div class="row"><div><h1>'+esc(t)+'</h1><div class="sub">'+sub+'</div></div><div class="tags">'+actions+'</div></div>';
+const card=(h,b,c='')=>'<div class="card box '+c+'"><h2>'+h+'</h2>'+b+'</div>';
+const tabs=(arr,v,a)=>'<div class="tabs">'+arr.map((x,i)=>btn(x,a+':'+i,'pill '+(v===i?'on':''))).join('')+'</div>';
+const item=(h,d,action='')=>'<div class="item row"><div><h3>'+h+'</h3><small>'+d+'</small></div>'+action+'</div>';
+const bar=(v,c='blue')=>'<div class="line '+c+'"><i style="width:'+v+'%"></i></div>';
+const search=t=>'<input type="search" id="find" aria-label="'+t+'" placeholder="'+t+'" value="'+esc(q)+'">';
+const table=(cols,rows)=>'<div class="scroll"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+const empty='<div class="box sub">没有匹配的记录，请调整筛选条件。</div>';
+function notify(t){clearTimeout(noteTimer);$('#toast').textContent=t;noteTimer=setTimeout(()=>$('#toast').textContent='',2800)}
+function shell(){
+$('aside').innerHTML='<div class="brand"><span class="logo">'+icon('pulse')+'</span>AgentDesk</div>'+[['工作空间','jobs','inc','kb'],['观测','logs','metrics','pulse'],['管理','rules','policy','agent','settings']].map(([t,...keys])=>'<div class="group">'+t+'</div>'+keys.map(k=>btn(views[k]+(k==='jobs'?'<b>'+jobs.length+'</b>':''),'go:'+k,'nav '+((page==='detail'?'jobs':page)===k?'on':''),k)).join('')).join('')+'<div class="foot"><small class="good">●　引擎在线</small><br><small>本地工作区 · 演示版</small></div>';
+$('header').innerHTML='<div class="flex">'+tool('展开导航','menu','menu','menu')+'<span class="hide sub">工作台　/　</span>'+views[page]+'</div><div class="flex">'+badge('示例数据')+tool(dark?'浅色模式':'深色模式',dark?'sun':'moon','theme')+tool('通知中心','bell','go:bell')+(unread?'<i class="dot blue" style="margin-left:-17px;margin-top:-15px;pointer-events:none"></i>':'')+'</div>';
+}
+
+const filters=['全部','分析中','待复核','已确认'];
+function metrics(data){return '<div class="stats mt">'+data.map(([t,n,d],i)=>'<div class="card metric"><span class="sub">'+t+'</span><strong>'+n+'</strong><small>'+d+'</small><svg class="spark '+['blue','good','wait','blue'][i]+'" viewBox="0 0 100 42" preserveAspectRatio="none"><path d="M0 37 L'+['12 29 24 31 38 15 48 21 60 13 73 24 84 15 99 5','13 31 26 16 40 25 53 19 63 29 75 11 89 16 99 9','12 19 22 26 38 12 54 24 64 17 79 30 99 23','14 33 28 23 40 29 55 18 70 20 83 12 99 8'][i]+'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></svg></div>').join('')+'</div>'}
+function jobRows(){
+let a=jobs.filter(x=>(filter==='全部'||x.status===filter)&&[x.name,x.id,scenarios[x.s][2],x.cause].join(' ').toLowerCase().includes(q.toLowerCase()));
+return a.length?table(['诊断任务','来源','状态','时间',''],a.map(x=>'<tr data-click="open:'+x.id+'"><td class="title"><b>'+esc(x.name)+'</b><br><span class="mono">JOB-'+x.id+'</span>　<small>'+scenarios[x.s][3]+'</small></td><td>'+scenarios[x.s][2]+'</td><td>'+state(x.status)+'</td><td class="mono">'+x.time+'</td><td>'+tool('查看 JOB-'+x.id,'arrow','open:'+x.id)+'</td></tr>').join('')):empty}
+function home(){return title('诊断任务','汇总来自设备、服务和群聊的问题',btn('新建诊断','new','primary','plus'))+metrics(filters.map((t,i)=>[i?t:'今日任务',jobs.filter(x=>!i||x.status===t).length,['全部来源','Agent 处理中','等待确认','已完成复核'][i]]))+'<div class="card mt"><div class="toolbar row">'+tabs(filters,filters.indexOf(filter),'filter')+search('搜索任务、编号或来源')+'</div><div id="results">'+jobRows()+'</div></div>'}
+function events(j){
+const a=scenarios[j.s];
+return [1,0,2,0,3,4,5,6].map((k,i)=>({k,i,msg:a[i+4],t:j.time+[':12.008',':12.026',':12.029',':12.031',':12.035',':13.000',':15.000',':22.008'][i],file:['debug','ops','fs','fault','snapshot','runtime','alert'][k]+'.log:'+(80+i*13)})).filter(e=>e.msg)}
+function timeline(){
+const a=events(job), visible=a.filter(e=>source<0||source===e.k);
+return '<div class="tri mt">'+card('日志来源','<div class="mt">'+['全部来源',...src].map((x,i)=>btn(x+'<b>'+(i?a.filter(e=>e.k===i-1).length||'缺失':a.length)+'</b>','src:'+(i-1),'nav '+(source===i-1?'on':''))).join('')+'</div>')+card('故障时间线','<div class="row sub">关联请求 req-'+job.id+btn('查看原文','raw','ghost blue')+'</div><div class="mt">'+(visible.map(e=>'<details '+(e.k===0||source>=0?'open':'')+'><summary><time class="sub">'+e.t+'</time>　<b class="'+(e.k===0?'blue':'')+'">'+src[e.k]+'</b><br>'+e.msg+'</summary><pre>'+e.file+'  req='+job.id+'  '+e.msg+'</pre></details>').join('')||'<p class="sub">没有提供该来源。可切换其他来源继续查看。</p>')+'</div>')+card('原因复核',item('主要线索',esc(job.cause||s()[1]))+item('其他可能',s()[13])+item('下一步检查',s()[12])+btn('查看相关知识','tab:1','ghost blue','kb'))+'</div>'}
+function detail(){
+const a=s(), active=job.status==='分析中';
+let body;
+if(tab===0)body=timeline();
+if(tab===1)body=card('关联案例 · '+a[3],kb.map((k,i)=>k.s===job.s?item(esc(k.name),esc(k.cause),btn('查看案例','case:'+i)): '').join('')+'<p class="sub mt">相似案例用于提出假设，仍需用当前任务的日志核实。</p>','mt');
+if(tab===2)body=card('分析过程',item('01　多源日志解析',new Set(events(job).map(e=>e.k)).size+' 类可用，按请求与时间对齐',badge('完成','good'))+item('02　DEBUG 调用链',a[5]+' → '+a[7],badge('完成','good'))+item('03　Agent 综合判断',active?'正在比较主要线索和其他可能原因':esc(job.cause||a[1]),active?btn('模拟分析完成','finish','primary'):state(job.status))+item('04　人工复核',job.feedback?esc(job.feedback):'尚未提交复核',btn('提交反馈','feedback')),'mt');
+return btn('任务列表','go:jobs','ghost blue','back')+title(job.name,'JOB-'+job.id+'　·　'+a[2]+'　·　'+job.time,btn('复制报告','copy')+btn('复核结果','feedback','primary'))+'<div class="card box mt insight"><div class="row">'+state(job.status)+(active?btn('模拟分析完成','finish'):btn('重新分析','rerun'))+'</div><h2>'+esc(job.cause||a[1])+'</h2><p>'+(active?'Agent 正在核对跨日志证据。':job.status==='已确认'?'已完成人工复核。':'请核对关键证据后确认原因。')+' '+a[12]+'</p></div><div class="mt">'+tabs(['日志时间线','关联知识','分析过程'],tab,'tab')+'</div>'+body}
+function knowledgeRows(){
+let a=kb.map((x,i)=>({...x,i})).filter(x=>(!tab||x.state==='待审核')&&[x.name,x.cause,scenarios[x.s][3]].join(' ').includes(q));
+return a.length?table(['现象描述','原因','分类','审核状态',''],a.map(x=>'<tr data-click="case:'+x.i+'"><td class="title"><b>'+esc(x.name)+'</b></td><td class="title">'+esc(x.cause)+'</td><td>'+scenarios[x.s][3]+'</td><td>'+state(x.state)+'</td><td>'+btn('查看','case:'+x.i,'ghost blue')+'</td></tr>').join('')):empty}
+function knowledge(){return title('知识库',kb.length+' 条案例 · '+kb.filter(x=>x.state==='待审核').length+' 条待审核',btn('新增案例','add','primary','plus'))+'<div class="card mt"><div class="row toolbar">'+tabs(['全部案例','待审核'],tab,'tab')+search('搜索现象、原因或分类')+'</div><div id="results">'+knowledgeRows()+'</div></div>'}
+function logRows(){
+let list=jobs.flatMap(j=>events(j).map(e=>({...e,j}))).filter(e=>(source<0||source===e.k)&&[e.msg,e.file,e.j.id,e.t].join(' ').toLowerCase().includes(q.toLowerCase()));
+return list.length?table(['时间','来源','事件','原始位置','任务'],list.map(e=>'<tr data-click="open:'+e.j.id+'"><td class="mono">'+e.t+'</td><td class="'+(e.k===0?'blue':'')+'">'+src[e.k]+'</td><td class="title">'+e.msg+'</td><td class="mono">'+e.file+'</td><td>'+btn('#'+e.j.id,'open:'+e.j.id,'ghost blue')+'</td></tr>').join('')):empty}
+function logs(){return title('日志检索','按来源筛选，点击日志返回关联任务')+'<div class="card mt"><div class="row toolbar"><select aria-label="日志来源" id="source">'+['全部来源',...src].map((x,i)=>'<option '+(source===i-1?'selected':'')+' value="'+(i-1)+'">'+x+'</option>').join('')+'</select>'+search('检索日志、文件或任务编号')+'</div><div id="results">'+logRows()+'</div></div>'}
+function incidents(){return title('故障归并','按故障特征分组 · 展开查看相关任务')+'<div class="grid mt">'+scenarios.map((a,i)=>{
+let members=jobs.filter(j=>j.s===i);return card(a[3]+'　'+badge(members.length+' 个任务'),'<p class="mt">'+a[1]+'</p><div class="sub">'+a[2]+'</div><div class="mt"><details '+(!i?'open':'')+'><summary>关联任务</summary>'+members.map(j=>item('#'+j.id+'　'+j.time,j.status,btn('查看','open:'+j.id))).join('')+'</details></div>')}).join('')+'</div>'}
+function trends(){
+let bars=period?[42,55,61,58,66,77,84,63,57,68,89,92]:[58,74,49,85,68,94,76];
+return title('指标看板','历史演示样本 · 每个柱形可查看具体数值',tabs(['近 7 天','近 12 周'],period,'period'))+metrics((period?[bars.reduce((a,b)=>a+b),'2.1 s','34 s','86%']:[bars.reduce((a,b)=>a+b),'1.8 s','29 s','89%']).map((x,i)=>[['诊断任务','首条线索','完整报告','原因命中'][i],x,['累计任务','耗时中位数','耗时中位数','已标注样本 Top 3'][i]]))+'<div class="split mt">'+card('诊断任务量','<div class="mt flex" style="height:220px;align-items:end">'+bars.map((v,i)=>'<button class="pill '+(tab===i?'on':'')+'" style="flex:1;padding:0;height:100%;flex-direction:column;justify-content:end;min-width:0" data-click="bar:'+i+'"><small>'+v+'</small><span style="width:66%;height:'+v*.8+'%;background:var(--blue);opacity:'+(tab===i?1:.5)+';border-radius:5px 5px 0 0"></span><small>'+(i+1)+'</small></button>').join('')+'</div><p class="mt">第 '+(tab+1)+(period?' 周':' 天')+' · '+bars[tab]+' 个任务</p>')+card('故障分类占比',scenarios.map((x,i)=>{let v=(period?[31,25,19,15,10]:[35,27,18,12,8])[i];return '<div class="mt row">'+x[3]+'<b>'+v+'%</b></div>'+bar(v)}).join(''))+'</div>'}
+
+function extra(){
+if(page==='metrics')return trends();
+if(page==='pulse')return title('系统状态','本地引擎 · 模拟运行数据',btn('查看日志','go:logs'))+'<div class="grid mt">'+card('服务状态',item('Rust 诊断引擎','本地工作区',badge('在线','good'))+item('ACP Agent',mode,badge('已连接','good'))+item('历史知识库',rmode,badge(kb.length+' 条')))+card('资源占用',item('CPU','12%')+bar(12)+item('内存','486 MB / 2 GB')+bar(24,'good')+item('解析并发上限',workers+' 个工作线程',btn('调整','go:agent')))+'</div>';
+if(page==='bell')return title('通知中心','任务进展和复核提醒',unread===null?'':btn(unread?'全部标为已读':'清空已读','read'))+card('今天',unread===null?empty:jobs.slice(0,4).map(j=>item((unread?'●　':'')+esc(j.name),j.time+'　'+j.status,btn('查看任务','open:'+j.id))).join(''),'mt');
+if(page==='settings')return title('偏好设置','仅影响本次演示')+card('外观',item('界面主题','首次打开默认浅色',tabs(['浅色','深色'],Number(dark),'color'))+item('列表密度','控制表格行距',tabs(['标准','紧凑'],Number(compact),'density')),'mt')+card('演示数据',item('还原初始状态','清除本次预览中的编辑与设置',btn('重置演示','reset')),'mt');
+if(page==='agent')return title('Agent 配置','调整本地解析与模型推理方式，参数仅用于演示')+card('推理设置','<form id="cfg">'+select('模型推理模式','mode',['单次综合推理','双路假设比较','仅本地规则'],mode)+select('知识库参与方式','rmode',['关闭','仅观察','参与判断'],rmode)+select('本地并行解析线程','workers',[1,2,3,4,6,8],workers)+'<button class="primary">保存配置</button></form>','mt');
+let data=page==='rules'?rules:policy;
+return title(views[page],'切换项目可预览启停状态，不影响真实引擎。',page==='rules'?btn('新增规则','rule','primary','plus'):'')+card('已启用 '+data.filter(x=>x[2]).length+' / '+data.length,data.map(([x,d,b],i)=>item(esc(x),esc(d),btn(b?'已启用':'已关闭','toggle:'+i,b?'good':'sub'))).join(''),'mt')}
+function select(t,k,arr,v){return '<label>'+t+'<select name="'+k+'">'+arr.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'}
+function render(){
+document.body.className=(dark?'dark ':'')+(compact?'compact':'');
+shell(); main.innerHTML=({jobs:home,detail,kb:knowledge,logs,inc:incidents}[page]||extra)();
+}
+function go(k){page=k;tab=0;filter='全部';q='';source=-1;$('aside').classList.remove('open');render();window.scrollTo(0,0)}
+const field=(t,k,v='')=>'<label>'+t+'<input name="'+k+'" required pattern=".*\\S.*" maxlength="160" value="'+esc(v)+'"></label>';
+const scenario=(i=0)=>select('示例日志包','type',scenarios.map(x=>x[3]),scenarios[i][3]);
+function modal(t,body,submit=''){
+dlg.innerHTML='<div class="row"><h2>'+t+'</h2>'+tool('关闭','close','close')+'</div><form>'+body+(submit?'<div class="mt row">'+btn('取消','close')+'<button class="primary">'+submit+'</button></div>':'')+'</form>';dlg.showModal()}
+function action(a){
+let [k,v]=a.split(':'),i=Number(v);
+if(k==='menu')return $('aside').classList.toggle('open');
+if(k==='close')return dlg.close();
+if(k==='go')return go(v);
+if(k==='open'){job=jobs.find(j=>j.id===i);dlg.close();return go('detail')}
+if(k==='theme')dark=!dark;
+if(k==='color')dark=!!i;
+if(k==='density')compact=!!i;
+if(k==='reset'){form=k;return modal('重置演示','<p class="mt">本次编辑会丢失，恢复初始示例数据和浅色主题。</p>','确认重置')}
+if(k==='filter')filter=filters[i];
+if(k==='src')source=i;
+if(k==='tab'||k==='bar')tab=i;
+if(k==='period'){period=i;tab=0}
+if(k==='read')unread=unread?false:null;
+if(k==='toggle'){let x=(page==='rules'?rules:policy)[i];x[2]=!x[2]}
+if(k==='raw')return modal('原始日志 · #'+job.id,'<pre id="raw">'+events(job).filter(e=>source<0||source===e.k).map(e=>e.t+'  '+e.file+'  '+e.msg).join('\n')+'</pre>');
+if(k==='finish'||k==='rerun'){job.status=k==='finish'?'待复核':'分析中';unread=true;notify(k==='finish'?'模拟分析完成，等待复核':'已重新开始模拟分析')}
+if(k==='copy'){
+let t=job.name+'\n'+job.status+' · '+(job.cause||s()[1])+'\n'+s()[12]+'\n'+events(job).map(e=>e.file+' '+e.msg).join('\n');
+const fallback=()=>modal('请手动复制报告','<textarea readonly style="width:100%;height:260px">'+esc(t)+'</textarea>');
+return navigator.clipboard?navigator.clipboard.writeText(t).then(()=>notify('报告已复制'),fallback):fallback()}
+if(k==='new'){form=k;return modal('新建诊断',scenario()+field('问题描述','name',scenarios[0][0])+'<small>演示使用所选日志包的固定证据，不上传文件。</small>','创建并查看')}
+if(k==='rule'){form=k;return modal('新增触发规则',field('规则名称','name')+field('触发关键词','keyword'),'添加规则')}
+if(k==='feedback'){form=k;return modal('复核结果',select('复核意见','op',['确认正确','纠正原因','尚未解决'],'确认正确')+field('实际原因','cause',job.cause||s()[1])+'<label style="display:block"><input type="checkbox" name="save" checked> 同时提交知识库审核</label>','提交复核')}
+if(k==='add'){form=k;return modal('新增知识案例',field('现象描述','name')+field('原因','cause')+select('分类','type',scenarios.map(x=>x[3]),scenarios[0][3]),'提交审核')}
+if(k==='case'){let x=kb[i];form=a;return modal('案例详情　'+state(x.state),field('现象描述','name',x.name)+field('原因','cause',x.cause)+item('相关任务',scenarios[x.s][3],btn('查看任务','open:'+(x.origin||jobs.find(j=>j.s===x.s).id))),x.state==='待审核'?'审核通过':'保存编辑')}
+render()}
+document.addEventListener('click',e=>{
+const b=e.target.closest('[data-click]');
+if(!e.target.closest('aside')&&b?.dataset.click!=='menu')$('aside').classList.remove('open');
+if(b)action(b.dataset.click)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('aside').classList.remove('open')});
+document.addEventListener('input',e=>{if(e.target.id==='find'){q=e.target.value;$('#results').innerHTML=({jobs:jobRows,kb:knowledgeRows,logs:logRows}[page])()}});
+document.addEventListener('change',e=>{
+if(e.target.id==='source'){source=Number(e.target.value);render()}
+if(form==='new'&&e.target.name==='type')dlg.querySelector('[name=name]').value=scenarios[e.target.selectedIndex][0];
+if(form==='feedback'&&e.target.name==='op'){const pending=e.target.value==='尚未解决';dlg.querySelector('[name=save]').disabled=pending;dlg.querySelector('[name=cause]').disabled=pending}
+});
+document.addEventListener('submit',e=>{
+e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),idx=scenarios.findIndex(x=>x[3]===d.type);
+if(e.target.id==='cfg'){mode=d.mode;rmode=d.rmode;workers=Number(d.workers);return notify('已保存演示配置')}
+dlg.close();
+if(form==='reset')return location.reload();
+if(form==='new'){job={name:d.name,id:jobs[0].id+1,s:idx,status:'分析中',time:'14:30'};jobs.unshift(job);unread=true;return go('detail')}
+if(form==='feedback'){job.feedback=d.op;job.status=d.op==='尚未解决'?'待复核':'已确认';if(d.cause)job.cause=d.cause;if(d.save)kb.unshift({name:job.name,cause:d.cause,s:job.s,origin:job.id,state:'待审核'})}
+if(form==='rule')rules.push([d.name,'关键词 · '+d.keyword,true]);
+if(form==='add'){kb.unshift({name:d.name,cause:d.cause,s:idx,state:'待审核'});q='';tab=1}
+if(form.startsWith('case:'))Object.assign(kb[Number(form.split(':')[1])],{name:d.name,cause:d.cause,state:'已审核'});
+render();notify(d.save?'复核已保存，案例已提交知识库审核':'已保存')});
+render();
+</script></body></html>

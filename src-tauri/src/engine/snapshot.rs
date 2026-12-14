@@ -110,6 +110,7 @@ pub fn write(engine: &Engine, job: &Job, conv: &Conversation) -> Option<std::pat
     let snapshot = json!({
         "schemaVersion": SCHEMA_VERSION,
         "jobId": job.id,
+        "report":job.report,
         "at": model_now(),
         "input": {
             "channel": job.channel,

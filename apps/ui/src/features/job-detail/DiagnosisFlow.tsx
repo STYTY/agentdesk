@@ -4,7 +4,7 @@
  * 真实流程不是一条直线，关键分叉有四处：
  *   1) triage：fire / candidate（停泊）/ ignore（丢弃）
  *   2) 证据：附件读不出来 → 任务失败，后续不执行
- *   3) 技能路由：单技能 / 歧义（top-2 注入）/ 未命中（Blocked）
+ *   3) 技能路由：单技能 / 歧义（top-2 注入）/ 未命中（通用取证）
  *   4) Agent：ACP 可用 / 不可用（回退确定性结论）
  *
  * 图里主链 + 分支都画出来；**实际走过的路径高亮**，没走的分支是灰色虚线。
@@ -286,7 +286,7 @@ function branchLayout(
     { id: 'triage-ignore', at: 3, x: 200, y: 148, w: 156, label: '忽略 → 直接丢弃', taken: band === 'ignore', status: 'skip' },
     { id: 'evidence-fail', at: 5, x: 360, y: 108, w: 156, label: '附件无法读取 → 任务失败', taken: unreadable, status: 'err' },
     { id: 'routing-ambiguous', at: 6, x: 524, y: 108, w: 156, label: '歧义 → top-2 注入', taken: Boolean(routing?.ambiguous), status: 'warn' },
-    { id: 'routing-none', at: 6, x: 524, y: 148, w: 156, label: '未命中 → Blocked', taken: job.state === 'blocked' && !job.skillId, status: 'err' },
+    { id: 'routing-none', at: 6, x: 524, y: 148, w: 156, label: '未命中 → 通用取证', taken: job.skillId==='generic', status: 'done' },
     { id: 'agent-fallback', at: 11, x: 826, y: 108, w: 180, label: 'ACP 不可用 → 回退确定性', taken: acpFallback, status: 'warn' },
   ];
 }

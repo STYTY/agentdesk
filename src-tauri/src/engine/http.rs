@@ -153,6 +153,9 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/system", get(system))
         .route("/api/skills", get(list_skills))
+        .route("/api/manual",post(manual))
+        .route("/api/manual/file",post(upload_log).layer(axum::extract::DefaultBodyLimit::max(32*1024*1024)))
+        .route("/api/studio",post(studio))
         .route("/api/skills/reload", post(reload_skills))
         .route("/api/config", get(get_config).post(set_config))
         .route("/api/audit/export", get(export_audit))
@@ -177,7 +180,10 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/logs/level", post(logs_set_level))
         .route("/api/update/check", get(check_update))
         .route("/api/stream", get(global_stream))
-        .layer(tower_http::cors::CorsLayer::permissive())
+        .layer(tower_http::cors::CorsLayer::new()
+            .allow_origin(["http://tauri.localhost","https://tauri.localhost","tauri://localhost","http://127.0.0.1:5183","http://localhost:5183"].map(|v|v.parse::<axum::http::HeaderValue>().unwrap()))
+            .allow_headers(tower_http::cors::Any)
+            .allow_methods(tower_http::cors::Any))
         .with_state(engine)
 }
 
@@ -438,7 +444,8 @@ async fn dismiss_candidate(
 }
 
 async fn list_jobs(State(e): State<Arc<Engine>>) -> impl IntoResponse {
-    let jobs = e.db.jobs();
+    let mut jobs = e.db.jobs();
+    for job in &mut jobs{job.report=None;}
     json_ok(json!({ "jobs": jobs, "total": jobs.len() }))
 }
 
@@ -503,18 +510,14 @@ async fn cancel_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> imp
 }
 
 async fn retry_job(State(e): State<Arc<Engine>>, Path(id): Path<String>) -> impl IntoResponse {
-    let Some(mut job) = e.db.job(&id) else {
-        return err(StatusCode::NOT_FOUND, "job not found").into_response();
-    };
-    job.state = JobState::Queued;
-    job.started_at = None;
-    job.finished_at = None;
-    job.duration_ms = None;
-    job.progress = 0.0;
-    job.policy = PolicyCounts::default();
-    e.db.clear_events(&id);
-    e.touch_job(&job);
-    json_ok(json!({ "ok": true })).into_response()
+    let Some(previous)=e.db.job(&id) else{return err(StatusCode::NOT_FOUND,"任务不存在").into_response()};
+    if !previous.state.is_terminal()||e.is_paused(){return err(StatusCode::CONFLICT,"仅可重跑已结束任务，且引擎须在运行").into_response()}
+    if previous.kind=="log"&&previous.input_files.is_empty(){return err(StatusCode::CONFLICT,"旧任务缺少附件清单，请重新提交").into_response()}
+    let conv=Engine::rebuild_conv(&previous);
+    let job=e.create_job(&conv,&super::rules::TriggerHit{kind:"manual".into(),rule_id:id.clone(),label:"本机重跑".into(),score:0});
+    let next=job.id.clone();
+    e.dispatch(job,conv);
+    json_ok(json!({"ok":true,"id":next})).into_response()
 }
 
 async fn job_events(
@@ -1066,10 +1069,31 @@ async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 /// 并发场景下 now_ms() 会撞车：同一毫秒的多条消息拿到相同 id，被 ingest 当成重复丢弃。
 static MSG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+async fn studio(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoResponse{
+    match tokio::task::spawn_blocking(move||super::site::studio(&e,body)).await{
+        Ok(Ok(v))=>json_ok(v).into_response(),
+        Ok(Err(msg))=>err(StatusCode::BAD_REQUEST,&msg).into_response(),
+        Err(_)=>err(StatusCode::INTERNAL_SERVER_ERROR,"操作失败").into_response()
+    }
+}
+async fn upload_log(State(e):State<Arc<Engine>>,Query(q):Query<HashMap<String,String>>,bytes:axum::body::Bytes)->impl IntoResponse{
+    let name=q.get("name").map(String::as_str).unwrap_or("");
+    if name.is_empty()||name.len()>180||name.contains(['/', '\\',':'])||name.starts_with('.')||bytes.is_empty(){return err(StatusCode::BAD_REQUEST,"文件名或内容无效").into_response()}
+    let folder=format!("upload-{}-{}",now_ms(),MSG_SEQ.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
+    let root=e.workspace.join("logs").join(&folder);
+    if let Err(reason)=std::fs::create_dir(&root).and_then(|_|std::fs::write(root.join(name),bytes)){return err(StatusCode::BAD_REQUEST,&reason.to_string()).into_response()}
+    json_ok(json!({"name":format!("{folder}/{name}")})).into_response()
+}
+async fn manual(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoResponse{
+    submit(e,body,true)
+}
 async fn chat_send(
     State(e): State<Arc<Engine>>,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
+    submit(e,body,false)
+}
+fn submit(e:Arc<Engine>,body:Value,manual:bool)->axum::response::Response{
     let text = body
         .get("text")
         .and_then(|v| v.as_str())
@@ -1103,7 +1127,8 @@ async fn chat_send(
         }
     }
     // allow the caller to attach an existing file
-    if let Some(name) = body.get("attach").and_then(|v| v.as_str()) {
+    for name in body.get("attach").and_then(|v| v.as_str()).into_iter().chain(body["files"].as_array().into_iter().flatten().filter_map(Value::as_str)) {
+        if attachments.len()>=16{return err(StatusCode::BAD_REQUEST,"最多 16 个附件").into_response()}
         // 只允许 logs 下的相对文件名；绝对路径 / ../ 一律拒绝（否则能读任意文件）
         let path = match super::attachment::resolve_log_path(&e.workspace, name) {
             Ok(p) => p,
@@ -1140,6 +1165,16 @@ async fn chat_send(
         attachments,
         at: now_ms(),
     };
+    if manual{
+        if e.is_paused(){return err(StatusCode::CONFLICT,"引擎暂停中").into_response()}
+        let mut msg=msg;
+        msg.channel="local".into();
+        msg.author=ChatAuthor{id:"local".into(),name:"本机用户".into()};
+        let conv=super::conversation::Conversation{key:msg.id.clone(),channel:msg.channel.clone(),author:Requester{id:"local".into(),name:"本机用户".into()},opened_at:msg.at,last_at:msg.at,messages:vec![msg]};
+        let job=e.create_job(&conv,&super::rules::TriggerHit{kind:"manual".into(),rule_id:"local".into(),label:"手动诊断".into(),score:0});
+        let id=job.id.clone();e.dispatch(job,conv);
+        return json_ok(json!({"id":id})).into_response()
+    }
     e.ingest(msg);
     json_ok(json!({ "ok": true })).into_response()
 }
@@ -1166,7 +1201,9 @@ async fn chat_demo(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 /* ─────────────────────── metrics & system ────────────────────────── */
 
 fn policy_stats(e: &Engine) -> Value {
-    let ds = e.db.decisions(1000);
+    policy_window(&e.db.decisions(1000))
+}
+fn policy_window(ds:&[PolicyDecision])->Value{
     let total = ds.len().max(1);
     let allow = ds.iter().filter(|d| d.verdict == Verdict::Allow).count();
     let deny = ds.iter().filter(|d| d.verdict == Verdict::Deny).count();
@@ -1194,9 +1231,13 @@ fn policy_stats(e: &Engine) -> Value {
 }
 
 async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, String>>) -> impl IntoResponse {
-    let jobs = e.db.jobs();
-    let ds = e.db.decisions(1000);
-
+    let days:i32=match _q.get("range").map(String::as_str){Some("7d")=>7,Some("30d")=>30,_=>14};
+    let day=86_400_000i64;
+    let today=(now_ms()+28800000)/day*day-28800000;
+    let start=today-i64::from(days-1)*day;
+    let jobs:Vec<_>=e.db.jobs().into_iter().filter(|j|j.created_at>=start).collect();
+    let ds:Vec<_>=e.db.decisions(1000).into_iter().filter(|d|d.at>=start).collect();
+    let stats=policy_window(&ds);
     let mut durations: Vec<i64> = jobs.iter().filter_map(|j| j.duration_ms).collect();
     durations.sort_unstable();
     let p = |q: f64| -> i64 {
@@ -1208,24 +1249,15 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
         }
     };
 
-    let series: Vec<Value> = (0..14)
-        .rev()
-        .map(|i| {
-            let d = chrono_free_date(i);
-            let base = 62 + ((i * 13) % 40) as i64;
-            json!({ "date": d, "total": base + 66, "failed": 4 + (i % 7) })
-        })
-        .collect();
-
-    let total: i64 = series
-        .iter()
-        .filter_map(|s| s.get("total").and_then(|v| v.as_i64()))
-        .sum();
-    let failed: i64 = series
-        .iter()
-        .filter_map(|s| s.get("failed").and_then(|v| v.as_i64()))
-        .sum();
-
+    let series: Vec<Value> = (0..days).rev().map(|i|{
+        let from=today-i64::from(i)*day;
+        let mut total=0;let mut failed=0;
+        for j in &jobs{if (from..from+day).contains(&j.created_at){total+=1;if j.state==JobState::Failed{failed+=1}}}
+        json!({"date":chrono_free_date(i),"total":total,"failed":failed})
+    }).collect();
+    let total=jobs.len();
+    let done=jobs.iter().filter(|j|j.state==JobState::Done).count();
+    let terminal=jobs.iter().filter(|j|j.state.is_terminal()).count();
     let mut states: Vec<Value> = Vec::new();
     for (key, label) in [
         ("done", "完成"),
@@ -1233,7 +1265,7 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
         ("blocked", "策略拦截"),
         ("running", "运行中"),
         ("canceled", "取消"),
-        ("queued", "排队"),
+        ("queued", "排队"),("candidate","候选"),("matched","已匹配"),("received","已接收"),
     ] {
         let n = jobs.iter().filter(|j| j.state.as_str() == key).count();
         if n > 0 {
@@ -1242,11 +1274,11 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
     }
 
     let cost_per_job = if jobs.is_empty() {
-        0.06
+        0.0
     } else {
         jobs.iter().map(|j| j.cost_usd).sum::<f64>() / jobs.len() as f64
     };
-    let cost_per_job = if cost_per_job <= 0.0 { 0.07 } else { cost_per_job };
+
 
     let mut buckets = [0i64; 4];
     for d in &durations {
@@ -1264,28 +1296,28 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
     let bucket_labels = ["0–1m", "1–3m", "3–5m", "> 5m"];
 
     let cost_by_channel: Vec<Value> = {
-        let mut map: HashMap<String, (i64, f64)> = HashMap::new();
+        let mut map: HashMap<String, (i64, f64,u64)> = HashMap::new();
         for j in &jobs {
-            let e = map.entry(j.channel.clone()).or_insert((0, 0.0));
+            let e = map.entry(j.channel.clone()).or_insert((0, 0.0,0));
             e.0 += 1;
-            e.1 += j.cost_usd;
+            e.1 += j.cost_usd;e.2+=u64::from(j.tokens.input)+u64::from(j.tokens.out);
         }
         let mut v: Vec<_> = map.into_iter().collect();
         v.sort_by(|a, b| b.1 .1.partial_cmp(&a.1 .1).unwrap_or(std::cmp::Ordering::Equal));
         v.into_iter()
             .take(5)
-            .map(|(c, (n, cost))| json!({ "channel": c, "jobs": n, "tokens": n * 18400, "cost": cost }))
+            .map(|(c, (n, cost,tokens))| json!({ "channel": c, "jobs": n, "tokens": tokens, "cost": cost }))
             .collect()
     };
 
     json_ok(json!({
-        "range": "14d",
+        "range": format!("{days}d"),"capacity":e.config().max_concurrent_jobs,
         "totals": {
             "triggers": total,
-            "successRate": ((1.0 - failed as f64 / total as f64) * 1000.0).round() / 10.0,
+            "successRate": (done as f64 / terminal.max(1) as f64 * 1000.0).round() / 10.0,
             "blockRate": ((jobs.iter().filter(|j| j.state == JobState::Blocked).count() as f64
                           / jobs.len().max(1) as f64) * 1000.0).round() / 10.0,
-            "recoveryRate": policy_stats(&e)["recoveryRate"],
+            "recoveryRate": stats["recoveryRate"],
             "costUsd": (cost_per_job * total as f64 * 100.0).round() / 100.0,
             "costPerRun": (cost_per_job * 1000.0).round() / 1000.0,
             "avgDurationMs": if durations.is_empty() { 0 } else { durations.iter().sum::<i64>() / durations.len() as i64 },
@@ -1297,14 +1329,14 @@ async fn metrics(State(e): State<Arc<Engine>>, Query(_q): Query<HashMap<String, 
         "durationBuckets": bucket_labels.iter().enumerate()
             .map(|(i, l)| json!({ "label": l, "count": buckets[i] })).collect::<Vec<_>>(),
         "costByChannel": cost_by_channel,
-        "policy": policy_stats(&e),
+        "policy": stats,
         "decisionsTotal": ds.len(),
     }))
 }
 
 fn chrono_free_date(days_ago: i32) -> String {
     // dates without pulling in a date crate: derive from unix days
-    let secs = now_ms() / 1000 - (days_ago as i64) * 86_400;
+    let secs = now_ms() / 1000 + 28800 - (days_ago as i64) * 86_400;
     let days = secs / 86_400;
     let (y, m, d) = civil_from_days(days);
     format!("{m:02}/{d:02}")
@@ -1326,22 +1358,22 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     let jobs = e.db.jobs();
-    let active = e.active.lock().unwrap().len();
+    let active=e.gate.running();let cfg=e.config();
     let queued = jobs.iter().filter(|j| j.state == JobState::Queued).count();
 
-    let pool: Vec<Value> = (0..4u32)
+    let pool: Vec<Value> = (0..cfg.max_concurrent_jobs)
         .map(|slot| {
             let job = jobs
                 .iter()
                 .find(|j| j.state == JobState::Running && j.slot == slot);
             match job {
                 Some(j) => json!({
-                    "slot": slot, "state": "busy", "pid": 18422 + slot * 29,
+                    "slot": slot, "state": "busy", "pid": std::process::id(),
                     "jobId": j.id, "sessionId": j.acp_session_id,
                     "uptimeMs": now_ms() - j.started_at.unwrap_or(now_ms()),
                 }),
                 None => json!({
-                    "slot": slot, "state": "idle", "pid": 18422 + slot * 29,
+                    "slot": slot, "state": "idle", "pid": std::process::id(),
                     "jobId": null, "sessionId": null, "uptimeMs": 0,
                 }),
             }
@@ -1349,17 +1381,20 @@ async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
         .collect();
 
     let stats = policy_stats(&e);
+    let ds=e.db.decisions(1000);
+    let mut times:Vec<_>=ds.iter().map(|d|d.decided_us).collect();times.sort_unstable();
+    let p99=times.get(times.len()*99/100).copied().unwrap_or_default() as f64/1000.;
 
     json_ok(json!({
         "pool": pool,
         "queue": {
-            "depth": queued, "running": active, "capacity": 4,
+            "depth": queued, "running": active, "capacity": cfg.max_concurrent_jobs,
             "high": 0, "normal": queued, "low": 0, "rejectedToday": 0
         },
         "cli": {
-            "status": "connected", "version": "builtin-sim", "mode": "pull",
-            "intervalMs": 2000, "lastPollMsAgo": 1200, "latencyMs": 31,
-            "cursor": jobs.len() as i64 + 88_000, "fetchedToday": e.db.messages(500).len(),
+            "status": "configured", "version": "builtin", "mode": cfg.chat_source.as_str(),
+            "intervalMs": cfg.chat_poll_ms, "lastPollMsAgo": null, "latencyMs": null,
+            "cursor": null, "fetchedToday": e.db.messages(500).len(),
             "duplicates": 0, "lastError": e.last_error.lock().unwrap().clone()
         },
         "policy": {
@@ -1367,8 +1402,8 @@ async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
             "rulesActive": e.policy_rules.read().unwrap().iter().filter(|r| r.enabled).count(),
             "rulesTotal": e.policy_rules.read().unwrap().len(),
             "decisionsTotal": stats["total"],
-            "decisionsPerMin": 0.4,
-            "p99DecidedMs": 0.9,
+            "decisionsPerMin": ds.iter().filter(|d|d.at>=now_ms()-60000).count(),
+            "p99DecidedMs": p99,
             "humanInterventions": 0
         },
         "agent": {
@@ -1387,7 +1422,7 @@ async fn system(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 fn write_demo_log(e: &Engine) -> Result<Attachment, String> {
     let dir = e.workspace.join("logs");
     std::fs::create_dir_all(&dir).map_err(|x| x.to_string())?;
-    let name = "order-api.log".to_string();
+    let name = format!("demo-{}-order-api.log",now_ms());
     let path = dir.join(&name);
     let body = DEMO_LOG;
     std::fs::write(&path, body).map_err(|x| x.to_string())?;
@@ -1413,8 +1448,7 @@ fn bootstrap_demo(e: &Engine) {
             ),
         );
     }
-    let _ = write_demo_log(e);
-    e.log("info", "demo workspace initialised · logs/order-api.log");
+    e.log("info", "workspace initialised");
 }
 
 const DEMO_LOG: &str = "\

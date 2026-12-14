@@ -1,0 +1,242 @@
+// Optional browser acceptance. Run from repository root after npm ci and cargo build.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-visual-'));
+console.log(ws);
+for (const port of [8021, 5183])
+  await new Promise((resolve, reject) => {
+    let s = createServer();
+    s.on('error', reject);
+    s.listen(port, '127.0.0.1', () => s.close(resolve));
+  });
+const ui = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'apps/ui', '--strictPort'], {
+  stdio: 'ignore',
+  windowsHide: true,
+});
+const engine = spawn(
+  process.env.AGENTDESK_EXE || path.resolve('src-tauri/target/debug/agentdesk.exe'),
+  ['--headless'],
+  { env: { ...process.env, AGENTDESK_WORKSPACE: ws }, stdio: 'ignore', windowsHide: true },
+);
+let browser;
+try {
+  const base = 'http://127.0.0.1:5183/';
+  for (let n = 0; n < 60; n++) {
+    if (
+      await fetch(base + 'api/config')
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break;
+    await sleep(200);
+  }
+  assert.equal((await (await fetch(base + 'api/config')).json()).workspace, ws);
+  await fetch(base + 'api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"agentMode":"skill"}',
+  });
+  const prep = (...args) =>
+    execFileSync('python', ['-X', 'utf8', 'scripts/prepare_site.py', ...args], { encoding: 'utf8' });
+  const sample = 'eval/data/site/';
+  const csv = path.join(ws, 'test.csv'),
+    jsonl = path.join(ws, 'test.jsonl');
+  fs.writeFileSync(csv, '现象描述,原因\n开机失败,读取失败\n开机失败,读取失败\n,原因未知');
+  assert.equal(JSON.parse(prep('convert', csv, jsonl)).accepted, 1);
+  fs.copyFileSync(sample + 'history.jsonl', path.join(ws, 'history.jsonl'));
+  prep('install', ws, 'knowledge', jsonl, '--apply');
+  assert.equal(fs.readFileSync(path.join(ws, 'history.jsonl'), 'utf8'), fs.readFileSync(jsonl, 'utf8'));
+  const backups = path.join(ws, 'site-backups');
+  prep('rollback', ws, path.join(backups, fs.readdirSync(backups)[0]), '--apply');
+  assert.equal(
+    fs.readFileSync(path.join(ws, 'history.jsonl'), 'utf8'),
+    fs.readFileSync(sample + 'history.jsonl', 'utf8'),
+  );
+  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const p = await browser.newPage({ viewport: { width: 1360, height: 850 } }),
+    errors = [];
+  p.setDefaultTimeout(9000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  const shot = (name) => p.screenshot({ path: path.join(ws, name + '.png') });
+  const audit = [];
+  async function measure(key) {
+    if (!process.env.AUDIT) return;
+    const { width: w, height: h } = p.viewportSize();
+    let report = await p.evaluate(() => {
+      const visible = (e) =>
+        e.getBoundingClientRect().width > 0 &&
+        e.getBoundingClientRect().height > 0 &&
+        e.checkVisibility();
+      let nodes = [...document.querySelectorAll('body *')].filter(visible);
+      const items = nodes.filter(
+        (e) =>
+          e.matches(
+            'button,input,select,textarea,h1,h2,h3,.card,.stat,.nav-item,th,td,.tag,.ph,.toolbar,.sidebar,.page,.card__h,.app__main,[role=button],dialog,svg,summary,.notify-card',
+          ) || Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()),
+      );
+      const details = items.map((e) => {
+        const r = e.getBoundingClientRect(),
+          style = getComputedStyle(e);
+        const clipped =
+          e.clientWidth > 0 &&
+          e.scrollWidth > e.clientWidth + 2 &&
+          style.overflowX !== 'auto' &&
+          style.overflowX !== 'scroll';
+        const tall =
+          e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 2 && style.overflowY === 'hidden';
+        const outside = r.right > window.innerWidth + 1 || r.left < 0;
+        return {
+          node: e.tagName + '.' + String(e.className).slice(0, 44),
+          text: (e.innerText || e.placeholder || '').trim().slice(0, 30),
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          font: style.fontSize,
+          weight: style.fontWeight,
+          line: style.lineHeight,
+          clipped,
+          tall,
+          outside,
+          ellipsis: style.textOverflow === 'ellipsis',
+        };
+      });
+      const controls = items.filter((e) => e.matches('button,select,input,textarea,.nav-item'));
+      const overlaps = [];
+      for (let i = 0; i < controls.length; i++)
+        for (let j = i + 1; j < controls.length; j++) {
+          let a = controls[i],
+            b = controls[j];
+          // A modal intentionally covers the inert controls on the page below.
+          if (a.closest('dialog:modal') !== b.closest('dialog:modal')) continue;
+          if (a.contains(b) || b.contains(a)) continue;
+          const x = a.getBoundingClientRect(),
+            y = b.getBoundingClientRect();
+          if (
+            Math.min(x.right, y.right) - Math.max(x.left, y.left) > 3 &&
+            Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 3
+          )
+            overlaps.push([a.outerHTML.slice(0, 55), b.outerHTML.slice(0, 55)]);
+        }
+      return { details, overlaps };
+    });
+    const flags = report.details.filter((d) => (d.clipped || d.tall || d.outside) && !d.ellipsis);
+    console.log(
+      w,
+      key,
+      report.details.length,
+      flags.length,
+      report.overlaps.length,
+      flags
+        .slice(0, 3)
+        .map((d) => d.node + ' ' + d.text.slice(0, 8))
+        .join(' | '),
+    );
+    audit.push({ key, w, h, ...report });
+  }
+  const goto = async (k) => {
+    await p.goto(base + '#/' + k);
+    await sleep(500);
+  };
+  const click = (t) => p.getByRole('button', { name: t, exact: true }).first().click();
+  await goto('jobs');
+  await shot('jobs');
+  assert.equal(await p.locator('html').getAttribute('data-theme'), 'light');
+  await p.getByText('手动诊断', { exact: false }).first().click();
+  await p.locator('dialog textarea').first().fill('设备无法启动 device=A17');
+  await p.locator('input[type=file]').setInputFiles(
+    fs
+      .readdirSync(sample)
+      .filter((s) => s.endsWith('.log'))
+      .map((s) => sample + s),
+  );
+  await measure('manual');
+  await shot('manual');
+  await click('开始诊断');
+  await p.locator('.ev-list details').first().waitFor();
+  await click('DEBUG 2');
+  assert.equal(await p.locator('.ev-list details').count(), 2);
+  await shot('detail');
+  const detailUrl = p.url();
+  await p.getByLabel('实际原因').fill('启动配置读取失败');
+  await click('提交复核');
+  await goto('knowledge');
+  await click('审核通过');
+  await p.getByText('已通过', { exact: true }).waitFor();
+  await click('参与诊断');
+  await p.getByPlaceholder('输入现象，查看相似原因').fill('启动配置');
+  await click('检索');
+  await p
+    .getByText(/排序分/)
+    .first()
+    .waitFor();
+  await shot('knowledge');
+  await goto('skills');
+  await p.locator('.studio-grid button').first().click();
+  await p.getByLabel(/试跑日志/).fill('hikari pool saturation 99%');
+  await click('试跑规则');
+  await p.locator('.studio pre').waitFor();
+  await shot('skills');
+  await goto('connect');
+  await click('添加本地服务模板');
+  await shot('connect');
+  await goto('settings');
+  await click('添加代码库');
+  await shot('settings');
+  await goto('jobs');
+  await click('模拟消息');
+  await sleep(1500);
+  if (process.env.AUDIT) {
+    await p.addStyleTag({ content: '.toasts{display:none!important}' });
+    for (const [w, h] of [
+      [1024, 680],
+      [1440, 900],
+    ]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const key of [
+        'jobs',
+        'detail',
+        'incidents',
+        'skills',
+        'knowledge',
+        'connect',
+        'policy',
+        'rules',
+        'settings',
+        'metrics',
+        'logs',
+        'system',
+      ]) {
+        await goto(key === 'detail' ? detailUrl.split('#/')[1] : key);
+        if (key === 'settings') await click('添加代码库');
+        if (key === 'skills') await p.locator('.studio-grid button').first().click();
+        await p.locator('.app__main').evaluate((e) => (e.scrollTop = 0));
+        await sleep(220);
+        await measure(key);
+        await shot(key + w);
+      }
+    }
+  }
+  await p.setViewportSize({ width: 380, height: 170 });
+  await goto('notify');
+  await measure('notification');
+  await shot('notification');
+  if (process.env.AUDIT) fs.writeFileSync(path.join(ws, 'audit.json'), JSON.stringify(audit, null, 2));
+  await click('关闭');
+  assert.equal(await p.locator('.notify-card').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS UI / manual + upload / review / search / skill / MCP form / settings / chat / notify / import + rollback',
+  );
+} finally {
+  await browser?.close();
+  ui.kill();
+  engine.kill();
+}

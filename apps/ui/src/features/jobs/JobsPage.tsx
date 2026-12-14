@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { Manual } from '@/features/studio/Studio';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
@@ -63,6 +64,9 @@ export function JobsPage() {
     });
   }, [jobs, filter, term, incident]);
 
+  const [page,setPage]=useState(0);
+  useEffect(()=>setPage(0),[filter,term,incident]);
+  const current=Math.min(page,Math.max(0,Math.ceil(rows.length/50)-1));
   const runningCount = jobs.filter((j) => j.state === 'running').length;
   const blockedCount = jobs.filter((j) => j.state === 'blocked').length;
 
@@ -72,7 +76,7 @@ export function JobsPage() {
         <div className="ph__text">
           <h1>诊断任务</h1>
           <p>
-            聊天消息命中触发规则后自动创建，由 ACP Agent 执行诊断
+            自动接收聊天请求，也可直接提交问题和日志
             <span className="tag tag--mention">审批策略 never-ask</span>
           </p>
         </div>
@@ -88,9 +92,7 @@ export function JobsPage() {
           >
             {sendDemo.isPending ? '发送中…' : '模拟消息'}
           </Button>
-          <Button variant="primary" icon="plus">
-            手动建任务
-          </Button>
+          <Manual/>
         </div>
       </div>
 
@@ -105,13 +107,13 @@ export function JobsPage() {
         <StatCard
           label="进行中"
           value={runningCount}
-          unit={`/ ${data ? Math.max(4, runningCount) : 4} 槽位`}
+          unit={`/ ${metrics?.capacity??"—"} 槽位`}
           detail={<span>队列 {counts.queued ?? 0} 个等待</span>}
           tone="ok"
           icon="cpu"
         />
         <StatCard
-          label="成功率 · 7d"
+          label="完成率 · 14 天"
           value={metrics ? metrics.totals.successRate.toFixed(1) : '—'}
           unit="%"
           detail={<span>P95 {formatDuration(metrics?.totals.p95 ?? 0)}</span>}
@@ -119,12 +121,12 @@ export function JobsPage() {
           icon="chart"
         />
         <StatCard
-          label="策略拦截 · 7d"
+          label="策略拦截 · 全部"
           value={blockedCount}
           unit="个任务"
           detail={
             <span>
-              拦截后恢复率{' '}
+              14 天恢复率{' '}
               <b style={{ color: 'var(--ok)' }}>
                 {metrics ? `${metrics.policy.recoveryRate.toFixed(0)}%` : '—'}
               </b>
@@ -176,7 +178,7 @@ export function JobsPage() {
         {isLoading ? (
           <SkeletonRows rows={7} height={36} />
         ) : isError ? (
-          <Empty icon="alert" title="无法连接引擎" hint="检查 mock engine 是否在 8021 端口运行" />
+          <Empty icon="alert" title="无法连接引擎" hint="检查诊断引擎 是否在 8021 端口运行" />
         ) : rows.length === 0 ? (
           <Empty icon="search" title="没有匹配的任务" hint="换个筛选条件或清空搜索词" />
         ) : (
@@ -194,7 +196,7 @@ export function JobsPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((j: Job) => (
+              {rows.slice(current*50,current*50+50).map((j: Job) => (
                 <tr
                   key={j.id}
                   className="is-clickable"
@@ -250,6 +252,11 @@ export function JobsPage() {
           </table>
         )}
       </div>
+      {rows.length>50&&<div className="toolbar" style={{marginTop:12}}>
+        <Button disabled={!current} onClick={()=>setPage(current-1)}>上一页</Button>
+        {current+1} / {Math.ceil(rows.length/50)} · 共 {rows.length} 条
+        <Button disabled={(current+1)*50>=rows.length} onClick={()=>setPage(current+1)}>下一页</Button>
+      </div>}
     </div>
   );
 }

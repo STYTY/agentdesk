@@ -12,7 +12,7 @@ pub fn seed_trigger_rules() -> Vec<TriggerRule> {
             label: "@提及即触发".into(),
             kind: "mention".into(),
             enabled: true,
-            hits7d: 62,
+            hits7d: 0,
             detail: "消息中出现 @AgentDesk 且发送者不在黑名单，直接触发，无需关键词".into(),
             keywords: vec![],
             negative: vec![],
@@ -25,7 +25,7 @@ pub fn seed_trigger_rules() -> Vec<TriggerRule> {
             label: "报错类关键词".into(),
             kind: "keyword".into(),
             enabled: true,
-            hits7d: 41,
+            hits7d: 0,
             detail: "关键词累计权重 ≥ 2 且含问句特征才触发，避免「已解决」类消息误报".into(),
             keywords: ["报错", "异常", "失败", "502", "超时", "OOM", "崩溃", "卡住"]
                 .iter()
@@ -44,7 +44,7 @@ pub fn seed_trigger_rules() -> Vec<TriggerRule> {
             label: "数据库诊断".into(),
             kind: "keyword".into(),
             enabled: true,
-            hits7d: 23,
+            hits7d: 0,
             detail: "限定频道，命中后额外装配 DBA runbook 上下文".into(),
             keywords: ["慢查询", "连接池", "死锁", "ORA-", "主从延迟", "全表扫描", "too many connections", "idle in transaction"]
                 .iter()
@@ -189,25 +189,13 @@ pub fn dry_run(rules: &[TriggerRule], enabled_ids: &[String]) -> Value {
         });
     }
 
-    // Deterministic daily series so the preview is stable across reloads.
-    let series: Vec<Value> = (1..=14)
-        .map(|d| {
-            let count = 6 + ((d * 7) % 11);
-            let bad = if d % 5 == 2 { 2 } else { 0 };
-            json!({ "day": d, "count": count, "bad": bad })
-        })
-        .collect();
-
-    let would = 45 + hits * 3;
-    let suspected = ((would as f64) * 0.06).round() as u32;
-
     json!({
         "ruleIds": enabled_ids,
-        "windowDays": 14,
-        "wouldTrigger": would,
-        "suspectedFalsePositives": suspected,
-        "precision": (((would - suspected) as f64 / would as f64) * 1000.0).round() / 10.0,
-        "series": series,
+        "windowDays": 0,
+        "wouldTrigger": hits,
+        "suspectedFalsePositives": null,
+        "precision": null,
+        "series": [],
         "samples": samples.iter().map(|s| json!({
             "text": s.text, "channel": s.channel, "hit": s.hit, "rule": s.rule
         })).collect::<Vec<_>>(),

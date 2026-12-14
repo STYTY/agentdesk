@@ -43,6 +43,10 @@ pub struct History {
     cases: Vec<HistoryCase>,
     /// term → 文档频率
     df: HashMap<String, usize>,
+    postings: HashMap<String,Vec<usize>>,
+    norms: Vec<f64>,
+    vectors: HashMap<String,Vec<f32>>,
+    encoded: Vec<Vec<f32>>,
     n: usize,
 }
 
@@ -82,22 +86,45 @@ impl History {
         if cases.is_empty() {
             return Err("历史库为空（没有可用记录）".to_string());
         }
-        let mut h = History {
-            n: cases.len(),
-            cases,
-            df: HashMap::new(),
-        };
-        for i in 0..h.cases.len() {
-            let mut seen = std::collections::HashSet::new();
-            for term in tokens(&format!("{} {}", h.cases[i].symptom, h.cases[i].conclusion)) {
-                if seen.insert(term.clone()) {
-                    *h.df.entry(term).or_insert(0) += 1;
-                }
+        Ok((Self::index(cases),skipped))
+    }
+    pub fn index(cases:Vec<HistoryCase>)->Self{
+        let mut h=Self{n:cases.len(),cases,..Self::default()};
+        for (i,c) in h.cases.iter().enumerate(){
+            for term in tokens(&format!("{} {}",c.symptom,c.conclusion)){
+                h.postings.entry(term).or_default().push(i);
             }
         }
-        Ok((h, skipped))
+        h.df=h.postings.iter().map(|(k,v)|(k.clone(),v.len())).collect();
+        let mut norms=vec![0.;h.n];
+        for (t,ids) in &h.postings{let w=h.idf(t).powi(2);for &i in ids{norms[i]+=w}}
+        h.norms=norms.into_iter().map(|n|n.sqrt().max(1.)).collect();
+        h
     }
-
+    pub fn records(&self)->&[HistoryCase]{&self.cases}
+    /// Optional site vocabulary. Average token vectors, L2-normalize, and search locally.
+    pub fn attach_vectors(&mut self,path:&Path)->Result<(),String>{
+        if !path.exists(){return Ok(())}
+        let raw=std::fs::read_to_string(path).map_err(|e|e.to_string())?;
+        let dict:HashMap<String,Vec<f32>>=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+        let d=dict.values().next().ok_or("空词向量表")?.len();
+        if !(2..=2048).contains(&d)||dict.values().any(|v|v.len()!=d||v.iter().any(|x|!x.is_finite())){return Err("词向量维度不一致或越界".into())}
+        self.vectors=dict;
+        self.encoded=self.cases.iter().map(|c|self.encode(&c.symptom)).collect();
+        Ok(())
+    }
+    fn encode(&self,text:&str)->Vec<f32>{
+        let mut out=Vec::new();
+        for t in tokens(text){
+            if let Some(v)=self.vectors.get(&t){
+                if out.is_empty(){out.resize(v.len(),0f32)}
+                for (x,y) in out.iter_mut().zip(v){*x+=*y}
+            }
+        }
+        let norm=out.iter().map(|x|x*x).sum::<f32>().sqrt();
+        if norm>0.{for x in &mut out{*x/=norm}}
+        out
+    }
     fn idf(&self, term: &str) -> f64 {
         let df = *self.df.get(term).unwrap_or(&0) as f64;
         ((self.n as f64 + 1.0) / (df + 1.0)).ln() + 1.0
@@ -114,29 +141,35 @@ impl History {
         }
         let ents: Vec<String> = entities.iter().map(|e| e.to_lowercase()).collect();
 
-        let mut scored: Vec<(usize, f64)> = self
-            .cases
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let doc = format!("{} {}", c.symptom, c.conclusion).to_lowercase();
-                let mut score = 0.0f64;
-                for term in &q {
-                    if doc.contains(term.as_str()) {
-                        score += self.idf(term);
-                    }
+        // Exact token postings + cosine on sparse IDF vectors + entity boosts.
+        let mut hits:HashMap<usize,(f64,f64)>=HashMap::new();
+        let mut qnorm=0.;
+        let mut terms=q.into_iter().collect::<Vec<_>>();
+        terms.sort();
+        for t in terms{
+            if let Some(ids)=self.postings.get(&t){
+                let w=self.idf(&t);qnorm+=w*w;
+                for &i in ids{let entry=hits.entry(i).or_default();entry.0+=w;entry.1+=w*w;}
+            }
+        }
+        if !self.encoded.is_empty(){
+            let query=self.encode(text);
+            if !query.is_empty(){
+                for (i,v) in self.encoded.iter().enumerate(){
+                    let sim:f32=query.iter().zip(v).map(|(a,b)|a*b).sum();
+                    if sim>=0.55{hits.entry(i).or_default().0+=5.*sim as f64;}
                 }
-                for e in &ents {
-                    if !e.is_empty() && doc.contains(e.as_str()) {
-                        score += 1.5;
-                    }
-                }
-                (i, score)
-            })
-            .filter(|(_, s)| *s > 0.0)
-            .collect();
-
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            }
+        }
+        let mut scored:Vec<_>=hits.into_iter().map(|(i,(lex,dot))|{
+            let c=&self.cases[i];
+            let doc=format!("{} {}",c.symptom,c.conclusion).to_lowercase();
+            let boost=ents.iter().filter(|e|!e.is_empty()&&doc.contains(e.as_str())).count() as f64;
+            (i,lex+6.*dot/(qnorm.sqrt().max(1.)*self.norms[i])+1.5*boost)
+        }).collect();
+        scored.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut causes=std::collections::HashSet::new();
+        scored.retain(|(i,_)|causes.insert(self.cases[*i].conclusion.trim().to_lowercase()));
         scored
             .into_iter()
             .take(top_k)

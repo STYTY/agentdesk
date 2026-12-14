@@ -1,5 +1,6 @@
+import { EvidencePanel } from '@/features/studio/Studio';
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -108,10 +109,12 @@ export function JobDetailPage() {
     onError: (e: Error) => toast.push('err', e.message),
   });
 
+  const navigate=useNavigate();
   const retryMut = useMutation({
     mutationFn: () => retryJob(id as string),
-    onSuccess: () => {
-      toast.push('ok', '任务已重新排队');
+    onSuccess: (next) => {
+      navigate('/jobs/'+next.id);
+      toast.push('ok', '保留原始报告，已创建本地重跑任务');
       void qc.invalidateQueries({ queryKey: ['job', id] });
       void qc.invalidateQueries({ queryKey: ['jobs'] });
     },
@@ -201,13 +204,9 @@ export function JobDetailPage() {
           <Button
             icon="copy"
             onClick={() => {
-              const last = [...events].reverse().find((e) => e.type === 'result');
-              const text =
-                last && last.type === 'result'
-                  ? `${last.title}\n\n根因：${last.rootCause}`
-                  : job.question;
-              void navigator.clipboard?.writeText(text);
-              toast.push('ok', '诊断结果已复制');
+              const text = job.verdict || job.question;
+              void navigator.clipboard.writeText(text).then(()=>toast.push('ok','报告已复制'),()=>toast.push('err','复制失败'));
+
             }}
           >
             复制结果
@@ -284,7 +283,7 @@ export function JobDetailPage() {
             <span className="meta-sm">日志</span>
             {job.perception.attachments.map((a) => (
               <span className="tag" key={a.name} title={`${a.lines} 行 · ${a.errors} 条错误`}>
-                {a.name} · {a.kind}
+                {a.name.split('/').pop()} · {a.kind}
               </span>
             ))}
           </>
@@ -340,7 +339,8 @@ export function JobDetailPage() {
         </div>
       )}
 
-      <DiagnosisFlow job={job} events={events} />
+      <EvidencePanel key={job.id} job={job}/>
+      <details className="flow-more"><summary>查看诊断流程与执行分支</summary><DiagnosisFlow job={job} events={events} /></details>
 
       {job.state !== 'candidate' && (
         <div style={{ marginBottom: 12 }}>

@@ -4,7 +4,6 @@ import { Icon } from '@/components/ui/Icon';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Switch } from '@/components/ui/Switch';
 import { Pill } from '@/components/ui/Badge';
-import { MiniBars } from '@/components/domain/Charts';
 import { Empty, SkeletonRows } from '@/components/ui/Empty';
 import { useDryRun, usePatchTriggerRule, useTriggerRules } from './useRules';
 import { useToast } from '@/store/toast';
@@ -71,7 +70,7 @@ export function RulesPage() {
                     <b>{r.label}</b>
                     <span className="tag">{KIND_LABEL[r.kind] ?? r.kind}</span>
                     <div className="rule__right">
-                      <span className="meta-sm">命中 {r.hits7d} / 7d</span>
+                      <span className="meta-sm">样例命中 {result?.samples.filter(s => s.rule === r.id).length ?? '—'}</span>
                       <Switch
                         checked={r.enabled}
                         disabled={patch.isPending}
@@ -129,7 +128,7 @@ export function RulesPage() {
         <Card>
           <CardHeader
             title="Dry-run 预览"
-            sub={`过去 ${result?.windowDays ?? 14} 天`}
+            sub="内置聊天样本"
             right={
               <Pill tone={dryRun.isPending ? 'neutral' : 'accent'} icon="zap">
                 {dryRun.isPending ? '计算中' : '已计算'}
@@ -152,20 +151,16 @@ export function RulesPage() {
                   </div>
                   <div className="dryrun__cell">
                     <div className="dryrun__n" style={{ color: 'var(--err)' }}>
-                      {result.suspectedFalsePositives}
+                      {result.samples.length - result.wouldTrigger}
                     </div>
-                    <div className="dryrun__l">疑似误报</div>
+                    <div className="dryrun__l">未触发</div>
                   </div>
                   <div className="dryrun__cell">
-                    <div className="dryrun__n">{result.precision.toFixed(1)}</div>
-                    <div className="dryrun__l">精确率 %</div>
+                    <div className="dryrun__n">{result.samples.length}</div>
+                    <div className="dryrun__l">样本数</div>
                   </div>
                 </div>
 
-                <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginBottom: 6 }}>
-                  每日命中趋势
-                </div>
-                <MiniBars data={result.series} />
               </div>
 
               <div className="samples">
@@ -176,7 +171,7 @@ export function RulesPage() {
                     color: 'var(--text-3)',
                   }}
                 >
-                  最近匹配样本
+                  逐条试跑结果
                 </div>
                 {result.samples.map((s) => (
                   <div className="sample" key={s.text}>

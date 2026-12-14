@@ -92,7 +92,7 @@ export function MetricsPage() {
           icon="zap"
         />
         <StatCard
-          label="成功率"
+          label="终态任务完成率"
           value={data.totals.successRate.toFixed(1)}
           unit="%"
           detail={<span>P95 {formatDuration(data.totals.p95)}</span>}
@@ -112,7 +112,7 @@ export function MetricsPage() {
           icon="shield"
         />
         <StatCard
-          label="近 14d 成本"
+          label={"近 "+range+" 已记录成本"}
           value={`$${data.totals.costUsd.toFixed(1)}`}
           detail={<span>均 ${data.totals.costPerRun.toFixed(3)} / 次</span>}
           tone="warn"
@@ -122,14 +122,14 @@ export function MetricsPage() {
 
       <div className="m-grid m-grid--2">
         <Card>
-          <CardHeader title="每日触发量" sub="成功 / 失败堆叠" />
+          <CardHeader title="每日触发量" sub="按北京时间统计" />
           <div className="chart-wrap">
             <BarChart data={data.series} />
           </div>
           <div className="legend">
             <span className="legend__it">
               <span className="legend__sq" style={{ background: 'var(--accent)', opacity: 0.75 }} />
-              成功
+              非失败任务
             </span>
             <span className="legend__it">
               <span className="legend__sq" style={{ background: 'var(--err)', opacity: 0.72 }} />
@@ -142,7 +142,7 @@ export function MetricsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="当前任务快照" sub="在库任务 · 含策略拦截" />
+          <CardHeader title="当前任务快照" sub="所选周期 · 含策略拦截" />
           {donutData.length === 0 ? (
             <Empty icon="chart" title="暂无数据" />
           ) : (

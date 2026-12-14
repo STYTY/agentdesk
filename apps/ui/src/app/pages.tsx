@@ -39,6 +39,7 @@ export interface PageDef {
   badgeAlert?: boolean;
 }
 
+import { SkillsPage, KnowledgePage, ConnectPage } from '@/features/studio/Studio';
 export const PAGES: PageDef[] = [
   {
     id: 'jobs',
@@ -58,6 +59,9 @@ export const PAGES: PageDef[] = [
     Component: IncidentsPage,
     nav: true,
   },
+  {id:'skills',path:'/skills',label:'诊断技能',icon:'terminal',group:'工作台',Component:SkillsPage,nav:true},
+  {id:'knowledge',path:'/knowledge',label:'案例知识库',icon:'database',group:'工作台',Component:KnowledgePage,nav:true},
+  {id:'connect',path:'/connect',label:'Agent 与 MCP',icon:'cpu',group:'工作台',Component:ConnectPage,nav:true},
   {
     id: 'job-detail',
     path: '/jobs/:id',

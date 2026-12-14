@@ -1,0 +1,360 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { once } from 'node:events';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createServer } from 'node:net';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sample = path.join(root, 'eval/data/site');
+const [cmd = 'doctor', arg, out] = process.argv.slice(2);
+const read = (f) => fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '');
+const jsonl = (f) =>
+  read(f)
+    .split(/\r?\n/)
+    .filter((x) => x.trim())
+    .map((x) => JSON.parse(x));
+const exe = [
+  process.env.AGENTDESK_EXE,
+  path.join(root, 'bin/agentdesk.exe'),
+  path.join(root, 'src-tauri/target/release/agentdesk.exe'),
+  path.join(root, 'src-tauri/target/debug/agentdesk.exe'),
+].find((x) => x && fs.existsSync(x));
+const url = 'http://127.0.0.1:8021/api/';
+async function api(route, data) {
+  const res = await fetch(url + route, {
+    method: data ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(15000),
+  });
+  const v = await res.json();
+  if (!res.ok) throw Error(route + ' ' + JSON.stringify(v));
+  return v;
+}
+const studio = (op, rest = {}) => api('studio', { op, ...rest });
+const load = async (mode) => {
+  await api('config', { historyMode: mode });
+  await api('history/reload', {});
+  return api('history/stats');
+};
+async function waitFor(fn, ms = 20000) {
+  for (let i = Date.now(); Date.now() - i < ms;) {
+    let v = await fn();
+    if (v) return v;
+    await sleep(120);
+  }
+  throw Error('等待超时 ' + fn.toString());
+}
+async function run() {
+  assert(exe, '未找到程序。请先构建或指定 AGENTDESK_EXE');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'agentdesk-site-'));
+  const logs = path.join(ws, 'logs');
+  fs.mkdirSync(logs);
+  console.log('独立工作区', ws);
+  const files = fs.readdirSync(sample).filter((n) => n.endsWith('.log'));
+  for (const f of files) fs.copyFileSync(path.join(sample, f), path.join(logs, f));
+  fs.copyFileSync(path.join(root, 'eval/data/order-api.log'), path.join(logs, 'order-api.log'));
+  fs.copyFileSync(path.join(root, 'profiles/default/profile.json'), path.join(ws, 'profile.json'));
+  fs.copyFileSync(path.join(sample, 'history.jsonl'), path.join(ws, 'history.jsonl'));
+  await new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once('error', reject);
+    s.listen(8021, '127.0.0.1', () => s.close(resolve));
+  });
+  const launch = () =>
+    spawn(exe, ['--headless'], {
+      cwd: root,
+      windowsHide: true,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        AGENTDESK_ACP_CMD: JSON.stringify([process.execPath, path.join(root, 'eval/site-acp.mjs')]),
+        AGENTDESK_WORKSPACE: ws,
+        AGENTDESK_SKILLS_DIR: path.join(root, 'skills'),
+      },
+    });
+  let child = launch();
+  try {
+    const config = await waitFor(() => api('config').catch(() => null));
+    assert.equal(path.resolve(config.workspace), path.resolve(ws));
+    assert(!config.config.webhookUrl && !config.config.replyCommand);
+    await api('config', {
+      agentMode: 'skill',
+      historyMode: 'off',
+      debounceMs: 200,
+      snapshotEnabled: true,
+      triageMode: 'off',
+      incidentMerge: 'off',
+    });
+    assert.equal((await api('config')).config.agentMode, 'skill');
+    let num = 0;
+    async function check(title, fn) {
+      await fn();
+      console.log('PASS', ++num, title);
+    }
+    async function diagnose(text, names = [], chat = false) {
+      const ids = new Set((await api('jobs')).jobs.map((x) => x.id));
+      const r = await api(chat ? 'chat/send' : 'manual', {
+        text: chat ? '@AgentDesk ' + text : text,
+        files: names,
+        channel: '#ops-db',
+        authorId: 'site-' + num,
+      });
+      const job = await waitFor(async () =>
+        (await api('jobs')).jobs.find(
+          (j) =>
+            !ids.has(j.id) &&
+            (!r.id || j.id === r.id) &&
+            ['failed', 'blocked', 'done'].includes(j.state),
+        ),
+      );
+      assert.equal(job.state, 'done', JSON.stringify(job));
+      const detail = await api('jobs/' + job.id);
+      assert.equal(detail.job.trigger.kind === 'manual', !chat);
+      assert(fs.existsSync(path.join(ws, 'snapshots', job.id + '.json')));
+      if (names.length) {
+        assert.equal(detail.job.report.summary, job.verdict);
+        assert.equal(detail.events.filter((x) => x.type === 'result').at(-1)?.rootCause, job.verdict);
+      }
+      return detail.job;
+    }
+    await check('配置验证拒绝无效并发数', async () => {
+      const profile = JSON.parse(read(path.join(ws, 'profile.json')));
+      assert((await studio('validate', { profile })).ok);
+      await assert.rejects(() => studio('validate', { profile: { ...profile, workers: 0 } }));
+    });
+    await check('上传日志后手动创建', async () => {
+      const res = await fetch(url + 'manual/file?name=debug.log', {
+        method: 'POST',
+        body: read(path.join(logs, 'debug.log')),
+      });
+      assert(res.ok);
+      const j = await diagnose('device=A17', [(await res.json()).name]);
+      assert(j.report.evidence.length === 2);
+    });
+    let base;
+    await check('聊天提及 + 专业日志', async () => {
+      const j = await diagnose('连接池打满 502', ['order-api.log'], true);
+      assert(j.report.findings.length > 0);
+    });
+    await check('聊天提及 + 七类日志', async () => {
+      const j = await diagnose('设备启动失败 device=A17', files, true);
+      assert.equal(new Set(j.report.evidence.map((x) => x.source)).size, 7);
+      assert(!JSON.stringify(j.report.evidence).includes('B03'));
+    });
+    await check('手动七源与通用取证', async () => {
+      base = await diagnose('device=A17 启动停滞', files);
+      assert(base.report.evidence.some((x) => x.file === 'fs.log' && x.line === 1));
+    });
+    await check('本机重跑保留原报告和附件', async () => {
+      const r = await api('jobs/' + base.id + '/retry', {});
+      assert.notEqual(base.id, r.id);
+      const detail = await waitFor(async () => {
+        let d = await api('jobs/' + r.id);
+        return d.job.state === 'done' ? d : null;
+      });
+      assert.equal(detail.job.verdict, base.verdict);
+      assert.equal((await api('jobs/' + base.id)).job.state, 'done');
+    });
+    await check('缺失附件报错', async () => {
+      await assert.rejects(() => api('manual', { text: '设备', files: ['missing.log'] }), /attach/);
+    });
+    await check('观察模式不改变正式输出', async () => {
+      assert.equal((await load('shadow')).count, 3);
+      let j = await diagnose('device=A17 启动停滞', files);
+      assert.equal(j.skillId, base.skillId);
+      assert.equal(j.verdict, base.verdict);
+      assert.deepEqual(j.report.history, []);
+    });
+    await check('手动无聊天无附件查知识', async () => {
+      await load('on');
+      let j = await diagnose('设备启动配置读取失败 EACCES');
+      assert.match(j.verdict, /配置访问被拒/);
+    });
+    await check('人工经验审核、撤下', async () => {
+      await studio('submit', { symptom: '校准采样器', conclusion: '采样频率不匹配', jobId: base.id });
+      const id = (await studio('catalog')).reviews[0].id;
+      assert.equal((await studio('search', { text: '校准采样器' })).hits.length, 0);
+      await studio('approve', { id });
+      assert.equal((await studio('search', { text: '校准采样器' })).hits[0].id, id);
+      await studio('reject', { id });
+      assert.equal((await studio('search', { text: '校准采样器' })).hits.length, 0);
+    });
+    await check('SKILL 试跑、发布、诊断、回退', async () => {
+      const entry = {
+        enabled: true,
+        skill: {
+          name: '启动检查',
+          id: 'site-test',
+          description: '演示',
+          matches: ['EACCES', '启动停滞'],
+          prompt: '复核配置读取',
+          steps: [
+            {
+              id: 'read',
+              title: '配置读取',
+              pattern: 'EACCES',
+              message: '文件访问受阻',
+              severity: 'high',
+            },
+          ],
+        },
+      };
+      assert.equal((await studio('test', { entry, text: 'EACCES' })).findings.length, 1);
+      await studio('save', { entry });
+      let j = await diagnose('启动停滞', ['fs.log']);
+      assert.match(j.verdict, /文件访问受阻/);
+      const closed = once(child, 'exit');
+      child.kill();
+      await closed;
+      child = launch();
+      await waitFor(() => api('config').catch(() => null));
+      assert((await studio('catalog')).skills.some((x) => x.skill.id === 'site-test' && x.enabled));
+      await studio('undo');
+      assert(!(await studio('catalog')).skills.some((x) => x.skill.id === 'site-test'));
+      entry.skill.steps[0].pattern = '(';
+      await assert.rejects(() => studio('save', { entry }), /regex/);
+    });
+    await check('本地代码仓引用', async () => {
+      const dir = path.join(ws, 'reference');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'guide.md'), 'SensorBlue 采样周期为五秒');
+      await api('config', { repos: [{ name: 'manuals', path: dir, kind: 'docs' }] });
+      const j = await diagnose('SensorBlue 采样周期');
+      assert.match(j.verdict, /guide.md/);
+    });
+    await check('本地词向量召回不同表述', async () => {
+      fs.writeFileSync(
+        path.join(ws, 'vectors.json'),
+        JSON.stringify({ 断开: [1, 0], 通信: [1, 0], 磁盘: [0, 1] }),
+      );
+      await load('on');
+      assert.equal((await studio('search', { text: '断开' })).hits[0].id, 'H03');
+    });
+    const node = (file, ...args) =>
+      execFileSync(process.execPath, [path.join(root, 'scripts', file), ...args], {
+        encoding: 'utf8',
+        cwd: root,
+      });
+    await check('一万条合成案例加载与检索', async () => {
+      const data = path.join(ws, 'history.jsonl');
+      node('gen-history.mjs', '--count', '10000', '--out', data);
+      assert.equal((await load('on')).count, 10000);
+      const rows = jsonl(data);
+      const times = [];
+      for (let i = 0; i < 10000; i += 500) {
+        const start = performance.now();
+        const hits = (await studio('search', { text: rows[i].symptom })).hits;
+        assert(hits.length);
+        times.push(performance.now() - start);
+      }
+      console.log('20 次同文检索 HTTP P95 ms', Math.ceil(times.sort((a, b) => a - b)[18]));
+      fs.copyFileSync(path.join(sample, 'history.jsonl'), data);
+      await load('on');
+    });
+    await check('按原因核对三条留出问法并比较分数', async () => {
+      const reports = ['a', 'b'].map((id) => path.join(ws, id + '.json'));
+      for (const file of reports) {
+        node('site.mjs', 'score', path.join(sample, 'expected.jsonl'), file);
+        const score = JSON.parse(read(file));
+        assert.equal(score.top3, 3);
+        console.log('Top1 / Top3', score.top1, score.top3);
+      }
+      node('site.mjs', 'compare', ...reports);
+    });
+    await check('历史库关闭并卸载', async () => assert.equal((await load('off')).count, 0));
+    await api('config', {
+      agentMode: 'opencode',
+      mcpServers: [
+        {
+          name: 'sample',
+          command: process.execPath,
+          args: [path.join(root, 'scripts/site-mcp.mjs'), path.join(sample, 'history.jsonl')],
+          env: [],
+        },
+      ],
+    });
+    await check('模拟 ACP 调用本地 MCP 并归档引用', async () => {
+      const j = await diagnose('诊断 EACCES', ['fs.log']);
+      assert.match(j.verdict, /MCP-H01/);
+    });
+    await check('拒收无效引用', async () => {
+      const j = await diagnose('BADREF', ['fs.log']);
+      assert(!j.report.agent);
+    });
+    const profile = JSON.parse(read(path.join(ws, 'profile.json')));
+    profile.timeoutSeconds = 5;
+    fs.writeFileSync(path.join(ws, 'profile.json'), JSON.stringify(profile));
+    await check('慢响应超时保留本地证据', async () => {
+      const j = await diagnose('SLOW_TEST', ['fs.log']);
+      assert(!j.report.agent && j.report.evidence.length);
+      assert(j.durationMs >= 4900);
+    });
+    console.log('验收通过', num, '项');
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
+}
+async function score() {
+  const rows = jsonl(arg);
+  assert(rows.length, '缺少测试样本');
+  const stats = await api('history/stats');
+  assert(stats.count > 0, '请先加载历史库');
+  const results = [];
+  for (const row of rows) {
+    assert(
+      row.id &&
+        !results.some((r) => r.id === row.id) &&
+        row.question &&
+        Array.isArray(row.acceptable) &&
+        row.acceptable.length,
+      '需要 question 和 acceptable 数组',
+    );
+    const t = performance.now(),
+      hits = (await studio('search', { text: row.question })).hits;
+    results.push({
+      id: row.id,
+      rank: hits.findIndex((x) => row.acceptable.includes(x.conclusion)) + 1,
+      ms: Math.round(performance.now() - t),
+    });
+  }
+  const times = results.map((x) => x.ms).sort((a, b) => a - b);
+  const r = {
+    count: rows.length,
+    top1: results.filter((x) => x.rank === 1).length,
+    top3: results.filter((x) => x.rank && x.rank <= 3).length,
+    p95: times[Math.ceil(times.length * 0.95) - 1],
+    results,
+  };
+  if (out) fs.writeFileSync(out, JSON.stringify(r, null, 2), { flag: 'wx' });
+  console.log(JSON.stringify(r));
+}
+if (cmd === 'verify') await run();
+else if (cmd === 'doctor') {
+  console.log({
+    root,
+    exe,
+    node: process.version,
+    profile: JSON.parse(read(path.join(root, 'profiles/default/profile.json'))).name,
+  });
+  assert(exe && (Number(process.versions.node.split('.')[0]) > 20 || /^20\.(?:19|[2-9]\d)\./.test(process.versions.node)));
+} else if (cmd === 'validate') {
+  console.log(await studio('validate', { profile: JSON.parse(read(arg)) }));
+} else if (cmd === 'score') await score();
+else if (cmd === 'compare') {
+  const a = JSON.parse(read(arg)),
+    b = JSON.parse(read(out));
+  assert.deepEqual(
+    a.results.map((x) => x.id),
+    b.results.map((x) => x.id),
+  );
+  assert(a.count > 0);
+  console.log({ top1: b.top1 - a.top1, top3: b.top3 - a.top3, p95: b.p95 - a.p95 });
+  if (b.top3 < a.top3 || b.top1 < a.top1) process.exitCode = 1;
+} else
+  throw Error(
+    '使用 doctor | verify | score <expected.jsonl> [report.json] | compare <old.json> <new.json>',
+  );

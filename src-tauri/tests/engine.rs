@@ -1058,6 +1058,7 @@ mod pipeline {
         assert!(v.contains("附件无法读取"), "结论要说明原因: {v}");
     }
 
+    #[test]
     fn gbk_attachment_is_decoded_instead_of_dropped() {
         let dir = temp_dir("gbk-decode");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1138,6 +1139,7 @@ mod pipeline {
         assert!(formats.contains("json"), "快照要记录 json 格式: {formats}");
     }
 
+    #[test]
     fn incident_merge_groups_the_same_service_across_channels() {
         let dir = temp_dir("incident-on");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1190,6 +1192,7 @@ mod pipeline {
         assert!(!notes.is_empty());
     }
 
+    #[test]
     fn triage_parks_unclear_messages_as_candidates() {
         let dir = temp_dir("triage-candidate");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1250,6 +1253,7 @@ mod pipeline {
         assert_eq!(done.state, JobState::Done);
     }
 
+    #[test]
     fn two_conversations_run_without_interfering() {
         let dir = temp_dir("concurrent");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1373,10 +1377,6 @@ mod pipeline {
     }
 
     #[test]
-    #[test]
-    #[test]
-    #[test]
-    #[test]
     fn fast_path_records_ttfi_and_the_provisional_event_is_flagged() {
         // 1) 事件构造器必须明确标 provisional，否则前端会把初步结论当最终结论
         let ev = agentdesk_lib::engine::model::ev_result_provisional("critical", "连接池打满", &[agentdesk_lib::engine::model::action("P0", "扩容", "值班")]);
@@ -1406,6 +1406,7 @@ mod pipeline {
         assert!(v["timing"]["ttfi"].is_number(), "快照必须带 ttfi");
     }
 
+    #[test]
     fn knowledge_index_rebuilds_only_changed_files() {
         let dir = temp_dir("kb-index");
         let docs = dir.join("docs");
@@ -1449,7 +1450,6 @@ mod pipeline {
     }
 
     #[test]
-    #[test]
     fn concurrent_ingests_never_share_a_job_id() {
         // 旧实现用 kv 的读-改-写生成 JOB-id，并发 ingest 会生成同一个 id，
         // 后写入的把前一个覆盖掉（压测时 10 条只出现 7~8 个任务）。
@@ -1492,6 +1492,7 @@ mod pipeline {
         assert_eq!(jobs.len(), 10, "10 条消息必须生成 10 个任务");
     }
 
+    #[test]
     fn evidence_coverage_is_recorded_for_multi_attachment_jobs() {
         let dir = temp_dir("evidence");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1527,6 +1528,7 @@ mod pipeline {
         assert!((cov - 1.0).abs() < 1e-6, "覆盖率应为 1.0，实际 {cov}");
     }
 
+    #[test]
     fn logpack_parses_two_sources_into_a_timeline() {
         let dir = temp_dir("logpack");
         std::fs::create_dir_all(dir.join("logs")).unwrap();
@@ -1598,6 +1600,7 @@ mod pipeline {
         assert!(v["derived"]["logpack"].is_null(), "关闭后不应解析");
     }
 
+    #[test]
     fn concurrency_limit_assigns_real_slots() {
         // 「4 槽位」曾经是 active.len() % 4 的显示值。现在 slot 必须来自真实闸门：
         // max=1 时所有任务的 slot 只能是 0，且结束后不能有槽位泄漏。
@@ -1645,6 +1648,7 @@ mod pipeline {
         assert_eq!(cfg.max_concurrent_jobs, 16);
     }
 
+    #[test]
     fn draining_waits_for_running_jobs() {
         let e = engine("drain");
         // nothing running → returns immediately

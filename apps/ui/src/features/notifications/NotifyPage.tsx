@@ -87,8 +87,9 @@ export function NotifyPage() {
     if (!current) return;
     if (tauri) {
       if (current.jobId) await emit('notify:open', { jobId: current.jobId });
-      await getCurrentWindow().hide();
+      if(queue.length===0) await getCurrentWindow().hide();
     }
+    setPaused(false);
     setCurrent(null);
   };
 
@@ -104,13 +105,14 @@ export function NotifyPage() {
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') void open();
+          if (e.target===e.currentTarget && e.key === 'Enter') void open();
         }}
       >
         <span className="notify-card__i">
           <Icon name={TONE_ICON[current.tone]} size={15} />
         </span>
         <div className="notify-card__b">
+          <div className="notify-kicker">AgentDesk　·　{current.jobId??"工作台"}{queue.length>0?"　+"+queue.length:""}</div>
           <div className="notify-card__t">{current.title}</div>
           {current.description && (
             <div className="notify-card__d">{current.description}</div>
@@ -123,7 +125,8 @@ export function NotifyPage() {
           onClick={(e) => {
             e.stopPropagation();
             setCurrent(null);
-            if (tauri) void getCurrentWindow().hide();
+            setPaused(false);
+            if (tauri && queue.length===0) void getCurrentWindow().hide();
           }}
         >
           ×

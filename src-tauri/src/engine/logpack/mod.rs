@@ -35,6 +35,8 @@ pub enum Format {
     Ops,
     Blackbox,
     Debug,
+    Filesystem,
+    Runtime,
     Unknown,
 }
 
@@ -47,6 +49,8 @@ impl Format {
             Self::Ops => "ops",
             Self::Blackbox => "blackbox",
             Self::Debug => "debug",
+            Self::Filesystem=>"filesystem",
+            Self::Runtime=>"runtime",
             Self::Unknown => "unknown",
         }
     }
@@ -124,7 +128,7 @@ pub fn parse_ts(s: &str) -> Option<i64> {
     }
     // 毫秒：`.114` 或 `.114Z`
     let mut ms = 0i64;
-    if let Some(dot) = t[19..].find('.') {
+    if let Some(dot) = t.get(19..)?.find('.').filter(|dot|*dot==0) {
         let rest = &t[19 + dot + 1..];
         let digits: String = rest.chars().take(3).take_while(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() {
@@ -152,6 +156,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /* ── 识别与解析 ─────────────────────────────────────────────────── */
 
 pub fn detect(name: &str, content: &str) -> Format {
+    let basename=name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    if basename.starts_with("fs.")||basename.contains("filesystem"){return Format::Filesystem}
+    if basename.contains("runtime"){return Format::Runtime}
     let n = name.to_ascii_lowercase();
     let head: String = content.chars().take(4096).collect();
     let head_l = head.to_ascii_lowercase();
@@ -225,7 +232,10 @@ pub fn kind_of(format: Format) -> &'static str {
         Format::Fault => "fault",
         Format::Ops => "ops",
         Format::Blackbox => "blackbox",
-        Format::Debug | Format::Unknown => "debug",
+        Format::Debug => "debug",
+        Format::Unknown=>"unknown",
+        Format::Filesystem=>"filesystem",
+        Format::Runtime=>"runtime",
     }
 }
 
@@ -658,7 +668,7 @@ mod tests {
         let a = parse("bb-before.env", "pool.active: 182\npool.idle: 12\npool.waiting: 36\n");
         let b = parse("bb-after.env", "pool.active: 200\npool.idle: 0\npool.waiting: 210\n");
         let d = blackbox_diff(&a, &b);
-        let get = |k: &str| d.iter().find(|(kk, _, _)| kk == "pool.active").map(|(_, o, n)| (o.clone(), n.clone()));
+        let get = |k: &str| d.iter().find(|(kk, _, _)| kk == k).map(|(_, o, n)| (o.clone(), n.clone()));
         assert_eq!(get("pool.active"), Some(("182".into(), "200".into())));
         assert_eq!(d.len(), 3);
     }

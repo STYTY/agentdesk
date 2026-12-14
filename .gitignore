@@ -36,3 +36,7 @@ eval/labels.jsonl
 
 
 # 桌面全屏截图可能包含用户桌面内容，只保留裁剪后的截图screenshots/current/desktop-notify-live-full.png
+
+!eval/data/site/*.log
+
+/dist/

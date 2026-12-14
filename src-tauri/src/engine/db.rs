@@ -454,6 +454,12 @@ impl Db {
         .flatten()
     }
 
+    pub fn save_local(&self,key:&str,value:&str)->Result<(),String>{
+        let conn=self.conn.lock().unwrap();
+        conn.execute("INSERT OR REPLACE INTO kv (k,v) VALUES (?1,?2)",params![key,value]).map_err(str_err)?;
+        Ok(())
+    }
+
     pub fn kv_set(&self, k: &str, v: &str) {
         let conn = self.conn.lock().unwrap();
         let _ = conn.execute(

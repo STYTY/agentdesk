@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "default",
+  "workers": 3,
+  "timeoutSeconds": 120,
+  "windowMs": 60000,
+  "sources": {
+    "debug": "(?i)debug|trace",
+    "ops": "(?i)operation|audit|ops",
+    "filesystem": "(?i)filesystem|^fs[.-]|disk",
+    "fault": "(?i)fault|panic|crash",
+    "blackbox": "(?i)blackbox|snapshot|ring",
+    "runtime": "(?i)runtime|service",
+    "alert": "(?i)alert|alarm"
+  },
+  "device": "(?i)(?:device|device_id|设备)[ :=\\\"]+([a-z0-9_.-]+)",
+  "request": "(?i)(?:request_id|trace_id|req|trace)[ :=\\\"]+([a-z0-9_.-]+)",
+  "process": "(?i)(?:pid|process_id)[ :=\\\"]+([a-z0-9_.-]+)",
+  "anomaly": "(?i)error|fail|fatal|panic|timeout|拒绝|异常|超时|EACCES|ENOSPC|denied|warn",
+  "offsetMs": {},
+  "synonyms": {"卡死":["无响应","卡住"],"启动":["上电","开机"],"磁盘":["存储空间"],"连接池":["pool"]}
+}

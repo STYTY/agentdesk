@@ -28,6 +28,7 @@ pub mod restart;
 pub mod rules;
 pub mod sink;
 pub mod skills;
+pub mod site;
 pub mod snapshot;
 pub mod source;
 pub mod trigger;
@@ -115,6 +116,7 @@ pub struct Engine {
     pub captures: Mutex<HashMap<String, snapshot::Capture>>,
     /// 历史诊断库（弱监督先验）：只读检索，不产出结论
     pub history: RwLock<history::History>,
+    pub studio_lock:Mutex<()>,
     /// 被聊天白名单拦下的消息数（健康检查里可见）
     pub whitelist_denied: std::sync::atomic::AtomicU64,
 }
@@ -219,6 +221,7 @@ impl Engine {
             job_seq: std::sync::atomic::AtomicU32::new(seed_job_seq),
             kb_index: Mutex::new(knowledge::KbIndex::default()),
             history: RwLock::new(history::History::empty()),
+            studio_lock:Mutex::new(()),
             whitelist_denied: std::sync::atomic::AtomicU64::new(0),
             gate: gate::Gate::new(),
         });
@@ -226,6 +229,7 @@ impl Engine {
         // Anything that was running when the previous process died will never
         // finish by itself. Fix the ledger before anything reads it.
         engine.reconcile_orphans();
+        engine.reload_skills();
         let _ = engine.reload_history();
 
         engine
@@ -243,8 +247,12 @@ impl Engine {
         } else {
             self.workspace.join(&cfg.history_file)
         };
-        match history::History::load(&path) {
+        let approved=site::approved(self);
+        let loaded=if !path.exists()&&!approved.is_empty(){Ok((history::History::empty(),0))}else{history::History::load(&path)};
+        match loaded {
             Ok((h, skipped)) => {
+                let mut h=if approved.is_empty(){h}else{let mut cases=h.records().to_vec();cases.extend(approved);history::History::index(cases)};
+                h.attach_vectors(&self.workspace.join("vectors.json"))?;
                 let n = h.len();
                 *self.history.write().unwrap() = h;
                 if skipped > 0 {
@@ -256,7 +264,6 @@ impl Engine {
                 Ok(n)
             }
             Err(e) => {
-                *self.history.write().unwrap() = history::History::empty();
                 Err(e)
             }
         }
@@ -531,7 +538,7 @@ impl Engine {
     }
 
     /// 进程重启后候选对话已丢：用问题重放一条消息，保证 promote 仍能跑。
-    fn rebuild_conv(job: &Job) -> Conversation {
+    pub(super) fn rebuild_conv(job: &Job) -> Conversation {
         let now = now_ms();
         Conversation {
             key: format!("{}:{}", job.channel, job.requester.id),
@@ -546,7 +553,7 @@ impl Engine {
                 },
                 text: job.question.clone(),
                 mentions: true,
-                attachments: vec![],
+                attachments: job.input_files.clone(),
                 at: now,
             }],
             opened_at: now,
@@ -585,6 +592,10 @@ impl Engine {
             .or_else(|| self.config.read().unwrap().agent_command.clone());
 
         if let Some(cmd) = override_cmd {
+            if cmd.trim_start().starts_with('['){
+                let parts=serde_json::from_str::<Vec<String>>(&cmd).ok()?;
+                return parts.split_first().map(|(p,args)|(p.clone(),args.to_vec()));
+            }
             let mut parts = cmd.split_whitespace();
             if let Some(prog) = parts.next() {
                 return Some((prog.to_string(), parts.map(String::from).collect()));
@@ -614,23 +625,19 @@ impl Engine {
             .unwrap_or_else(|_| json!([]))
     }
 
-    /// Per-job sandbox: the only directory the agent is allowed to see.
-    ///
-    /// It gets a copy of `logs/` and nothing else, so a prompt-injected "read
-    /// ~/.ssh" has nothing to reach even if the policy engine missed a case.
-    pub fn sandbox_dir(&self, job_id: &str) -> PathBuf {
-        let dir = self.workspace.join("sandbox").join(job_id);
-        let logs = dir.join("logs");
-        let _ = std::fs::create_dir_all(&logs);
-        if let Ok(entries) = std::fs::read_dir(self.workspace.join("logs")) {
-            for e in entries.flatten() {
-                let p = e.path();
-                if p.is_file() {
-                    let _ = std::fs::copy(&p, logs.join(e.file_name()));
-                }
-            }
+    /// The agent receives the filtered inputs of this job only. A cwd is not an OS sandbox.
+    fn sandbox_dir(&self, job_id:&str, files:&[(String,String)])->Result<PathBuf,String>{
+        let dir=self.workspace.join("sandbox").join(job_id);
+        let logs=dir.join("logs");
+        std::fs::create_dir_all(&logs).map_err(|e|e.to_string())?;
+        for (name,content) in files{
+            let rel=std::path::Path::new(name);
+            if rel.components().any(|c|!matches!(c,std::path::Component::Normal(_))){return Err("附件名称非法".into())}
+            let dest=logs.join(rel);
+            if let Some(parent)=dest.parent(){std::fs::create_dir_all(parent).map_err(|e|e.to_string())?}
+            std::fs::write(dest,content).map_err(|e|e.to_string())?;
         }
-        dir
+        Ok(dir)
     }
 
     pub fn mode(&self) -> AgentMode {
@@ -643,7 +650,7 @@ impl Engine {
     }
 
     pub fn reload_skills(&self) {
-        let list = skills::load_skills();
+        let list = site::catalog(self).into_iter().filter(|v|v.enabled).map(|v|v.skill).collect::<Vec<_>>();
         self.log("info", &format!("skills reloaded · {} 个", list.len()));
         *self.skills.write().unwrap() = list;
     }
@@ -755,6 +762,7 @@ impl Engine {
         .into();
         job.acp_session_id = "-".into();
         job.message_count = conv.len() as u32;
+        job.input_files=conv.attachments();
         job.kind = if conv.attachments().is_empty() {
             "knowledge".into()
         } else {
@@ -883,8 +891,9 @@ impl Engine {
         );
 
         // hand the conclusion back to chat — a diagnosis nobody sees is useless
-        sink::deliver_all(&self, &job);
+        if job.trigger.kind!="manual"{sink::deliver_all(&self, &job);}
 
+        drop(slot); // Readers observing a terminal job must also observe a released slot.
         // 终态最后才对外可见：DB 里出现 done 时，快照与回写都已经完成。
         // 之前顺序反了，导致「看到 done 立刻读 outbox/快照」会偶发读不到。
         self.touch_job(&job);
@@ -907,6 +916,7 @@ impl Engine {
         let mut log_name = String::new();
         let mut files: Vec<(String, String)> = Vec::new();
 
+        let mut truncated=std::collections::HashSet::new();
         let mut unreadable: Vec<String> = Vec::new();
         for att in &conv.attachments() {
             // 路径校验：只允许 workspace/logs 下的相对路径（防绝对路径/../ 越界）
@@ -934,6 +944,7 @@ impl Engine {
                     continue;
                 }
             };
+            if !loaded.notes.is_empty(){truncated.insert(att.name.clone());}
             for note in &loaded.notes {
                 self.emit(job_id, ev_notice("warn", note.clone()));
             }
@@ -980,9 +991,16 @@ impl Engine {
         }
 
 
-        /* 2. the agent reasons about context and decides to diagnose */
+        let profile=site::Profile::load(&self.workspace)?;
+        let mut rows=site::scan(&profile,&mut files,&conv.text(),cancel);
+        if cancel.load(Ordering::SeqCst){return Ok(JobState::Canceled)}
+        for e in &mut rows{if truncated.contains(&e.file){e.file.push_str("（尾段）")}}
+        log_text=files.iter().map(|(_,c)|c.as_str()).collect::<Vec<_>>().join("\n");
+        let links=rows.iter().enumerate().map(|(i,a)|rows.iter().enumerate().filter(|(j,b)|i!=*j&&site::linked(a,b,profile.window_ms)).map(|(j,_)|j+1).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let mut report=json!({"links":links,"version":1,"profile":profile.name,"evidence":rows,"truncated":truncated,"unreadable":unreadable,"status":"preliminary"});
+        self.patch_job(job_id,|j|j.report=Some(report.clone()));
         let reason = format!(
-            "识别到 {} 的求助消息，并收到日志 {}（{} 行，{} 条 ERROR / {} 条 WARN）。判定为需要诊断：错误集中在连接与超时，符合可用性故障特征。",
+            "识别到 {} 的求助消息，并收到日志 {}（{} 行，{} 条 ERROR / {} 条 WARN）。正在核对跨文件证据。",
             conv.channel,
             log_name,
             log_text.lines().count(),
@@ -1018,15 +1036,17 @@ impl Engine {
         let hist_cases = if cfg_route.history_mode == "off" {
             Vec::new()
         } else {
-            let ents = entity::extract(&haystack, &cfg_route.entity_aliases);
+            let query=profile.expand(&format!("{} {}",conv.text(),rows.iter().filter(|e|e.abnormal).take(3).map(|e|e.text.as_str()).collect::<Vec<_>>().join(" ")));
+            let ents = entity::extract(&query, &cfg_route.entity_aliases);
             let k = cfg_route.history_top_k as usize;
-            let mut cases = self.history.read().unwrap().query(&haystack, &ents, k);
+            let mut cases = self.history.read().unwrap().query(&query, &ents, k);
             cases.retain(|c| c.score >= cfg_route.history_min_score as f64);
             cases
         };
         // 历史先验：每个技能被多少条召回案例的文本提到
         let mut prior: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
-        if !hist_cases.is_empty() {
+        if cfg_route.history_mode=="shadow" {self.log_ctx(logging::Level::Info,"history","shadow hits",Some(job_id),None,json!({"ids":hist_cases.iter().map(|h|&h.id).collect::<Vec<_>>()}));}
+        if cfg_route.history_mode=="on" && !hist_cases.is_empty() {
             let total = hist_cases.len() as f64;
             for s in &skills {
                 let hits = hist_cases
@@ -1051,27 +1071,10 @@ impl Engine {
             cfg_route.skill_margin,
             1.0,
         );
-        let Some(chosen_idx) = routing.chosen else {
-            let candidates = routing
-                .candidates
-                .iter()
-                .map(|c| format!("{}（{:.1}）", c.skill_id, c.score))
-                .collect::<Vec<_>>()
-                .join("、");
-            self.emit(
-                job_id,
-                ev_notice(
-                    "info",
-                    if candidates.is_empty() {
-                        "没有技能命中当前上下文，仅返回原始证据".to_string()
-                    } else {
-                        format!("没有技能过线，候选：{candidates}")
-                    },
-                ),
-            );
-            return Ok(JobState::Blocked);
-        };
-        let skill = skills[chosen_idx].clone();
+        let skill=routing.chosen.map(|i|skills[i].clone()).unwrap_or_else(||{
+        self.emit(job_id,ev_notice("info","未命中专业技能，继续通用取证"));
+        Skill{id:"generic".into(),name:"通用异常分析".into(),description:String::new(),matches:vec![],steps:vec![],prompt:"核对首个异常和跨来源反证".into()}
+        });
         if routing.ambiguous {
             self.emit(
                 job_id,
@@ -1092,7 +1095,8 @@ impl Engine {
             );
         }
 
-        let findings = skills::analyze(&skill, &log_text);
+        let mut findings = skills::analyze(&skill, &log_text);
+        findings.sort_by_key(|f|match f.severity.as_str(){"critical"=>0,"high"=>1,"medium"=>2,_=>3});
         self.emit(
             job_id,
             ev_skill(
@@ -1139,15 +1143,12 @@ impl Engine {
         } else {
             self.config().prompt_version.clone()
         };
+        let prompt=if is_acp {site::prompt(context::render(&pack,&skill,&version),&rows,profile.window_ms)}else{String::new()};
         self.remember_capture(
             job_id,
             snapshot::Capture {
                 version: if is_acp { version.clone() } else { "skill".into() },
-                text: if is_acp {
-                    context::render(&pack, &skill, &version)
-                } else {
-                    String::new()
-                },
+                text:prompt.clone(),
                 log_lines: context::log_lines_json(&pack),
                 kb_ms: pack.kb_ms,
                 kb_rebuilt: pack.kb_rebuilt,
@@ -1164,17 +1165,19 @@ impl Engine {
             return Ok(JobState::Canceled);
         }
         let severity = skills::worst_severity(&findings);
-        let root = if findings.is_empty() {
-            format!("skill「{}」未在日志中命中任何已知故障特征。", skill.name)
-        } else {
-            findings
-                .iter()
-                .take(2)
-                .map(|f| format!("{}（命中 {} 次）", f.message, f.hits))
-                .collect::<Vec<_>>()
-                .join("；")
-        };
-
+        let mut facts=Vec::new();
+        for f in findings.iter().take(3){
+            if let Some((name,line))=files.iter().find_map(|(n,t)|t.lines().position(|l|f.samples.iter().any(|x|!x.is_empty()&&l.trim().starts_with(x))).map(|i|(n,i+1))){
+                facts.push(format!("{}（命中 {} 次，{}{}:{}）",f.message,f.hits,name,if truncated.contains(name){"（尾段）"}else{""},line));
+            }
+        }
+        if facts.is_empty(){for e in rows.iter().filter(|e|e.abnormal).take(2){facts.push(format!("{}:{} {}",e.file,e.line,e.text))}}
+        if facts.is_empty(){facts.push("未定位，需补充故障时间与相关日志".to_string())}
+        let mut root=format!("待核实 · {}",facts.join("；"));
+        if let Some(case)=pack.history.first(){root.push_str(&format!("\n相似案例 {}（仅供比较）{}",case.id,case.conclusion))}
+        report["findings"]=json!(findings);
+        report["history"]=json!(pack.history);
+        report["skill"]=json!(skill.id);
         let actions: Vec<Value> = findings
             .iter()
             .enumerate()
@@ -1189,18 +1192,17 @@ impl Engine {
             .collect();
 
         let note = format!(
-            "确定性 skill「{}」产出，{} 步规则命中 {} 项；只读约束由沙箱工作目录保证（agent 未上报的写操作不会进入策略统计）。",
+            "确定性 skill「{}」产出，{} 步规则命中 {} 项；规则命中仅为线索，需复核因果。",
             skill.name,
             skill.steps.len(),
             findings.len()
         );
 
-        let (root, was_redacted) = access::maybe_redact(&self.config(), &root);
+        let (mut root, mut was_redacted) = access::maybe_redact(&self.config(), &root);
 
         /* 5.5 快路径：确定性证据已经够了，先给一个初步结论（TTFI） */
         let first_at = now_ms();
         let cfg_fast = self.config();
-        let is_acp = self.mode() == AgentMode::Opencode;
         self.patch_job(job_id, |j| {
             j.ttfi_ms = Some((first_at - j.started_at.unwrap_or(first_at)).max(0) as u64);
             if is_acp && cfg_fast.fast_path {
@@ -1217,7 +1219,20 @@ impl Engine {
         }
 
         /* 5. optional real ACP turn */
-        if self.mode() == AgentMode::Opencode && !self.run_acp(job_id, &skill, &pack, cancel) {
+        let acp_ok=is_acp && self.run_acp(job_id,&prompt,&files,profile.timeout_seconds,cancel);
+        if cancel.load(Ordering::SeqCst){return Ok(JobState::Canceled)}
+        if acp_ok{
+            let text:String=self.db.events(job_id,0).iter().filter(|e|e["type"]=="assistant_text").filter_map(|e|e["text"].as_str()).collect();
+            if let Some(suggestion)=site::suggestion(&text,&rows){
+                let (safe,redacted)=access::maybe_redact(&cfg_route,&suggestion);
+                was_redacted|=redacted;
+                root.push_str(&format!("\n{}",safe));
+                report["agent"]=json!(safe);
+            }
+        }
+        report["summary"]=json!(root);
+        report["status"]=json!("needs_review");
+        if is_acp && !acp_ok {
             self.emit(
                 job_id,
                 ev_notice(
@@ -1236,33 +1251,17 @@ impl Engine {
                 if findings.is_empty() {
                     "诊断完成 · 未命中已知故障特征"
                 } else {
-                    "诊断完成 · 根因已定位"
+                    "诊断完成 · 规则线索待复核"
                 },
                 &root,
                 json!(actions),
-                vec![log_name.clone()],
+                files.iter().map(|(n,_)|n.clone()).collect(),
                 &note,
             ),
         );
 
-        // 结论带上使用的日志行号：既可复核，也是 cite_rate 的来源
-        let cited: Vec<String> = pack
-            .log_lines
-            .iter()
-            .filter(|l| {
-                let t = l.text.to_ascii_lowercase();
-                t.contains("error") || t.contains("fatal") || t.contains("panic")
-            })
-            .take(3)
-            .map(|l| format!("第 {} 行", l.line))
-            .collect();
-        let root = if cited.is_empty() {
-            root
-        } else {
-            format!("{}（依据日志 {}）", root, cited.join("、"))
-        };
-
         self.patch_job(job_id, |j| {
+            j.report=Some(report);
             j.verdict = Some(root);
             j.severity = Some(severity.to_string());
             j.progress = 1.0;
@@ -1319,7 +1318,14 @@ impl Engine {
             j.progress = 0.5;
         });
 
-        let citations = knowledge::search(self, &question, 8);
+        let mut citations = knowledge::search(self, &question, 8);
+        let cfg=self.config();
+        if cfg.history_mode=="on"{
+            let query=site::Profile::load(&self.workspace)?.expand(&question);
+            let ents=entity::extract(&query,&cfg.entity_aliases);
+            let mut cases:Vec<_>=self.history.read().unwrap().query(&query,&ents,cfg.history_top_k as usize).into_iter().filter(|h|h.score>=cfg.history_min_score as f64).map(|h|Citation{source:"history".into(),path:h.id,line:0,snippet:format!("相似现象 {}，历史原因（待核实）{}",h.symptom,h.conclusion),score:h.score as u32}).collect();
+            cases.append(&mut citations);citations=cases;
+        }
         self.emit(
             job_id,
             ev_knowledge(
@@ -1355,7 +1361,7 @@ impl Engine {
             return Ok(JobState::Done);
         }
 
-        let mut root = String::from("依据检索到的代码/文档：");
+        let mut root = String::from("依据检索到的资料与案例：");
         for c in citations.iter().take(3) {
             root.push_str(&format!("\n· {}:{} — {}", c.path, c.line, c.snippet));
         }
@@ -1405,8 +1411,9 @@ impl Engine {
     fn run_acp(
         self: &Arc<Self>,
         job_id: &str,
-        skill: &Skill,
-        pack: &context::ContextPack,
+        prompt: &str,
+        files:&[(String,String)],
+        timeout:u64,
         cancel: &AtomicBool,
     ) -> bool {
         let Some((program, base_args)) = self.acp_command() else {
@@ -1424,16 +1431,12 @@ impl Engine {
         );
         // Sandbox the agent: its cwd contains only this job's log copies.
         let cwd = if self.config.read().unwrap().sandbox_agent {
-            self.sandbox_dir(job_id)
+            match self.sandbox_dir(job_id,files){Ok(p)=>p,Err(msg)=>{self.emit(job_id,ev_notice("warn",msg));return false}}
         } else {
             self.workspace.clone()
         }
         .to_string_lossy()
         .to_string();
-        // 证据包在 run_turn 里已经组装并记进快照，这里只负责渲染
-        let version = self.config().prompt_version.clone();
-        let prompt = context::render(pack, skill, &version);
-
         let on_update: acp::UpdateHandler = {
             let engine = Arc::clone(self);
             let jid = job_id.to_string();
@@ -1511,7 +1514,7 @@ impl Engine {
             return true;
         }
 
-        match session.prompt(&prompt, Duration::from_secs(180)) {
+        match session.prompt_cancelable(prompt, Duration::from_secs(timeout),cancel) {
             Ok(v) => {
                 if let Some(u) = v.get("usage") {
                     let input = u.get("inputTokens").and_then(|x| x.as_u64()).unwrap_or(0) as u32;

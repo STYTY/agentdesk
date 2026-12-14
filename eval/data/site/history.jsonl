@@ -1,0 +1,3 @@
+{"id":"H01","symptom":"设备启动停滞 配置读取失败 EACCES","conclusion":"配置访问被拒"}
+{"id":"H02","symptom":"写入归档时磁盘空间不足","conclusion":"归档卷已满"}
+{"id":"H03","symptom":"通信连接周期中断","conclusion":"协议不兼容"}

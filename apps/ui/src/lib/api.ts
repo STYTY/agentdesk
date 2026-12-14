@@ -35,7 +35,7 @@ export class ApiError extends Error {  constructor(
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), {
     ...init,
     headers: {
@@ -85,7 +85,7 @@ export function cancelJob(id: string): Promise<{ ok: boolean }> {
   return request(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
 
-export function retryJob(id: string): Promise<{ ok: boolean }> {
+export function retryJob(id: string): Promise<{ ok: boolean;id:string }> {
   return request(`/api/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 }
 
@@ -305,6 +305,7 @@ export function setLogLevel(level: LogLevel): Promise<{ ok: boolean; level: LogL
 /* ── 配置（系统页展示优化开关） ───────────────────────────────── */
 
 export interface ConfigView {
+  knowledgeMaxFiles?: number;
   promptVersion?: string;
   snapshotEnabled?: boolean;
   agentMode?: string;
@@ -331,6 +332,8 @@ export interface ChatWhitelist {
 }
 
 export interface KnowledgeRoot {
+  files?: number;
+  extensions?: Record<string,number>;
   kind: string;
   name?: string;
   url?: string | null;

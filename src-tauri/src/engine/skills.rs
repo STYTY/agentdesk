@@ -323,6 +323,7 @@ pub fn parse_file(name: &str, path: &str, content: &str) -> FileFacts {
     let mut last_ts: Option<String> = None;
 
     let ts = Regex::new(TS_RE).ok();
+    let digits=Regex::new(r"\d+").unwrap();
 
     for line in content.lines() {
         lines += 1;
@@ -345,9 +346,7 @@ pub fn parse_file(name: &str, path: &str, content: &str) -> FileFacts {
         // signature = the message body with numbers/ids stripped, so identical
         // failure modes collapse into one row.
         if line.contains("ERROR") || line.contains("FATAL") {
-            let sig = Regex::new(r"\d+")
-                .map(|re| re.replace_all(line, "<n>").to_string())
-                .unwrap_or_else(|_| line.to_string());
+            let sig = digits.replace_all(line,"<n>").to_string();
             let sig: String = sig.chars().take(90).collect();
             if let Some(slot) = signatures.iter_mut().find(|(s, _)| *s == sig) {
                 slot.1 += 1;

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentDesk · 多源诊断设计稿</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101720;color:#dfe8f2;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color-scheme:dark}
+header,main{max-width:1440px;margin:auto;padding:0 4vw}
+header,.row,summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:68px;border-bottom:1px solid #293747}
+b,h1,h2,h3{font-weight:600}
+header b{font-size:19px;letter-spacing:.5px}
+header b:before{content:"∿";display:inline-grid;place-items:center;background:#263e57;color:#a4ceff;width:30px;height:30px;border-radius:8px;margin-right:10px}
+small,.muted,time{color:#a3b5c9;font-size:13px}
+code,time,.id{font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+h1{font-size:clamp(21px,2vw,29px);margin:8px 0 16px}
+h2{font-size:16px;margin:0 0 16px}
+h3,p{margin:6px 0}
+h3{font-size:15px}
+article,aside,section{border:1px solid #2b3a4b;background:#17212d;border-radius:8px;padding:20px;min-width:0}
+article{border-left:3px solid #8cb9ed;margin-bottom:16px}
+article p{font-size:17px;margin:10px 0}
+.grid{display:grid;grid-template-columns:220px minmax(0,1fr) minmax(250px,25%);gap:16px;align-items:start}
+.blue,code{color:#8cb9ed}
+.ok{color:#85cfba}
+.wait{color:#efc38a}
+.tag{background:#332f29;color:#efc38a;border-radius:5px;padding:3px 9px;font-size:13px}
+.source{padding:12px 0;border-bottom:1px solid #293747}
+.source:first-of-type{color:#a4ceff}
+hr{border:none;border-top:1px solid #304052;margin:18px 0}
+details{margin-left:5px;padding:0 0 17px 19px;border-left:1px solid #445a70;position:relative}
+details:last-child{border-left-color:transparent;padding-bottom:0}
+details:before{content:"";position:absolute;top:7px;left:-4px;width:7px;height:7px;border-radius:50%;background:#8096ae}
+details[open]:before{background:#8cb9ed;box-shadow:0 0 0 4px #253a50}
+summary{cursor:pointer;flex-wrap:wrap;justify-content:flex-start;gap:4px 12px;list-style:none}
+summary:hover,summary:focus-visible{color:#a4ceff}
+summary:after{content:"＋";margin-left:auto;color:#a3b5c9}
+details[open] summary:after{content:"−"}
+details code{display:block;background:#111b26;padding:10px;border-radius:5px;margin:8px 0 0}
+aside p{color:#bacada;font-size:14px}
+footer{padding:20px 0 40px;color:#a3b5c9;font-size:13px}
+@media(max-width:1100px){.grid{grid-template-columns:200px 1fr}.grid aside:last-child{grid-column:1/-1}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.row{flex-wrap:wrap}header small{font-size:11px}section,article,aside{padding:15px}}
+</style>
+<header><b>AgentDesk</b><small>诊断工作台　 /　 设计预览</small></header>
+<main>
+<div class="muted" style="margin-top:24px">诊断任务　 /　 <span class="id">JOB-02521</span>　 /　 设备 A17</div>
+<h1>切换配置后，设备一直停在启动界面</h1>
+<article>
+<div class="row"><span class="tag">初步判断 · 待复核</span><small>已解析 7 / 7 类日志　 ·　 已用 18 秒</small></div>
+<p>配置文件读取被拒，初始化中止。故障期间进程仍有心跳。</p>
+<div class="muted"><span class="blue">Agent 分析中</span>　正在比较运行账户变化与目标文件权限差异。当前日志尚不足以区分两者。</div>
+</article>
+<div class="grid">
+<aside><h2>证据来源</h2>
+<div class="row source"><b>DEBUG</b><small class="blue">主调用链</small></div>
+<div class="row source">操作日志<small>配置切换</small></div>
+<div class="row source">文件系统<small>访问被拒</small></div>
+<div class="row source">故障日志<small>初始化失败</small></div>
+<div class="row source">黑匣子<small>停在加载态</small></div>
+<div class="row source">运行日志<small>心跳正常</small></div>
+<div class="row source">告警日志<small>启动超时</small></div>
+<p style="margin-top:18px"><small>关联对象</small><br><code>A17 / req-7f2a</code></p>
+</aside>
+<section>
+<div class="row" style="margin-bottom:20px"><b>故障时间线</b><small>点击事件查看原文</small></div>
+<details><summary><time>14:21:12.008</time>操作 · 切换至配置 B</summary><code>ops.log:41　device=A17 profile=A→B</code></details>
+<details open><summary><time>14:21:12.026</time><b class="blue">DEBUG · 开始加载配置</b></summary><code>debug.log:810　req-7f2a pid=218 load /cfg/B.ini</code></details>
+<details open><summary><time>14:21:12.029</time><b class="wait">文件系统 · 读取被拒</b></summary><code>fs.log:184　pid=218 open /cfg/B.ini → EACCES</code></details>
+<details><summary><time>14:21:12.031</time><span class="blue">DEBUG · 加载返回失败</span></summary><code>debug.log:812　req-7f2a load failed rc=13</code></details>
+<details><summary><time>14:21:12.035</time>故障 · 初始化中止</summary><code>fault.log:19　req-7f2a init aborted</code></details>
+<details><summary><time>14:21:13.000</time>黑匣子 · 保持加载态</summary><code>snapshot.log:63　device=A17 state=LOADING</code></details>
+<details><summary><time>14:21:15.000</time>运行 · 进程心跳正常</summary><code>runtime.log:98　pid=218 heartbeat=ok</code></details>
+<details><summary><time>14:21:22.008</time>告警 · 启动等待超时</summary><code>alert.log:14　device=A17 startup timeout=10s</code></details>
+</section>
+<aside><h2>原因复核</h2>
+<small class="ok">已核实的失败点</small>
+<h3>配置文件读取被拒</h3><p>同一进程访问相同路径，3 毫秒内返回失败。</p>
+<hr>
+<small class="wait">待区分的原因</small>
+<h3>01　文件权限差异</h3><p>切换前后的配置文件可能属于不同用户组。</p>
+<h3 style="margin-top:15px">02　运行账户变化</h3><p>现有记录未包含进程启动账户。</p>
+<hr>
+<h3 class="blue">下一步检查</h3><p>对照进程 218 的运行账户及 A、B 两份配置的读取权限。</p>
+</aside>
+</div>
+<footer>示例数据 · 仅用于界面评审，分析状态与耗时为静态示意。</footer>
+</main>
+</html>

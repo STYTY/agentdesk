@@ -1,5 +1,8 @@
 # AgentDesk
 
+> 2026-12-15 框架交付版请从 [快速开始](START-HERE.md) 和 [验收记录](docs/acceptance.md) 进入。下文保留原版背景与设计目标，功能边界按交付指南核对。
+
+
 > 聊天消息 → 规则命中 → **SKILL 诊断** → 真 ACP 兜底 → 结果回归档。
 > **Rust 引擎 + Tauri 2 桌面壳 + React 19**，审批策略 `never-ask`。
 

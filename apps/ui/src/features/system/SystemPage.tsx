@@ -33,7 +33,7 @@ export function SystemPage() {
     return (
       <div className="page">
         <div className="card">
-          <Empty icon="alert" title="引擎不可达" hint="确认 mock engine 在 127.0.0.1:8021 运行" />
+          <Empty icon="alert" title="引擎不可达" hint="确认诊断引擎 在 127.0.0.1:8021 运行" />
         </div>
       </div>
     );
@@ -123,8 +123,8 @@ export function SystemPage() {
 
         <Card>
           <CardHeader
-            title="ACP Agent 进程池"
-            sub={`预热 ${data.pool.length} · 占用 ${busy}`}
+            title="诊断并发槽位"
+            sub={`容量 ${data.pool.length} · 占用 ${busy}`}
             right={<Pill tone="accent">{formatElapsed(data.uptimeMs)} 运行</Pill>}
           />
           <div className="pool">
@@ -137,14 +137,14 @@ export function SystemPage() {
                   </span>
                 </div>
                 <div className="slot__m">
-                  pid <em>{s.pid}</em>
+                  引擎 PID <em>{s.pid}</em>
                   {s.sessionId ? (
                     <>
                       {' · '}
                       {s.sessionId}
                     </>
                   ) : (
-                    <> · 已预热，等待 session/new</>
+                    <> · 等待任务</>
                   )}
                   {s.jobId && (
                     <>
@@ -159,42 +159,11 @@ export function SystemPage() {
         </Card>
 
         <Card>
-          <CardHeader title="聊天 CLI 接入" sub={`${data.cli.mode} 模式 · ${data.cli.intervalMs}ms 轮询`} />
+          <CardHeader title="消息接入" sub={`${data.cli.mode} 模式 · ${data.cli.intervalMs}ms 轮询`} />
           <div className="health">
-            <div className="h-row">
-              <span className="h-row__k">连接状态</span>
-              <span className="h-row__v">{data.cli.status}</span>
-              <span className="h-row__ok">
-                <Icon name="check" size={11} /> 正常
-              </span>
-            </div>
-            <div className="h-row">
-              <span className="h-row__k">CLI 版本</span>
-              <span className="h-row__v">{data.cli.version}</span>
-              <span className="h-row__ok">ok</span>
-            </div>
-            <div className="h-row">
-              <span className="h-row__k">最后轮询</span>
-              <span className="h-row__v">{Math.round(data.cli.lastPollMsAgo)}ms 前</span>
-              <span className="h-row__ok">延迟 {data.cli.latencyMs}ms</span>
-            </div>
-            <div className="h-row">
-              <span className="h-row__k">游标</span>
-              <span className="h-row__v">msg #{data.cli.cursor}</span>
-              <span className="h-row__ok">连续</span>
-            </div>
-            <div className="h-row">
-              <span className="h-row__k">今日拉取</span>
-              <span className="h-row__v">{formatNumber(data.cli.fetchedToday)} 条</span>
-              <span className="h-row__ok">去重 {data.cli.duplicates}</span>
-            </div>
-            <div className="h-row">
-              <span className="h-row__k">最近错误</span>
-              <span className="h-row__v" style={{ color: 'var(--text-4)' }}>
-                {data.cli.lastError ?? '无'}
-              </span>
-              <span className="h-row__ok">—</span>
-            </div>
+            <div className="h-row"><span>消息来源</span><b>{data.cli.mode}</b></div>
+            <div className="h-row"><span>最近消息数（最多 500 条）</span><b>{formatNumber(data.cli.fetchedToday)}</b></div>
+            <div className="h-row"><span>最近错误</span><span>{data.cli.lastError||'无'}</span></div>
           </div>
         </Card>
 

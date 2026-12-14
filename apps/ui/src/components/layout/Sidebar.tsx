@@ -53,7 +53,7 @@ export function Sidebar({
         <div className="engine-card">
           <Icon name="zap" size={13} />
           <div>
-            ACP Agent 池
+            诊断并发
             <b>
               {poolBusy} / {poolCapacity} 占用
             </b>

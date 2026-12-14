@@ -119,6 +119,10 @@ pub struct Job {
     pub cost_usd: f64,
     pub policy: PolicyCounts,
     pub verdict: Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub report:Option<Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub input_files:Vec<Attachment>,
     pub severity: Option<String>,
     /// 0..1 progress of the turn, so the list can show a live bar.
     pub progress: f64,
@@ -198,6 +202,8 @@ impl Job {
             cost_usd: 0.0,
             policy: PolicyCounts::default(),
             verdict: None,
+            report:None,
+            input_files:vec![],
             severity: None,
             progress: 0.0,
             skill_id: None,

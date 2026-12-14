@@ -122,7 +122,7 @@ fn ensure_repo(engine: &Engine, spec: &RepoSpec) -> Option<PathBuf> {
     if let Some(b) = &spec.branch {
         cmd.arg("--branch").arg(b);
     }
-    cmd.arg(url).arg(&dest);
+    cmd.arg("--").arg(url).arg(&dest);
 
     match cmd.output() {
         Ok(o) if o.status.success() => {
@@ -159,6 +159,7 @@ fn collect_files(root: &Path, budget: &mut usize, out: &mut Vec<PathBuf>) {
             return;
         }
         let p = e.path();
+        if p.is_symlink(){continue}
         let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
         if p.is_dir() {
             if SKIP_DIRS.contains(&name) || name.starts_with('.') {
@@ -432,13 +433,14 @@ pub fn health(engine: &Engine) -> Vec<serde_json::Value> {
         }));
     }
     for spec in &cfg.repos {
-        let dir = resolve_dir(engine, spec.path.as_deref().unwrap_or(""))
-            .or_else(|| {
-                let d = engine.workspace.join("repos").join(&spec.name);
-                d.is_dir().then_some(d)
-            });
+        let dir=if let Some(path)=spec.path.as_deref(){resolve_dir(engine,path)}else{let d=engine.workspace.join("repos").join(&spec.name);d.join(".git").is_dir().then_some(d)};
+        let mut files=Vec::new();
+        if let Some(root)=&dir{let mut budget=cfg.knowledge_max_files;collect_files(root,&mut budget,&mut files)}
+        let mut extensions=std::collections::BTreeMap::new();
+        for f in &files{if let Some(ext)=f.extension(){*extensions.entry(ext.to_string_lossy().to_string()).or_insert(0usize)+=1;}}
         out.push(serde_json::json!({
             "kind": spec.kind,
+            "files":files.len(),"extensions":extensions,
             "name": spec.name,
             "url": spec.url,
             "configured": spec.path,

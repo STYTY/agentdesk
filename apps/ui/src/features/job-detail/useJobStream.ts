@@ -16,7 +16,7 @@ export function useJobStream(jobId: string | undefined) {
     queryKey: ['job', jobId],
     queryFn: () => fetchJob(jobId as string),
     enabled: !!jobId,
-    refetchInterval: 10_000,
+    refetchInterval: q => ['done','blocked','failed','canceled'].includes(q.state.data?.job.state??'') ? false : 5000,
     staleTime: 3000,
   });
 
@@ -30,16 +30,19 @@ export function useJobStream(jobId: string | undefined) {
     seen.current = new Set();
     setStatus('connecting');
 
+    let pending: JobEvent[] = [];
+    let timer: number | undefined;
+    const flush = () => { const batch=pending;pending=[];timer=undefined;setLive(prev=>prev.concat(batch)); };
     const handle = subscribeJobStream(jobId, {
       onEvent: (ev) => {
         if (seen.current.has(ev.seq)) return;
         seen.current.add(ev.seq);
-        setLive((prev) => [...prev, ev]);
+        pending.push(ev); if(timer===undefined)timer=window.setTimeout(flush,60);
       },
       onStatus: setStatus,
     });
 
-    return () => handle.close();
+    return () => {window.clearTimeout(timer);handle.close()};
   }, [jobId]);
 
   const events = useMemo<JobEvent[]>(() => {

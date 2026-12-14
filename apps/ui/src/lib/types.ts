@@ -36,6 +36,7 @@ export interface Citation {
 }
 
 export interface Job {
+  provisional?: boolean;
   id: string;
   channel: string;
   requester: { id: string; name: string };
@@ -322,8 +323,8 @@ export interface DryRunResult {
   ruleIds: string[];
   windowDays: number;
   wouldTrigger: number;
-  suspectedFalsePositives: number;
-  precision: number;
+  suspectedFalsePositives: number | null;
+  precision: number | null;
   series: { day: number; count: number; bad: number }[];
   samples: DryRunSample[];
   evaluatedAt: number;
@@ -332,6 +333,7 @@ export interface DryRunResult {
 /* ── metrics ───────────────────────────────────────────────────── */
 
 export interface Metrics {
+  capacity?: number;
   range: string;
   totals: {
     triggers: number;

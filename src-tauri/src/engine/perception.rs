@@ -24,6 +24,8 @@ pub enum LogKind {
     Blackbox,
     /// debug：调用链与细节
     Debug,
+    Filesystem,
+    Runtime,
     Unknown,
 }
 
@@ -35,6 +37,8 @@ impl LogKind {
             Self::Ops => "ops",
             Self::Blackbox => "blackbox",
             Self::Debug => "debug",
+            Self::Filesystem=>"filesystem",
+            Self::Runtime=>"runtime",
             Self::Unknown => "unknown",
         }
     }
@@ -65,7 +69,9 @@ pub struct Perception {
 
 /// 按文件名 → 内容特征 → 兜底 debug 的顺序识别类型。
 pub fn classify(name: &str, content: &str) -> LogKind {
-    let lower_name = name.to_ascii_lowercase();
+    let lower_name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    if lower_name.starts_with("fs.")||lower_name.contains("filesystem"){return LogKind::Filesystem}
+    if lower_name.contains("runtime"){return LogKind::Runtime}
     if lower_name.contains("alert") || lower_name.contains("alarm") {
         return LogKind::Alert;
     }

@@ -566,7 +566,7 @@ async function main() {
   console.log(`\n[eval] ${verdict}`);
   console.log(`[eval] 报告：eval/runs/${stamp}.md`);
 
-  if (strict && criticalFails.length) process.exit(1);
+  if (strict && (!files.length || criticalFails.length)) process.exit(1);
 }
 
 main().catch((e) => { console.error('[eval] fatal:', e.message); process.exit(2); });

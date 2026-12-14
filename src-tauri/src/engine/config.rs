@@ -439,7 +439,7 @@ impl Config {
             r.path = r.path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             r.url = r.url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             r.branch = r.branch.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            if r.name.is_empty() {
+            if r.name.is_empty() || r.name=="." || r.name==".." || r.name.contains(['/', '\\', ':']) {
                 notes.push("repos：丢弃 name 为空的条目".to_string());
                 continue;
             }

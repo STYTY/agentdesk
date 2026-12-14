@@ -81,9 +81,7 @@ export function LogsPage() {
         <div className="ph__text">
           <h1>运行日志</h1>
           <p>
-            结构化记录来自 SQLite（可筛选、可持久化）；原始文件落在{' '}
-            <span className="mono">{files.data?.dir ?? 'workspace/logs'}</span>，按大小轮转
-          </p>
+            查看结构化事件或原始日志，点击任务编号可追溯诊断。</p>
         </div>
         <div className="ph__actions">
           <span className="meta-sm">级别</span>
@@ -250,7 +248,7 @@ export function LogsPage() {
         <div className="stat">
           <div className="stat__k">日志目录</div>
           <div className="stat__v" style={{ fontSize: 14, fontWeight: 500 }}>
-            <span className="mono">{files.data?.dir ?? '-'}</span>
+            <span className="mono log-directory" title={files.data?.dir}>{files.data?.dir ?? '-'}</span>
           </div>
           <div className="stat__d">
             {files.data?.files.length ?? 0} 个文件 · 轮转保留{' '}

@@ -1,5 +1,10 @@
 # 实施手册
 
+> 2026-12-15 框架交付版请从 [快速开始](../START-HERE.md) 和 [验收记录](../docs/acceptance.md) 进入。下文保留原版背景与设计目标，功能边界按交付指南核对。
+
+
+> **跨环境接手请先看[交付指南](handoff.md)**。下面的用例数、能力画像及指标是历史记录。新环境应使用独立工作区重测。当前历史库 shadow 仍可影响技能排名，评测退出码也不能替代非空快照检查。
+
 > 给**在另一个环境里动手的人（或 agent）**的操作说明书。
 > 依据：[roadmap.md](roadmap.md)（战略）· [research-latency.md](research-latency.md)（业界依据）· [optimization-plan.md](optimization-plan.md)（执行）· [eval.md](eval.md)（判定）· [log-analysis.md](log-analysis.md)（多日志）
 > 状态：随代码与探测结果同步维护。**改动前必读 §4 边界，动手前必读 §2 分支。**
@@ -34,12 +39,12 @@
 |---|---|---|
 | 用例 | **157**（77 单测 + 80 集成） | `npm run check` |
 | 评测 | **Pass**（5 项建议项未达标） | `npm run eval` |
-| 历史检索 Recall@3 | **69.0%**（合成 10k） | 未达 70% 门槛，故生产仍建议 `shadow` |
+| 历史检索 Recall@3 | **69.0%**（合成 10k） | 类别召回，不能推断现场准确率。需要保持正式路由不变时使用 `off` |
 | 人工标注 | **2 / 10** | `L3.precision` 尚不计算 |
 
 ### 未达标 / 待办（按优先级）
 
-1. **真实语料**：`npm run history -- --file <真实 1 万条>`，看真实 Recall 再决定 `historyMode=on`。
+1. **真实语料**：`npm run history -- --file <真实 JSONL 路径>` 需要至少 20 条有 category 的记录。仅有现象和原因时先做数据质量检查，另建留出事件评估根因。
 2. **标注到 10 条**：`npm run review -- --list`，否则 `L3.precision` 永远是"样本不足"。
 3. **`config-error` / `dns` / `upstream-timeout` 召回差**：需要同义表达或语义召回。
 4. `.gz` 压缩日志与轮转文件的自动发现（§8.6 已有规格，未实现）。
@@ -47,8 +52,8 @@
 ### 默认开关
 
 ```
-agentMode=skill（切 opencode 走 ACP）  triageMode=off
-incidentMerge=off（先 shadow）        historyMode=off（先 shadow）
+agentMode 未配置时根据 OpenCode 可用性选择，离线基线显式设为 skill。triageMode=off
+incidentMerge=off（先 shadow）        historyMode=off（当前 shadow 仅在独立副本试验）
 promptVersion=v2                      skillRouting=ambiguous
 fastPath=true  kbIndex=true  logpackEnabled=true  snapshotEnabled=true
 ```
@@ -57,7 +62,7 @@ fastPath=true  kbIndex=true  logpackEnabled=true  snapshotEnabled=true
 
 ## 0. 先做三件事
 
-换到新环境（新 agent、新模型、真实日志与配置）后，按顺序做：
+先在独立工作区完成[离线基线](handoff.md#2-在新环境建立基线)，再按需要选择下列命令。调用模型前确认数据使用范围。
 
 ```bash
 npm run probe:acp          # ① 探测本环境的 ACP 能力（会调模型，约 1~3 分钟）
@@ -1013,7 +1018,7 @@ npm run review -- --stats
 | 状态 | `GET /api/history/stats` → `{count, mode, file}` |
 | 检索 | ASCII 词 + 中文二元组 + 实体加权（BM25 变体），**不引入 embedding 依赖** |
 
-**两种模式**：
+**历史库的三种模式**
 
 | `historyMode` | 行为 |
 |---|---|

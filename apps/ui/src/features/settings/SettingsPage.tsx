@@ -36,6 +36,7 @@ export function SettingsPage() {
 
   const [repos, setRepos] = useState<RepoSpec[]>([]);
   const [wl, setWl] = useState<ChatWhitelist>({ users: [], channels: [] });
+  const [budget, setBudget] = useState(400);
   const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [query, setQuery] = useState('');
@@ -45,6 +46,7 @@ export function SettingsPage() {
   useEffect(() => {
     if (cfgQ.data && !loaded) {
       const c = cfgQ.data.config;
+      setBudget(c.knowledgeMaxFiles??400);
       setRepos((c.repos ?? []).map((r) => ({ ...r })));
       setWl(c.chatWhitelist ?? { users: [], channels: [] });
       setLoaded(true);
@@ -60,7 +62,12 @@ export function SettingsPage() {
   }, [healthQ.data]);
 
   const save = useMutation({
-    mutationFn: () => patchConfig({ repos, chatWhitelist: wl }),
+    mutationFn: async () => {
+      const names = repos.map(r=>r.name.trim().toLowerCase());
+      if (new Set(names).size !== names.length || repos.some(r=>!r.name.trim() || /[\\/]/.test(r.name) || (!r.path?.trim()&&!r.url?.trim()))) throw Error('来源需要唯一名称和有效路径，名称不能包含路径分隔符');
+      if(!Number.isInteger(budget)||budget<20||budget>5000)throw Error('每个来源的文件数应为 20 至 5000');
+      return patchConfig({ repos, chatWhitelist: wl,knowledgeMaxFiles:budget });
+    },
     onSuccess: () => {
       setDirty(false);
       void qc.invalidateQueries({ queryKey: ['config'] });
@@ -90,7 +97,7 @@ export function SettingsPage() {
 
   const runSearch = async () => {
     const q = query.trim();
-    if (!q) return;
+    if (!q || dirty) return;
     setSearching(true);
     try {
       const r = await searchKnowledge(q, 5);
@@ -107,7 +114,7 @@ export function SettingsPage() {
     <div className="page">
       <div className="ph">
         <div className="ph__text">
-          <h1>设置</h1>
+          <h1>接入设置</h1>
           <p>代码库用于诊断引用；白名单控制哪些人和频道可以触发诊断</p>
         </div>
         <div className="ph__actions">
@@ -123,6 +130,13 @@ export function SettingsPage() {
         </div>
       </div>
 
+      <div className="studio studio-panel card">
+        <div className="studio-row"><b>检索范围</b><span>{repos.length} 个来源</span><span>{healthQ.data?.roots.filter(r=>r.name&&r.resolved).length??0} 个可访问</span><span>{healthQ.data?.roots.reduce((n,r)=>n+(r.files??0),0)??0} 份可索引文件</span>
+        <button onClick={()=>void healthQ.refetch()} disabled={healthQ.isFetching}>重新检查</button></div>
+        <div className="studio-row"><span>每个来源最多索引</span><input aria-label="索引文件上限" type="number" min={20} max={5000} value={budget} onChange={e=>{setBudget(Number(e.target.value));setDirty(true)}}/><span>份文件 · 单文件 ≤ 256 KiB</span></div>
+        <p>保存后检查本地目录。远程地址在首次检索时克隆，已缓存仓库不会自动切换分支。测试检索使用已保存的配置。</p>
+        {healthQ.data?.roots.map((root,i)=><div key={i} className="review"><b>{root.name??'文档目录'}　{root.resolved?'可访问':root.url?'尚未克隆':'路径不可用'}</b><p>{root.resolved??root.configured}　{Object.entries(root.extensions??{}).map(([k,n])=>k+' × '+n).join(' · ')}</p></div>)}
+      </div>
       <Card>
         <CardHeader
           title="代码库（诊断用）"
@@ -141,10 +155,10 @@ export function SettingsPage() {
           )}
 
           {repos.map((repo, i) => {
-            const status = repo.name.trim() ? healthByName.get(repo.name.trim()) : undefined;
+            const status = !dirty && repo.name.trim() ? healthByName.get(repo.name.trim()) : undefined;
             return (
               <div className="repo-row" key={i}>
-                <div className="repo-row__top">
+                <div className="repo-row__top"><b>来源 {i+1}</b>
                   <input
                     className="inp"
                     style={{ maxWidth: 200 }}
@@ -221,7 +235,7 @@ export function SettingsPage() {
                 if (e.key === 'Enter') void runSearch();
               }}
             />
-            <Button icon="search" disabled={searching || !query.trim()} onClick={() => void runSearch()}>
+            <Button icon="search" disabled={dirty || searching || !query.trim()} onClick={() => void runSearch()}>
               {searching ? '检索中…' : '测试'}
             </Button>
           </div>
@@ -231,7 +245,7 @@ export function SettingsPage() {
               {hits.map((c) => (
                 <div className="repo-hit" key={`${c.path}:${c.line}`}>
                   <span className="tag mono">
-                    {c.path}:{c.line}
+                    {c.source} · {c.path}:{c.line}
                   </span>
                   <span className="meta-sm">{c.snippet}</span>
                 </div>

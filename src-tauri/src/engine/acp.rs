@@ -375,6 +375,9 @@ impl AcpSession {
     }
 
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        self.request_cancelable(method,params,timeout,None)
+    }
+    fn request_cancelable(&mut self,method:&str,params:Value,timeout:Duration,cancel:Option<&std::sync::atomic::AtomicBool>)->Result<Value,String>{
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx): (Sender<Value>, Receiver<Value>) = channel();
         self.pending.lock().unwrap().insert(id, tx);
@@ -387,20 +390,32 @@ impl AcpSession {
             w.flush().map_err(|e| e.to_string())?;
         }
 
-        match rx.recv_timeout(timeout) {
+        let deadline=std::time::Instant::now()+timeout;
+        loop{
+        if cancel.is_some_and(|flag|flag.load(Ordering::Relaxed)){
+            self.pending.lock().unwrap().remove(&id);
+            return Err("诊断已取消".into())
+        }
+        let left=deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left.min(Duration::from_millis(150))) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if std::time::Instant::now()<deadline=>continue,
             Ok(v) => {
                 if let Some(err) = v.get("error") {
                     return Err(format!("{method} failed: {err}"));
                 }
-                Ok(v)
+                return Ok(v)
             }
             Err(e) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(format!("{method} timed out: {e}"))
+                return Err(format!("{method} timed out: {e}"))
+            }
             }
         }
     }
 
+    pub fn prompt_cancelable(&mut self,text:&str,timeout:Duration,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
+        self.request_cancelable("session/prompt",json!({"sessionId":self.session_id,"prompt":[{"type":"text","text":text}]}),timeout,Some(cancel))
+    }
     pub fn prompt(&mut self, text: &str, timeout: Duration) -> Result<Value, String> {
         let session_id = self.session_id.clone();
         self.request(
