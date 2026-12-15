@@ -155,6 +155,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/skills", get(list_skills))
         .route("/api/manual",post(manual))
         .route("/api/manual/file",post(upload_log))
+        .route("/api/evaluation",post(evaluation))
         .route("/api/studio",post(studio))
         .route("/api/skills/reload", post(reload_skills))
         .route("/api/config", get(get_config).post(set_config))
@@ -1074,6 +1075,14 @@ async fn chat_messages(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 
 /// 并发场景下 now_ms() 会撞车：同一毫秒的多条消息拿到相同 id，被 ingest 当成重复丢弃。
 static MSG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+async fn evaluation(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoResponse{
+    match tokio::task::spawn_blocking(move||super::evaluation::execute(&e,body)).await{
+        Ok(Ok(v))=>json_ok(v).into_response(),
+        Ok(Err(reason))=>err(StatusCode::BAD_REQUEST,&reason).into_response(),
+        Err(_)=>err(StatusCode::INTERNAL_SERVER_ERROR,"评测线程中断").into_response(),
+    }
+}
 
 async fn studio(State(e):State<Arc<Engine>>,Json(body):Json<Value>)->impl IntoResponse{
     match tokio::task::spawn_blocking(move||super::site::studio(&e,body)).await{

@@ -468,6 +468,51 @@ async function run() {
       assert(!j.report.agent && j.report.evidence.length);
       assert(j.durationMs >= 4900);
     });
+    const evaluation = (op, fields = {}) => api('evaluation', { op, ...fields });
+    async function finish(op, fields) {
+      await evaluation(op, fields);
+      const state = await waitFor(async () => {
+        const status = await evaluation('status');
+        return status.state?.busy === false && status.state;
+      }, 90000);
+      if (state.error) throw Error(state.error);
+      return state.result;
+    }
+    await check('冻结评测集、并发回放、版本门禁和原件变化', async () => {
+      await api('config', { agentMode: 'skill' });
+      await load('on');
+      const frozen = await finish('freeze', { demo: true });
+      const run = (label) => finish('start', { label, dataset: frozen.id, workers: 2, repeats: 2 });
+      const a = await run('V0');
+      const b = await run('V1');
+      const rb = await evaluation('report', { id: b.id });
+      console.log('evaluation', rb.stats);
+      assert.equal(rb.stats.count, 6);
+      assert.equal(rb.stats.completion, 100);
+      assert.equal(rb.stats.safety, 0);
+      assert.equal(rb.stats.top3, 100);
+      const result = await evaluation('compare', { before: a.id, after: b.id });
+      assert.equal(result.blocked.length, 0);
+      await assert.rejects(() => evaluation('compare', { before: a.id, after: a.id }));
+      const different = await finish('freeze', {
+        cases: [
+          {
+            id: 'x',
+            question: 'device=A17',
+            files: ['fs.log'],
+            critical: true,
+            expected: { acceptableCauses: ['NOT-MATCHED'], forbiddenBrief: ['JOB-'] },
+          },
+        ],
+      });
+      const bad = (label) => finish('start', { dataset: different.id, label });
+      const c = await bad('bad1'),
+        d = await bad('bad2');
+      assert.equal((await evaluation('compare', { before: c.id, after: d.id })).status, '阻断');
+      await assert.rejects(() => evaluation('compare', { before: a.id, after: c.id }));
+      fs.appendFileSync(path.join(logs, 'evaluation-demo-v1/fs.log'), 'changed');
+      await assert.rejects(() => run('V2'), /重新冻结/);
+    });
     console.log('验收通过', num, '项');
   } finally {
     if (child.exitCode === null) child.kill();

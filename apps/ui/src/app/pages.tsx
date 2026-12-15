@@ -40,6 +40,7 @@ export interface PageDef {
 }
 
 import { SkillsPage, KnowledgePage, ConnectPage } from '@/features/studio/Studio';
+import { EvaluationPage } from '@/features/EvaluationPage';
 export const PAGES: PageDef[] = [
   {
     id: 'jobs',
@@ -100,6 +101,9 @@ export const PAGES: PageDef[] = [
       Component: SettingsPage,
       nav: true,
     },
+  {
+    id:'evaluation',path:'/evaluation',label:'评测中心',icon:'chart',group:'观测',Component:EvaluationPage,nav:true
+  },
   {
     id: 'metrics',
     path: '/metrics',

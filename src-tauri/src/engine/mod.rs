@@ -6,6 +6,7 @@ pub mod acp;
 pub mod acp_probe;
 pub mod attachment;
 mod bundle;
+mod evaluation;
 mod private_reply;
 pub mod commands;
 pub mod config;

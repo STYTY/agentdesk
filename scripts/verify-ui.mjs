@@ -213,6 +213,7 @@ try {
         'policy',
         'rules',
         'settings',
+        'evaluation',
         'metrics',
         'logs',
         'system',
@@ -275,6 +276,29 @@ try {
   await goto('metrics');
   await p.getByText('日志扫描与缓存').first().waitFor();
 
+  await goto('evaluation');
+  await click('冻结内置样例');
+  await p
+    .getByText(/七源验证样例/)
+    .first()
+    .waitFor({ state: 'attached', timeout: 15000 });
+  for (const label of ['V0', 'V1']) {
+    await p.getByPlaceholder('例如 V0 · 未适配').fill(label);
+    await click('开始综合评测');
+    await p.getByText(new RegExp(label + ' · 3 次诊断')).waitFor({ timeout: 30000 });
+    if (label === 'V0') await click('运行评测');
+  }
+  await p.locator('.eval select').first().selectOption({ index: 2 });
+  await click('执行对比');
+  await p.locator('.eval-gate').waitFor();
+  await measure('comparison');
+  await shot('comparison');
+  await click('用例明细');
+  assert.equal(await p.locator('.eval tbody tr').count(), 3);
+  await measure('cases');
+  await shot('cases');
+  await p.locator('.eval tbody select').first().selectOption('true_positive');
+  await p.locator('.eval h3').filter({ hasText: '复核 1' }).waitFor();
   await p.setViewportSize({ width: 380, height: 170 });
   await goto('notify');
   await measure('notification');
@@ -284,7 +308,7 @@ try {
   assert.equal(await p.locator('.notify-card').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS UI / manual + upload / review / search / skill / MCP form / settings / chat / notify / import + rollback',
+    'PASS UI / evaluation + comparison / manual + upload / review / search / skill / MCP form / settings / chat / notify / import + rollback',
   );
 } finally {
   await browser?.close();

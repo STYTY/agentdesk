@@ -5,7 +5,7 @@ import subprocess
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / "dist" / "AgentDesk-20261215-performance-windows-x64.zip"
+out = root / "dist" / "AgentDesk-20261215-evaluation-windows-x64.zip"
 out.parent.mkdir(exist_ok=True)
 exe = root / "src-tauri/target/release/agentdesk.exe"
 paths = subprocess.check_output(
@@ -19,7 +19,9 @@ for name in paths:
     if source.is_symlink() or source.suffix.lower() in {".db", ".pem", ".key", ".pfx"} or source.name.startswith(".env"):
         raise ValueError(name)
     files[name] = source
-    if name.startswith("skills/") or name == "scripts/acp-bridge.mjs":
+    if name.startswith("eval/data/site/"):
+        files["bin/"+name]=source
+    if name.startswith("skills/") or name in ("scripts/acp-bridge.mjs","scripts/evaluation.py"):
         files["bin/" + name] = source
 for name in ("src-tauri/Cargo.lock", "package-lock.json", "eval/data/site/debug.log", "START-HERE.md", "docs/ui-elements.csv"):
     assert name in files, name

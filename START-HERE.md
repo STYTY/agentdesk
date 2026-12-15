@@ -5,6 +5,8 @@
 
 用于把聊天求助或手工提交的日志整理成可追溯的诊断线索。桌面端为 Tauri + React，引擎用 Rust 和 SQLite。首次打开默认浅色。先看 [界面验收](docs/ui-audit.md)、[实现与测试记录](docs/acceptance.md)，交给其他 Agent 时连同整个 ZIP 和 [任务说明](AGENTS.md) 一起给。
 
+**适配前先留 V0。** 评测中心和完整验收还需要 PATH 中的 Python 3.10+（命令 python）。关闭应用后执行 python scripts/eval-suite.py --out ../system-v0.json。启动隔离实例后进入「观测 → 评测中心」，按[综合评测操作单](docs/evaluation-spec.md)冻结测试集，保留报告，再开始调整。
+
 ## 十分钟体验
 
 1. 解压到可写目录。需要 Windows x64 和 WebView2。先退出已有 AgentDesk，包括托盘进程。端口 8021 被占用时不要结束未知程序。
