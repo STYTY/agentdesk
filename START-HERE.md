@@ -7,6 +7,8 @@
 
 **适配前先留 V0。** 评测中心和完整验收还需要 PATH 中的 Python 3.10+（命令 python）。关闭应用后执行 python scripts/eval-suite.py --out ../system-v0.json。启动隔离实例后进入「观测 → 评测中心」，按[综合评测操作单](docs/evaluation-spec.md)冻结测试集，保留报告，再开始调整。
 
+接入聊天平台前，先读[消息轮询、触发与去重规则](docs/chat-trigger-policy.md)，再按[81 条场景验收表](docs/chat-trigger-cases.csv)编写回放测试。表中列出每个场景的预期动作、新增故障数和新增诊断次数。
+
 ## 十分钟体验
 
 1. 解压到可写目录。需要 Windows x64 和 WebView2。先退出已有 AgentDesk，包括托盘进程。端口 8021 被占用时不要结束未知程序。
