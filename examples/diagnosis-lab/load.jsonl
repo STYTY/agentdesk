@@ -1,0 +1,13 @@
+{"id":"J1","device":"A17","at":0,"agentSec":48,"priority":1}
+{"id":"J2","device":"B03","at":1,"agentSec":90,"priority":2,"needsTool":true,"canTool":true}
+{"id":"J3","device":"A17","at":2,"agentSec":18,"priority":3}
+{"id":"J4","device":"D20","at":3,"ruleHit":true}
+{"id":"J5","device":"E09","at":4,"historyHit":true}
+{"id":"J6","device":"F02","at":5,"agentSec":12,"priority":0}
+{"id":"J7","device":"C04","at":6,"priority":3,"agentSec":19,"needsTool":true,"canTool":true}
+{"id":"J7","device":"C04","at":7,"priority":3,"agentSec":19,"needsTool":true,"canTool":true}
+{"id":"J8","device":"A17","at":8,"query":true}
+{"id":"J9","device":"H22","at":9,"needsTool":true,"canTool":false}
+{"id":"J10","device":"H03","at":10,"missing":true}
+{"id":"J11","device":"R52","at":11,"cancelAt":12,"priority":2,"agentSec":20}
+{"id":"J12","device":"P22","at":12,"agentSec":13,"badRef":true}

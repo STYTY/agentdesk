@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; base-uri 'none'"
+    />
+    <title>AgentDesk · 诊断实验台</title>
+    <link rel="stylesheet" href="lab.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><b>AD</b>AgentDesk <span>/</span> 诊断实验台</div>
+      <nav><button class="on" id="chat">消息回放</button><button id="schedule">智能调度</button></nav>
+      <small>●　离线模拟</small>
+    </header>
+    <main>
+      <div class="row top">
+        <div>
+          <h1 id="title">聊天消息感知与回放</h1>
+          <p id="hint"></p>
+        </div>
+        <div class="row">
+          <button id="import">导入 JSONL</button
+          ><input id="file" hidden type="file" accept=".jsonl,.json" /><button id="export">导出报告</button
+          ><button class="primary" id="next">查看调度 →</button>
+        </div>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <section id="metrics"></section>
+      <div class="layout">
+        <section class="panel">
+          <div class="row bar">
+            <strong id="source"></strong
+            ><select id="sample" aria-label="数据来源"></select
+            ><span class="space"></span><button id="reset">从头</button><button id="step">单步</button
+            ><select id="speed" aria-label="速度">
+              <option>1×</option>
+              <option selected>10×</option>
+              <option>100×</option></select
+            ><button id="play">播放</button>
+          </div>
+          <div class="row time">
+            <label for="clock">虚拟时间</label><input id="clock" type="range" min="0" value="0" /><b
+              id="tick"
+            ></b>
+          </div>
+          <div id="timeline"></div>
+          <div class="table" id="table"></div>
+          <div id="detail"></div>
+        </section>
+        <aside>
+          <div class="panel pad">
+            <div class="row">
+              <strong>实验参数</strong><span class="space"></span
+              ><button class="link" id="restore">恢复默认</button>
+            </div>
+            <form id="controls"></form>
+            <button class="primary full" id="apply">应用并重放</button>
+          </div>
+          <div class="panel pad">
+            <div class="row">
+              <strong>同集对比</strong><span class="space"></span
+              ><button class="link" id="baseline">固定当前基线</button>
+            </div>
+            <div id="diff"></div>
+          </div>
+        </aside>
+      </div>
+      <footer>
+        所有时间均为虚拟秒。导入内容只在当前页面处理；导出包含内部标识和材料摘要，请妥善保管。
+      </footer>
+    </main>
+    <script src="replay.js"></script>
+    <script src="scheduler.js"></script>
+    <script src="samples.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

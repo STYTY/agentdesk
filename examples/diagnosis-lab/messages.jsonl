@@ -1,0 +1,16 @@
+{"at":0,"id":"m1","user":"u1","room":"work","text":"@助手 A17 启动失败，稍后发包","mentions":["desk"],"device":"A17","request":"R1","work":{"agentSec":45}}
+{"at":2,"id":"m1","user":"u1","room":"work","text":"@助手 A17 启动失败，稍后发包","mentions":["desk"],"device":"A17","request":"R1","work":{"agentSec":45}}
+{"at":4,"id":"m2","user":"u2","room":"work","text":"B03 的另一份日志","files":[{"device":"B03","hash":"b1","abnormal":true,"window":"w1"}]}
+{"at":7,"id":"m3","user":"u1","room":"work","text":"@同事 这边先核对一下","mentions":["colleague"]}
+{"at":10,"id":"m4","user":"u2","room":"work","text":"代传 A17 日志 · 正在解析","authorized":true,"ref":"m1","files":[{"device":"A17","hash":"a1","abnormal":true,"window":"w1","state":"pending"}]}
+{"at":13,"id":"m5","user":"u2","room":"work","text":"A17 解析完成","authorized":true,"ref":"m1","files":[{"device":"A17","hash":"a1","abnormal":true,"window":"w1"}]}
+{"at":17,"id":"m6","user":"u2","room":"work","text":"@助手 请定位 C09 超时","mentions":["desk"],"device":"C09","work":{"needsTool":true,"canTool":true,"priority":3,"agentSec":88,"tokens":1600}}
+{"at":24,"id":"m7","user":"u1","room":"work","text":"@助手 进度怎么样了？","mentions":["desk"],"ref":"m1"}
+{"at":27,"id":"m8","user":"u1","room":"ops","text":"D22 专用群异常包","files":[{"device":"D22","hash":"d1","abnormal":true,"window":"w1"}],"work":{"ruleHit":true}}
+{"at":29,"id":"m9","user":"u2","room":"work","text":"补充关键 DEBUG 首错","mentions":["desk"],"ref":"m1","authorized":true,"files":[{"device":"A17","hash":"a2","abnormal":true,"window":"w1"}]}
+{"at":31,"id":"m10","user":"u1","room":"work","text":"再传一份相同文件","ref":"m1","files":[{"device":"A17","hash":"a2","abnormal":true,"window":"w1"}]}
+{"at":32,"id":"m11","user":"u1","room":"work","text":"@助手 请查 E05 启动失败","mentions":["desk"],"device":"E05","work":{"historyHit":true}}
+{"at":34,"id":"m12","user":"guest","room":"work","text":"@助手 需要内部报告","mentions":["desk"]}
+{"at":38,"id":"m13","user":"u2","room":"work","text":"@助手 复核 F21 告警","mentions":["desk"],"device":"F21","work":{"agentSec":24,"priority":0,"tokens":1500}}
+{"at":42,"id":"m14","user":"u1","room":"work","text":"@助手 请查 B03 刚才的包","mentions":["desk"],"device":"B03","ref":"m2","authorized":true,"work":{"agentSec":12,"priority":3}}
+{"at":43,"id":"m15","user":"u1","room":"work","text":"@助手 如何导出日志？","mentions":["desk"]}

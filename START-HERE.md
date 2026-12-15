@@ -1,5 +1,9 @@
 # AgentDesk · Windows x64 交付版
 
+**消息回放与智能调度**　解压后直接打开[离线实验台](examples/diagnosis-lab/index.html)。阅读[回放设计](docs/chat-replay-lab.md)、[调度设计](docs/diagnosis-scheduler.md)和[运行说明](examples/diagnosis-lab/README.md)。
+
+**SKILL 与 ACP**　先看[四种接入方式分析](docs/skill-acp-integration.md)和[异地 Agent 操作单](docs/skill-acp-handoff.md)。关闭应用后在根目录执行 `node examples/skill-acp/run.mjs all`，按[Demo 说明](examples/skill-acp/README.md)区分离线验证与真实模型验证。
+
 **本轮交接优先阅读 [现场适配任务书](docs/site-adaptation.md)。** 包含解析产物、内部私信、外发边界、性能回放及回退步骤。
 
 

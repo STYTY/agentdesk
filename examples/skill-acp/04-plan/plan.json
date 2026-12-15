@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "id": "debug",
+      "needs": []
+    },
+    {
+      "id": "filesystem",
+      "needs": []
+    },
+    {
+      "id": "history",
+      "needs": []
+    },
+    {
+      "id": "compare",
+      "needs": [
+        "debug",
+        "filesystem"
+      ]
+    },
+    {
+      "id": "review",
+      "needs": [
+        "compare",
+        "history"
+      ]
+    }
+  ]
+}
