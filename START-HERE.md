@@ -1,5 +1,7 @@
 # AgentDesk · Windows x64 交付版
 
+**诊断进化**　[异地 Agent 操作单与样例](docs/evolution-handoff.md) · 任务详情填写实际原因 → 生成复盘草稿 → 隔离对照 → 人工发布或撤回。默认本地生成，单独授权后可使用 ACP 复盘。
+
 **消息回放与智能调度**　解压后直接打开[离线实验台](examples/diagnosis-lab/index.html)。阅读[回放设计](docs/chat-replay-lab.md)、[调度设计](docs/diagnosis-scheduler.md)和[运行说明](examples/diagnosis-lab/README.md)。
 
 **SKILL 与 ACP**　先看[四种接入方式分析](docs/skill-acp-integration.md)和[异地 Agent 操作单](docs/skill-acp-handoff.md)。关闭应用后在根目录执行 `node examples/skill-acp/run.mjs all`，按[Demo 说明](examples/skill-acp/README.md)区分离线验证与真实模型验证。

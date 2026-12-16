@@ -468,6 +468,9 @@ pub fn studio(e: &Engine, b: Value) -> Result<Value, String> {
             let old = e.db.kv_get("studio.skills").unwrap_or("{}".into());
             let mut overrides: BTreeMap<String, Entry> =
                 serde_json::from_str(&old).map_err(|e| e.to_string())?;
+            if entry.skill.id.starts_with("evo-") {
+                return Err("复盘技能请在诊断进化页撤回，另建 ID 可保存副本".into());
+            }
             overrides.insert(entry.skill.id.clone(), entry);
             e.db.save_local("studio.previous", &old)?;
             e.db.save_local(
@@ -510,6 +513,7 @@ pub fn studio(e: &Engine, b: Value) -> Result<Value, String> {
                     .iter_mut()
                     .find(|v| v["id"] == id)
                     .ok_or("未找到案例")?;
+                if v["origin"]=="evolution"{return Err("请在诊断进化页撤回该发布".into());}
                 v["state"] = json!(if op == "approve" {
                     "approved"
                 } else {

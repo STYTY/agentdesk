@@ -16,7 +16,7 @@ node scripts/site.mjs verify
 node examples/skill-acp/run.mjs all
 ~~~
 
-验收要求为原 26 项通过，四个 Demo 分别出现 PASS 01 至 PASS 04。若缺少现场授权或 CLI，到离线阶段即可，不向外发送真实日志。不得用模拟结果代替真机结果。
+验收要求为27 项通过，四个 Demo 分别出现 PASS 01 至 PASS 04。若缺少现场授权或 CLI，到离线阶段即可，不向外发送真实日志。不得用模拟结果代替真机结果。
 
 ## 阶段 1 · 首个可用技能
 

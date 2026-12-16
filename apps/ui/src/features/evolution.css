@@ -1,0 +1,74 @@
+.evo aside {
+  max-height: 65vh;
+  overflow: auto;
+  gap: 8px;
+  padding: 14px;
+}
+.evo aside button {
+  text-align: left;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.evo .studio-panel > * {
+  min-width: 0;
+}
+.evo summary,
+.evo input[type='checkbox'] {
+  cursor: pointer;
+}
+.evo a,
+.evo summary {
+  font-size: 13px;
+  color: var(--accent);
+}
+.evo-note {
+  background: var(--accent-soft);
+  color: var(--text);
+  padding: 12px 16px;
+  border-radius: 9px;
+  line-height: 1.7;
+}
+.evo-note strong {
+  color: var(--accent);
+}
+.evo table {
+  font-size: 13px;
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-collapse: collapse;
+}
+.evo td,
+.evo th {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.evo td small {
+  display: block;
+  font-size: 12px;
+}
+.evo p[role='alert'] {
+  font-weight: 600;
+  color: var(--text);
+  border-left: 3px solid #d48121;
+  padding: 8px 12px;
+  background: var(--bg);
+}
+.evo .studio-row > label:nth-child(2) {
+  flex: 2;
+}
+@media (min-width: 1101px) {
+  .evo aside {
+    position: sticky;
+    top: 16px;
+  }
+}
+@media (max-width: 1100px) {
+  .evo .studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .evo aside {
+    max-height: 175px;
+  }
+}

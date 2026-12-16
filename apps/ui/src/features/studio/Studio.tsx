@@ -601,6 +601,7 @@ export function Manual() {
   );
 }
 export function EvidencePanel({ job }: { job: Job }) {
+  const go = useNavigate();
   const r = (job as Job & { report?: Report }).report;
   const [filter, choose] = useState(''),
     [reason, set] = useState(''),
@@ -734,7 +735,7 @@ export function EvidencePanel({ job }: { job: Job }) {
             aria-label="实际原因"
             value={reason}
             onChange={(e) => set(e.target.value)}
-            placeholder="填写人工确认的实际原因，进入知识库审核"
+            placeholder="填写已确认的实际原因，选择知识审核或诊断复盘"
           />
           <button
             disabled={!reason.trim()}
@@ -746,6 +747,22 @@ export function EvidencePanel({ job }: { job: Job }) {
             }
           >
             提交复核
+          </button>
+          <button
+            className="solid"
+            disabled={!reason.trim() || !rows.length}
+            onClick={() =>
+              void act(async () => {
+                const d = await request<{ id: string }>('/api/evolution', {
+                  method: 'POST',
+                  body: JSON.stringify({ op: 'create', jobId: job.id, truth: reason }),
+                });
+                set('');
+                go('/evolution?id=' + d.id);
+              }, '已生成复盘草稿')
+            }
+          >
+            生成复盘草稿
           </button>
         </div>
       )}

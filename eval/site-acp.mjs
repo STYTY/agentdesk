@@ -49,6 +49,23 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
         content: [{ content: { text: 'H01' } }],
       });
     const text = params.prompt[0].text;
+    if (text.startsWith('AD_REVIEW_V1\n')) {
+      const source = JSON.parse(text.split('\n').at(-1));
+      const n = source.evidence.find((e) => e.text.includes('EACCES'))?.n;
+      const response = {
+        analysis: '优先复核访问拒绝，不能直接归因于升级。',
+        symptom: '配置初始化 EACCES 访问被拒',
+        feature: 'EACCES',
+        guidance: '对照同一设备的访问拒绝与打开失败。',
+        evidence: [source.question.includes('REVIEW_INVALID') ? 999 : n],
+      };
+      update({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: JSON.stringify(response) },
+      });
+      emit({ id, result: { stopReason: 'end_turn' } });
+      continue;
+    }
     const evidence = text.includes('BADREF') ? [999999] : [1];
     if (text.includes('SLOW_TEST')) await new Promise((r) => setTimeout(r, 9000));
     update({

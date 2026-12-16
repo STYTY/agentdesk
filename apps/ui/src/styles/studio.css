@@ -200,6 +200,14 @@ dialog.studio::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-height: 785px) {
+  .sidebar .nav-item {
+    padding-block: 5px;
+  }
+  .sidebar .nav-label {
+    padding-block: 5px 3px;
+  }
+}
 @media (max-width: 1150px) {
   .detail {
     grid-template-columns: minmax(0, 1fr);

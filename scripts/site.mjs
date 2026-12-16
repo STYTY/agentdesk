@@ -513,6 +513,77 @@ async function run() {
       fs.appendFileSync(path.join(logs, 'evaluation-demo-v1/fs.log'), 'changed');
       await assert.rejects(() => run('V2'), /重新冻结/);
     });
+    await check('进化复盘、模型引用、隔离对照、人工发布及撤回', async () => {
+      const evo = (op, d = {}, extra = {}) => api('evolution', { op, id: d.id, rev: d.rev, ...extra });
+      const job = await diagnose('启动访问异常 device=A17', ['debug.log', 'fs.log']);
+      const invalid = await diagnose('REVIEW_INVALID device=A17', ['fs.log']);
+      const create = (j) => evo('create', {}, { jobId: j.id, truth: '配置目录授权缺失' });
+      let c = await create(job);
+      assert.equal(c.draft.feature, 'EACCES');
+      await assert.rejects(() => create(job), /已有/);
+      await assert.rejects(() => evo('publish', c, { confirm: true }));
+      await assert.rejects(() => evo('reflect', c), /确认/);
+      const denied = await create(invalid);
+      await api('config', { agentMode: 'opencode' });
+      await assert.rejects(() => evo('reflect', denied, { consent: true }), /越界/);
+      assert.equal((await evo('reject', denied)).state, 'rejected');
+      c = await evo('reflect', c, { consent: true });
+      assert.equal(c.method, 'ACP');
+      await api('config', { agentMode: 'skill' });
+      const samples = [
+        {
+          id: 'pos',
+          question: '配置读取失败 device=A18',
+          log: 'WARN device=A18 EACCES',
+          positive: true,
+        },
+        { id: 'neg', question: '服务正常', log: 'INFO open ok', positive: false },
+      ];
+      const test = (d, kind, rows = samples) => evo('test', d, { draft: d.draft, kind, samples: rows });
+      await assert.rejects(() => test(c, 'skill', [samples[0]]));
+      await assert.rejects(
+        () => test(c, 'skill', [{ ...samples[0], question: c.source.question }, samples[1]]),
+        /原始/,
+      );
+      await assert.rejects(
+        () => test({ ...c, draft: { ...c.draft, feature: 'FAKE_FEATURE' } }, 'skill'),
+        /逐字/,
+      );
+      const fail = await test(c, 'skill', [samples[0], { ...samples[1], log: 'EACCES' }]);
+      assert.equal(fail.test.pass, false);
+      await assert.rejects(() => evo('publish', fail, { confirm: true }));
+      await assert.rejects(() => evo('reject', c), /版本/);
+      c = await test(fail, 'skill');
+      assert(c.test.pass, JSON.stringify(c.test));
+      assert(!(await studio('catalog')).skills.some((x) => x.skill.id === c.id));
+      await assert.rejects(() => evo('publish', c));
+      const live = await evo('publish', c, { confirm: true });
+      assert.equal((await diagnose('权限不足', ['fs.log'])).skillId, c.id);
+      await assert.rejects(() => evo('publish', c, { confirm: true }));
+      await evo('rollback', live, { confirm: true });
+      await studio('undo');
+      assert(!(await studio('catalog')).skills.some((x) => x.skill.id === c.id));
+      await load('shadow');
+      const k = await create(job);
+      k.draft.symptom = '启动授权检查权限不足 读取配置文件失败';
+      const ks = [
+        { id: 'k1', question: '启动授权检查权限不足 读取配置文件失败 故障', positive: true },
+        { id: 'k2', question: 'ZZZ9876', positive: false },
+      ];
+      const proof = await test(k, 'knowledge', ks);
+      assert(proof.test.pass, JSON.stringify(proof.test));
+      const find = async () =>
+        (await studio('search', { text: ks[0].question })).hits.some((x) => x.id === k.id);
+      assert(!(await find()));
+      const minScore = (await api('config')).config.historyMinScore;
+      await api('config', { historyMinScore: 9999 });
+      await assert.rejects(() => evo('publish', proof, { confirm: true }), /复测/);
+      await api('config', { historyMinScore: minScore });
+      const approved = await evo('publish', proof, { confirm: true });
+      assert(await find());
+      await evo('rollback', approved, { confirm: true });
+      assert(!(await find()));
+    });
     console.log('验收通过', num, '项');
   } finally {
     if (child.exitCode === null) child.kill();

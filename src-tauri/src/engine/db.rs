@@ -552,6 +552,16 @@ impl Db {
         .flatten()
     }
 
+    /// Publish the reviewed candidate and its audit record as a single unit.
+    pub(super) fn save_evolution(&self, values: &[(&str, String)]) -> Result<(), String> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(str_err)?;
+        for (k, v) in values {
+            tx.execute("INSERT OR REPLACE INTO kv (k,v) VALUES (?1,?2)", params![k,v]).map_err(str_err)?;
+        }
+        tx.commit().map_err(str_err)
+    }
+
     pub fn save_local(&self, key: &str, value: &str) -> Result<(), String> {
         let conn = self.conn.lock().unwrap();
         conn.execute(

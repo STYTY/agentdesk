@@ -7,6 +7,7 @@ pub mod acp_probe;
 pub mod attachment;
 mod bundle;
 mod evaluation;
+mod evolution;
 mod private_reply;
 pub mod commands;
 pub mod config;
@@ -1064,27 +1065,8 @@ impl Engine {
             cases.retain(|c| c.score >= cfg_route.history_min_score as f64);
             cases
         };
-        // 历史先验：每个技能被多少条召回案例的文本提到
-        let mut prior: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         if cfg_route.history_mode=="shadow" {self.log_ctx(logging::Level::Info,"history","shadow hits",Some(job_id),None,json!({"ids":hist_cases.iter().map(|h|&h.id).collect::<Vec<_>>()}));}
-        if cfg_route.history_mode=="on" && !hist_cases.is_empty() {
-            let total = hist_cases.len() as f64;
-            for s in &skills {
-                let hits = hist_cases
-                    .iter()
-                    .filter(|c| {
-                        let doc = entity::normalize(&format!("{} {}", c.symptom, c.conclusion));
-                        s.matches
-                            .iter()
-                            .any(|m| !m.is_empty() && doc.contains(&entity::normalize(m)))
-                    })
-                    .count();
-                if hits > 0 {
-                    prior.insert(s.id.clone(), hits as f64 / total);
-                }
-            }
-        }
-
+        let prior = skills::history_prior(&skills, &hist_cases, &cfg_route.history_mode);
         let routing = skills::rank_skills(
             &skills,
             &haystack,

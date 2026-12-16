@@ -6,7 +6,7 @@ from pathlib import Path
 
 source = Path(sys.argv[1])
 rows = json.loads(source.read_text(encoding="utf-8"))
-assert len(rows) == 30, "缺少页面"
+assert len(rows) == 32, "缺少页面"
 problems = 0
 count = 0
 with Path(sys.argv[2]).open("w", encoding="utf-8-sig", newline="") as f:

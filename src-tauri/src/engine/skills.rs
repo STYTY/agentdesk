@@ -213,6 +213,30 @@ impl SkillRouting {
     }
 }
 
+/// Shared by live routing and isolated candidate comparisons. Shadow hits never vote.
+pub(super) fn history_prior(
+    skills: &[Skill],
+    hits: &[super::history::ScoredCase],
+    mode: &str,
+) -> std::collections::HashMap<String, f64> {
+    let mut prior = std::collections::HashMap::new();
+    if mode != "on" || hits.is_empty() {
+        return prior;
+    }
+    let docs: Vec<_> = hits.iter().map(|c| {
+        super::entity::normalize(&format!("{} {}", c.symptom, c.conclusion))
+    }).collect();
+    for skill in skills {
+        let terms: Vec<_> = skill.matches.iter().filter(|m| !m.is_empty())
+            .map(|m| super::entity::normalize(m)).collect();
+        let n = docs.iter().filter(|doc| terms.iter().any(|m| doc.contains(m))).count();
+        if n > 0 {
+            prior.insert(skill.id.clone(), n as f64 / docs.len() as f64);
+        }
+    }
+    prior
+}
+
 /// 四路打分：关键词（IDF 加权）+ 规则命中（×3）+ 历史先验（×1.5）。
 /// 实体信号通过先验与关键词间接体现；`prior` 由调用方按历史案例算出。
 pub fn rank_skills(

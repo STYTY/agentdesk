@@ -1,6 +1,6 @@
 # AgentDesk
 
-> 2026-12-15 框架交付版请从 [快速开始](START-HERE.md) 和 [验收记录](docs/acceptance.md) 进入。下文保留原版背景与设计目标，功能边界按交付指南核对。
+> 2026-12-16 诊断进化版新增[异地 Agent 复盘与发布操作单](docs/evolution-handoff.md)。请从 [快速开始](START-HERE.md) 和 [验收记录](docs/acceptance.md) 进入。下文保留原版背景与设计目标，功能边界按交付指南核对。
 
 
 > 聊天消息 → 规则命中 → **SKILL 诊断** → 真 ACP 兜底 → 结果回归档。

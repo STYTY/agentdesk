@@ -53,7 +53,7 @@ try:
     stage = "verify"
     output = run("node", "scripts/site.mjs", "verify")
     report["tests"] = len(re.findall(r"^PASS ", output, re.M))
-    if report["tests"] < 26 + int(args.gib):
+    if report["tests"] < 27 + int(args.gib):
         raise ValueError("回放数不足")
     stage = "bench"
     data = run(sys.executable, "scripts/bench-site.py", "--jobs", str(args.jobs),

@@ -181,6 +181,30 @@ try {
     .first()
     .waitFor();
   await shot('knowledge');
+  await goto(detailUrl.split('#/')[1]);
+  await p.getByLabel('实际原因').fill('配置目录授权缺失');
+  await click('生成复盘草稿');
+  await p.getByLabel(/原文特征/).fill('EACCES');
+  await click('载入合成样例');
+  await click('运行隔离对照');
+  await p.getByText(/对照通过 · 1 .*2/).waitFor();
+  await p
+    .locator('.toasts')
+    .evaluateAll((items) => items.forEach((e) => (e.style.visibility = 'hidden')));
+  await p.locator('.app__main').evaluate((e) => (e.scrollTop = 0));
+  await shot('evolution');
+  await p
+    .locator('.toasts')
+    .evaluateAll((items) => items.forEach((e) => e.style.removeProperty('visibility')));
+  const feature = p.getByLabel(/原文特征/);
+  await feature.fill('edited');
+  assert.equal(await p.getByRole('button', { name: '发布候选' }).count(), 0);
+  await feature.fill('EACCES');
+  await p.getByLabel(/已审核证据/).check();
+  await click('发布候选');
+  await p.getByLabel(/确认仅撤回/).check();
+  await click('撤回发布');
+  await p.getByText(/已撤回 · 配置目录授权缺失/).waitFor();
   await goto('skills');
   await p.locator('.studio-grid button').first().click();
   await p.getByLabel(/试跑日志/).fill('hikari pool saturation 99%');
@@ -214,11 +238,18 @@ try {
         'rules',
         'settings',
         'evaluation',
+        'evolution',
         'metrics',
         'logs',
         'system',
       ]) {
         await goto(key === 'detail' ? detailUrl.split('#/')[1] : key);
+        if (key === 'evolution') {
+          assert(
+            await p.locator('.sidebar').evaluate((e) => e.scrollHeight <= e.clientHeight + 1),
+            '导航栏超高',
+          );
+        }
         if (key === 'settings') await click('添加代码库');
         if (key === 'skills') await p.locator('.studio-grid button').first().click();
         await p.locator('.app__main').evaluate((e) => (e.scrollTop = 0));
@@ -308,7 +339,7 @@ try {
   assert.equal(await p.locator('.notify-card').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS UI / evaluation + comparison / manual + upload / review / search / skill / MCP form / settings / chat / notify / import + rollback',
+    'PASS UI / evolution + rollback / evaluation + comparison / manual + upload / review / search / skill / MCP form / settings / chat / notify / import + rollback',
   );
 } finally {
   await browser?.close();

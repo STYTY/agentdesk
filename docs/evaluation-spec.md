@@ -10,7 +10,7 @@ python scripts/eval-suite.py --out ../system-v0.json
 python scripts/eval-suite.py --baseline ../system-v0.json --out ../system-v1.json
 ~~~
 
-依次执行 doctor、26 项回放（含聊天、手动、权限、慢模型、MCP 和评测门禁）、万任务分页 100 轮和一次搜索。可在两条命令同时追加 --gib 测 1 GiB 日志、--minutes 60 延长分页测试、--ui 运行浏览器与 30 组布局检查（先按[界面验收](ui-audit.md)配置依赖）。各阶段使用临时目录。ZIP 优先使用 bin/AgentDesk.exe，源码适配后须用干净 Git 副本构建并核对报告 executable 摘要，避免测到旧 bin。
+依次执行 doctor、27 项回放（含聊天、手动、权限、慢模型、MCP、评测门禁和诊断进化）、万任务分页 100 轮和一次搜索。可在两条命令同时追加 --gib 测 1 GiB 日志、--minutes 60 延长分页测试、--ui 运行浏览器与 32 组布局检查（先按[界面验收](ui-audit.md)配置依赖）。各阶段使用临时目录。ZIP 优先使用 bin/AgentDesk.exe，源码适配后须用干净 Git 副本构建并核对报告 executable 摘要，避免测到旧 bin。
 
 报告禁止覆盖。任务数、轮数、时长、选项应一致。退出码 0 通过、2 阻断、3 需复核，命令或输入错误另见终端。回放失败、覆盖减少或几何检查失败阻断。系统环境变化、分页 P95 或单次搜索耗时增长超过 15% 提示复测。单次搜索易受调度影响，至少交替跑三组，按中位数复核。
 

@@ -8,6 +8,7 @@
 import type { ComponentType } from 'react';
 import type { IconName } from '@/components/ui/Icon';
 
+import { EvolutionPage } from '@/features/EvolutionPage';
 import { JobsPage } from '@/features/jobs/JobsPage';
 import { JobDetailPage } from '@/features/job-detail/JobDetailPage';
 import { IncidentsPage } from '@/features/incidents/IncidentsPage';
@@ -101,6 +102,9 @@ export const PAGES: PageDef[] = [
       Component: SettingsPage,
       nav: true,
     },
+  {
+    id: 'evolution', path: '/evolution', label: '诊断进化', icon: 'network', group: '观测', Component: EvolutionPage, nav: true
+  },
   {
     id:'evaluation',path:'/evaluation',label:'评测中心',icon:'chart',group:'观测',Component:EvaluationPage,nav:true
   },
