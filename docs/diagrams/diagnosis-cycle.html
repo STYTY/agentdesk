@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentDesk · 诊断与持续改进全流程</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4fa;color:#183551;font:15px/1.65 "Microsoft YaHei UI",sans-serif}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 16px;border-bottom:1px solid #d4dfed;background:white;position:sticky;top:0;z-index:1}
+header strong{margin-right:auto}
+button,select{font:inherit;color:#284766;border:1px solid #cfdaea;border-radius:7px;padding:5px 11px;background:white;cursor:pointer}
+button:hover,select:hover{background:#eff6ff}
+main{max-width:1550px;margin:auto;padding:12px}
+#paper{overflow:auto;max-height:calc(100dvh - var(--toolbar) - 24px);background:white;border-radius:12px}
+svg{display:block;height:auto;width:100%}
+dialog{border:1px solid #c9d9e8;border-radius:16px;color:inherit;width:min(480px,92vw);padding:25px}
+dialog::backdrop{background:#152e4955}
+dialog h2{font-size:21px;margin:8px 0}
+dialog small{color:#3162a2}
+dialog button{float:right}
+@media(max-width:690px){header{gap:5px;padding:7px;font-size:13px}header strong{display:none}button,select{padding:7px 9px}main{padding:4px}}
+@media print{header,dialog{display:none}main{padding:0}#paper{max-height:none;overflow:visible}svg{width:100%!important}body{background:white}@page{size:350mm 770mm;margin:5mm}}
+</style>
+<header><strong>AgentDesk　/　诊断流程</strong><span>点击节点查看细节</span>
+<select id="section" aria-label="定位阶段">
+<option value="0">全流程</option><option value="140">01　受理与分流</option>
+<option value="560">02　多源取证</option><option value="990">03　诊断与输出</option>
+<option value="1730">04　评测与归因</option><option value="2260">05　改进与回归</option>
+</select>
+<button id="minus" aria-label="缩小">−</button><button id="fit">适应宽度</button><button id="plus" aria-label="放大">＋</button>
+<button id="save">导出 SVG</button></header>
+<main><div id="paper">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 3080" role="group" aria-label="AgentDesk 从问题受理到诊断、评测和策略反馈的完整流程">
+<title>AgentDesk 诊断与持续改进全流程</title>
+<desc>沿中线向下读。两侧为例外和查询分支。绿色回路应用于下一次任务，橙色虚线表示补证和返工。</desc>
+<style>
+text{font-family:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+.item{cursor:pointer}
+.item:hover .shape,.item:focus-visible .shape{stroke-width:3.6}
+</style>
+</svg></div></main>
+<dialog id="info"><form method="dialog"><button>关闭</button></form><small></small><h2></h2><div></div></dialog>
+<script>
+const $=s=>document.querySelector(s),svg=$('svg'),paper=$('#paper')
+const ink='#172f4b',sub='#455e79',blue='#235dc1',teal='#087766',amber='#a45611',purple='#7148a6',line='#526f91'
+const tones={base:['#ffffff','#b4c9df',ink],core:['#eaf2ff','#76a2ec','#17489c'],ok:['#e3f6f0','#64b8a5',teal],warn:['#fff5e8','#ebb579','#924608'],future:['#f4efff','#b598df','#653b9b']}
+const modes={现版:blue,实验:purple,规划:purple,现场:amber,人工:teal}
+function el(tag,attr={},par=svg,val=''){
+ const e=document.createElementNS(svg.namespaceURI,tag)
+ for(let k in attr)e.setAttribute(k,attr[k])
+ if(val)e.textContent=val
+ par.appendChild(e);return e
+}
+function rect(x,y,w,h,fill,stroke='none',r=14,g=svg){return el('rect',{x,y,width:w,height:h,rx:r,fill,stroke,'stroke-width':1.6},g)}
+function txt(x,y,v,size=19,color=ink,weight=400,align='middle',g=svg){
+ return el('text',{x,y,'font-size':size,fill:color,'font-weight':weight,'text-anchor':align},g,v)
+}
+const defs=el('defs')
+for(const c of [line,teal,amber,purple,blue]){
+ const head=el('marker',{id:'end'+c.slice(1),markerUnits:'userSpaceOnUse',markerWidth:14,markerHeight:14,refX:11,refY:6,orient:'auto'},defs)
+ el('path',{d:'M1 1L11 6 1 11',fill:'none',stroke:c,'stroke-width':2.6,'stroke-linejoin':'round'},head)
+}
+rect(0,0,1400,3080,'#ffffff','none',0)
+txt(67,57,'诊断与持续改进全流程',36,ink,700,'start')
+txt(67,99,'AgentDesk    /    功能基线 e95971d    ·    节点右上角标明当前能力',19,sub,400,'start')
+txt(1331,47,'现版  桌面功能      实验  离线示例      规划  待开发',18,sub,500,'end')
+txt(1331,83,'现场  对接环境      人工  工程师判断',18,sub,500,'end')
+function band(y,h,n,t,note,color=blue){
+ rect(60,y,1260,h,'#f6f9fd','#e0e9f4',20)
+ rect(85,y+21,6,26,color,'none',3)
+ txt(106,y+43,n+'    '+t,25,color,700,'start')
+ txt(1289,y+41,note,17,sub,400,'end')
+}
+band(135,407,'01','输入与受理','会话范围、发起人、设备与故障版本共同限定任务')
+band(562,410,'02','七源取证与本地初判','先核对 DEBUG 主链，再用同一请求的其他日志补证')
+band(992,715,'03','执行诊断与分级输出','本地先给可核对的线索，模型只在授权范围内补充判断')
+band(1727,510,'04','自动评测、人工确认与失败归因','原任务保留证据，按故障分组评估模型是否带来增益',purple)
+band(2257,723,'05','诊断进化、回归验证与策略更新','隔离副本先验证，审核后才影响后续任务',teal)
+const paths=el('g'),labels=el('g'),boxes=el('g')
+function edge(d,c=line,back=false,end=true){
+ const a={d,fill:'none',stroke:c,'stroke-width':back?2.4:2.2,'stroke-linejoin':'round','stroke-linecap':'round'}
+ if(back)a['stroke-dasharray']='8 6'
+ if(end)a['marker-end']='url(#end'+c.slice(1)+')'
+ el('path',a,paths)
+}
+function caption(x,y,t,c=line){
+ const w=Array.from(t).reduce((n,l)=>n+(l.charCodeAt(0)>255?17:10),16)
+ rect(x-w/2,y-14,w,27,'#f6f9fd','none',5,labels)
+ txt(x,y+6,t,17,c,600,'middle',labels)
+}
+function node(x,y,w,t,body,state='现版',tone='base',note='',decision=false){
+ const h=84,left=x-w/2,r=x+w/2,a=y-h/2,b=y+h/2
+ const g=el('g',{class:'item',role:'button',tabindex:'0','aria-label':state+' · '+t+'。'+body},boxes)
+ const [bg,bd,fg]=tones[tone]
+ const shape=decision?el('path',{d:'M'+(left+26)+' '+a+'H'+(r-26)+'L'+r+' '+y+'L'+(r-26)+' '+b+'H'+(left+26)+'L'+left+' '+y+'Z',fill:bg,stroke:bd,'stroke-width':1.8},g):rect(left,a,w,h,bg,bd,13,g)
+ shape.setAttribute('class','shape')
+ const margin=decision?36:17
+ txt(left+margin,y-6,t,21,fg,700,'start',g)
+ txt(left+margin,y+23,body,17,sub,400,'start',g)
+ txt(r-margin,y-7,state,15,modes[state],600,'end',g)
+ const open=()=>{const dialog=$('#info')
+ dialog.querySelector('h2').textContent=t
+ dialog.querySelector('small').textContent=state+'  /  '+body
+ dialog.querySelector('div').textContent=note||body
+ dialog.showModal()}
+ g.onclick=open;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}}
+ if(note)el('title',{},g,note)
+}
+const l=(y,...a)=>node(260,y,340,...a),m=(y,...a)=>node(690,y,400,...a),r=(y,...a)=>node(1120,y,340,...a)
+const down=(a,b,x=690,c=line)=>edge('M'+x+' '+(a+44)+'V'+(b-46),c)
+const left=(y,c=line)=>edge('M488 '+y+'H434',c),right=(y,c=line)=>edge('M892 '+y+'H946',c)
+function split(y,y2,c=line,z=(y+y2)/2){
+ edge('M690 '+(y+44)+'V'+z,c,false,false)
+ for(const x of [260,690,1120]) edge('M690 '+z+'H'+x+'V'+(y2-46),c)
+}
+function merge(y,y2,c=line){
+ const z=(y+y2)/2
+ edge('M260 '+(y+44)+'V'+z+'H1120V'+(y+44),c,false,false)
+ edge('M690 '+(y+44)+'V'+(y2-46),c)
+}
+l(246,'聊天触发','真实提及、求助文本、附件','现场','base','先核验平台身份、群和会话。轮询游标、编辑与撤回事件由现场适配器处理。纯文件按群规则判断，不能直接认定为故障。')
+m(246,'手动诊断','填写现象，上传日志或引用工作区文件','现版','core','不依赖聊天软件。仅有文本时可进入咨询或知识检索，缺少日志时不生成有日志支持的确定性结论。')
+r(246,'一键式日志包','解析器输出清单与分类日志','现场','base','现场解析器完成后生成 .agentdesk.json 清单。关联到聊天或手动请求，按 ready 或 partial 状态读取，文件本身不自动创建第二个任务。')
+merge(246,366)
+m(366,'是否受理新的诊断？','校验身份、意图、重复事件及输入版本','实验','core','判断是新故障、补充证据、查询、重复请求还是取消。相同事件只处理一次。完整轮询去重策略在回放实验台验证。',true)
+left(366);caption(460,344,'否')
+l(366,'不新建任务','L0 查询原任务，重复事件忽略','实验','base','没有权限时拒绝或静默处理。进度查询不占模型资源，取消请求按权限终止已有任务。')
+down(366,485);caption(714,425,'是')
+m(485,'材料是否足够？','创建任务，检查来源、完整性和可读性','实验','core','对必需的缺失证据发出一次合并追问。可选来源缺失需标明覆盖范围。无日志咨询可仅提供排查建议。',true)
+right(485,amber);caption(920,463,'否',amber)
+r(485,'等待补证','列出缺项，新增材料并入原故障','实验','warn','等待期间不占用模型槽。新材料按摘要去重，产生新输入版本再判断，重复上传不重跑。')
+edge('M1292 485H1342V366H894',amber,true)
+caption(1120,366,'补齐后重新判断',amber)
+edge('M690 529V630',blue,false,false);caption(718,550,'是',blue)
+const logs=[['DEBUG','请求与首错'],['文件系统','路径与权限'],['操作','变更动作'],['告警','告警先后'],['故障','故障码'],['黑匣子','故障前状态'],['运行','进程与重启']]
+edge('M175 630H1205',blue,false,false);edge('M175 751H1205',line,false,false)
+logs.forEach(([t,d],i)=>{
+ const x=175+i*171.67
+ edge('M'+x+' 630V650',blue)
+ rect(x-79,654,158,74,i<2?'#eaf2ff':'#ffffff',i<2?'#86aeeb':'#b4c9df',12,boxes)
+ txt(x,684,t,20,i<2?blue:ink,700,'middle',boxes)
+ txt(x,712,d,17,sub,400,'middle',boxes)
+ edge('M'+x+' 730V751',line,false,false)
+})
+edge('M690 751V772')
+m(818,'对齐跨源证据','设备、请求、校正时间、原文件及行号','现版','core','大日志分块回溯。排除其他设备与错请求，保留缺失时间、读取失败和截断提示。给证据编号，避免仅凭相近时间断言因果。')
+left(818);right(818)
+l(818,'历史知识检索 · RAG','检索相似现象，核对版本与反例','现版','base','关闭时不检索。仅观察时记录命中，不改变技能排名。参与诊断时将历史作为参考，不能覆盖本次证据。')
+r(818,'SKILL 与通用取证','按关键词和规则选择检查项','现版','base','知识开启时检索结果可参与排序。技能未命中时继续通用取证。规则命中本身不能证明根因。')
+down(818,924)
+edge('M260 862V924H486');edge('M1120 862V924H894')
+m(924,'本地初判','记录规则发现、证据编号和未确认项','现版','ok','启用快路径后，可在等待 Agent 时先展示初判。TTFI 从执行开始计到本地初判，另记排队和实际消息投递时间。')
+down(924,1100)
+m(1100,'是否需要模型复核？','综合冲突、证据缺口、授权与资源预算','实验','core','完整分级路由在实验台。桌面已有本地或 ACP 模式和任务并发限制。先记录推荐路线并和实际路线对照，再逐类启用。',true)
+left(1100);caption(459,1078,'否')
+l(1100,'本地完成或降级','L1 规则充分 · L2 知识辅助','实验','ok','只在本次证据充分且无冲突时做本地判断。无授权、预算不足时走 LOCAL，明确还有哪些检查未完成。')
+down(1100,1220);caption(718,1161,'是')
+m(1220,'ACP 复核','L3 精简证据推理 · L4 获准只读工具','实验','core','L3 与 L4 是建议路线。程序已有 ACP 提示及 MCP 会话配置。只向获准的模型发送必要脱敏材料，工具必须核对实际调用参数及结果。')
+r(1220,'SKILL 四种接入方式','提示注入、原生加载、MCP、编排','实验','base','01 提示注入适合基础 ACP。02 原生技能核对加载记录。03 用只读 MCP 取指定版本。04 本地执行必做步骤，再选前三种之一完成一次复核。')
+edge('M948 1220H894')
+r(1100,'知识与工具权限','技能读取和业务数据查询分开授权','现场','base','检查调用主体、工作区和允许的工具。记录工具调用 ID 和最小返回摘要。关闭未授权工具，不因配置成功而认定实际执行。')
+down(1100,1220,1120)
+down(1220,1340)
+m(1340,'回复和引用是否合规？','检查超时、假设格式及证据编号范围','现版','core','要求非空假设和 1 至 8 项有效证据引用。编号正确只证明能定位到原文，结论是否成立仍需要核验。',true)
+right(1340,amber);caption(919,1318,'否',amber)
+r(1340,'保留本地结果','离线、超时、工具失败或无效引用','现版','warn','不采纳无效引用。工具未返回证据时不得声称已验证，必要时补证。已取消的任务终止，不能继续对外投递。')
+down(1340,1460);caption(778,1400,'是 · 附待核假设')
+edge('M260 1144V1460H486',teal);caption(260,1286,'沿用本地证据',teal)
+edge('M1120 1384V1460H894',amber)
+m(1460,'生成诊断报告','结论、依据、缺失材料与下一步核查','现版','ok','保留任务 ID、技能、本地证据、模型假设和事件。建议将初判与模型增量分栏，避免合并文本掩盖错误归因。')
+split(1460,1602)
+l(1602,'对外简报','任务号、初步判断及下一步','现版','base','受控文案，不带日志原文、内部路径、设备标识和完整报告。手动任务不回传，私有或受限任务不走通用回传。')
+m(1602,'内部报告与任务归档','本机详情、证据定位、耗时和事件流','现版','core','在可信本机环境留存内部信息。评测从原始任务和受控快照取数，不从脱敏简报推测完整结论。')
+r(1602,'授权私信 · /detail','核验人员、会话、频道及任务权限','现场','base','程序提供私信文件接口。现场桥负责验证真实身份，投递前再次确认收件人及权限。拒绝时不得改发普通群。')
+down(1602,1845,690,purple)
+caption(690,1694,'归档后进入评测',purple)
+m(1845,'按任务自动评测','分别保存初判、模型假设与最终答复','规划','future','评测中心已有冻结输入、回放、人工标注和版本比较。单次在线自动评测及独立贡献报告仍是规划。预期原因不要混入模型输入。')
+left(1845,purple);right(1845,purple)
+l(1845,'效率与成本','排队、首判、总耗时、工具与 Token','现版','base','按任务看 TTFI、Agent 阶段及总耗时，批量比较 P50 与 P95。Token 依赖运行时上报，费用未知时不记为免费。')
+r(1845,'准确性与证据','原因匹配、必要证据、错设备与泄露','现版','base','现有冻结评测检查最终结论子串与必需证据。命中关键词不能证明因果正确，仍需对照结案依据。')
+merge(1845,1960,purple)
+m(1960,'人工能否确认根因？','对照修复验证、结案工单或负责人反馈','人工','core','对根因、直接原因、故障模块和现象分层核验。只给有独立依据的任务标注正确、错因或误报。',true)
+left(1960,amber);caption(461,1938,'否',amber)
+l(1960,'等待真实结论','暂不计入准确率，单列未复核数','人工','warn','保留效率和引用检查。工程师确认后回到原任务填补真值，不能把模型自己的结论作为正确答案。')
+edge('M260 2004V2020H462V1980H494',amber,true)
+caption(361,2020,'确认后',amber)
+down(1960,2076,690,purple);caption(721,2019,'是',purple)
+m(2076,'分析 Agent 的贡献','比较本地与最终判断，核查新增依据','规划','future','标记纠错、补强、重复、误导、未采纳或待核。用相同故障对比启用模型前后的正确率差与额外耗时。未运行模型时只评估本地流程。')
+right(2076,teal);caption(921,2053,'保留',teal)
+r(2076,'无须改动','保留有效案例，继续观察同类故障','规划','ok','正确且稳定时归档。后续复发或重开可重新评估。终验样本不回填训练库。')
+down(2076,2190,690,purple);caption(751,2134,'存在改进点',purple)
+m(2190,'提取失败原因','区分取证、检索、技能、模型与调度问题','人工','future','先找到第一个偏离预期的环节。证据不全时先修解析器，不能通过改变正确答案、删除反例或只改提示词来通过评测。')
+split(2190,2371,teal,2314)
+l(2371,'优化知识','提炼适用现象、已确认原因和边界','现版','ok','历史相似案例不足时创建知识候选。去除设备特有信息，保留必要条件和同码异因反例。')
+m(2371,'优化 SKILL','本地草稿或授权 ACP 复盘，人工修订','现版','ok','使用逐字来自证据的稳定特征，编写核验指引。候选阶段不直接生效，模型复盘不能修改人工真值。')
+r(2371,'修正解析与调用策略','校正时钟、设备关联、提示或预算','人工','base','解析、配置和策略变更单独在副本处理，逐次只改一项。不能通过知识或技能候选直接发布这些配置。')
+merge(2371,2491,teal)
+m(2491,'隔离对照通过？','新旧组件同集比较，正反例均要检查','现版','ok','知识和技能用 2 至 100 条独立样本，需全部符合标注且正确数严格提升。技能反例还需路由不变。其他配置由工程师另做专项测试。',true)
+left(2491,amber);caption(459,2468,'否',amber)
+l(2491,'驳回或修订候选','定位首个失败样本，保留原始标注','现版','warn','检查同码异因、已恢复的重试和错设备反例。已驳回的记录需要重新创建，编辑候选后必须重新评测。')
+edge('M88 2491H43V2190H486',amber,true);caption(250,2190,'修订后再验证',amber)
+down(2491,2611,690,teal);caption(728,2551,'是',teal)
+m(2611,'人工批准隔离试用','在独立工作区应用候选，锁定输入版本','人工','base','发布前服务端重算组件对照并核对版本。当前审批基于可信本机操作，独立身份审批需现场实现。拒绝时保留原版。')
+down(2611,2731,690,teal)
+m(2731,'完整回归是否通过？','冻结终验集，比较 V0 与 V1 的质量与耗时','人工','ok','使用独立故障样本，固定模型、并发和缓存条件，检查根因、误报、证据、简报权限、P95 与降级。现版需人工将终验与候选关联。',true)
+right(2731,amber);caption(919,2708,'否',amber)
+r(2731,'阻断推广并撤回','恢复原版，重跑失败用例并核对','人工','warn','只撤回对应候选，恢复配置或工作区副本。旧版本报告保留。任务完成后仍需用新任务验证恢复。')
+edge('M1120 2687V2670H702C701 2654 679 2654 678 2670H74V2514H86',amber,true)
+caption(265,2669,'回退后重新分析失败项',amber)
+down(2731,2851,690,teal);caption(728,2791,'是',teal)
+m(2851,'审核版本与适用范围','记录变更、输入摘要、证据及回退点','人工','ok','由现场负责人决定是否推广。组件通过不等于生产放行。旧任务不自动重算，不覆盖历史结论。')
+right(2851,teal)
+r(2851,'调整调度策略','按故障类型比较增益和额外等待','规划','future','先观察建议路线，确认没有重复任务或额外调用。按故障类型小范围验证并发和超时。发现退化时切回既有策略。')
+left(2851,teal)
+l(2851,'启用已审知识与技能','新版本用于后续故障，跟踪反馈','人工','ok','知识先仅观察，再按授权参与诊断。每次新诊断记录所用版本，以便发现误报时定向撤回。')
+edge('M88 2851H21V818H86',teal,true)
+edge('M1292 2851H1373V1047H919V1100H894',teal,true)
+for(const [x,y,t] of [[21,1520,'下一次任务 · 更新检索与技能'],[1373,1930,'下一次任务 · 应用已验证的分流策略']]){
+ const g=el('g',{transform:'translate('+x+' '+y+') rotate(-90)'},labels)
+ rect(-182,-14,364,28,'#ffffff','none',4,g)
+ txt(0,6,t,18,teal,600,'middle',g)
+}
+txt(690,2946,'持续观察实际反馈。发现关键退化时撤回对应版本，保留旧任务、评测报告和审计记录。',18,teal,600)
+for(const [x,c,n] of [[85,line,'执行与分支'],[365,purple,'质量评估'],[645,amber,'补证、降级与返工'],[1000,teal,'通过与版本反馈']]){
+ edge('M'+x+' 3031h55',c,c===amber||c===teal)
+ txt(x+70,3038,n,19,c,600,'start')
+}
+let zoom=1
+function size(z,anchor=true){
+ const scale=paper.scrollTop/Math.max(svg.getBoundingClientRect().width,1)
+ const center=(paper.scrollLeft+paper.clientWidth/2)/Math.max(svg.getBoundingClientRect().width,1)
+ zoom=Math.min(4,Math.max(1,z))
+ svg.style.width=zoom*100+'%'
+ if(anchor){paper.scrollTop=scale*svg.getBoundingClientRect().width;paper.scrollLeft=center*svg.getBoundingClientRect().width-paper.clientWidth/2}
+}
+function measure(){document.documentElement.style.setProperty('--toolbar',$('header').offsetHeight+'px')}
+new ResizeObserver(measure).observe($('header'));measure()
+size(Math.max(1,Math.min(3,1050/paper.clientWidth)),false)
+paper.scrollLeft=(paper.scrollWidth-paper.clientWidth)/2
+$('#plus').onclick=()=>size(zoom+.25)
+$('#minus').onclick=()=>size(zoom-.25)
+$('#fit').onclick=()=>size(1)
+$('#section').onchange=e=>{
+ const y=Number(e.target.value)
+ if(!y)size(1)
+ paper.scrollTop=Math.max(0,y-12)*svg.getBoundingClientRect().width/1400
+ paper.scrollLeft=(paper.scrollWidth-paper.clientWidth)/2
+}
+paper.onscroll=()=>{
+ const y=paper.scrollTop*1400/svg.getBoundingClientRect().width+18
+ const s=$('#section')
+ s.selectedIndex=[...s.options].filter(o=>Number(o.value)<=y).length-1
+}
+function standalone(){
+ const clone=svg.cloneNode(true)
+ clone.removeAttribute('style');clone.setAttribute('width',1400);clone.setAttribute('height',3080)
+ clone.setAttribute('role','img')
+ clone.querySelectorAll('.item').forEach(g=>{g.removeAttribute('tabindex');g.removeAttribute('role');g.removeAttribute('class')})
+ return new XMLSerializer().serializeToString(clone)
+}
+$('#save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([standalone()],{type:'image/svg+xml;charset=utf-8'}))
+ a.download='diagnosis-cycle.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+</script>
+</html>

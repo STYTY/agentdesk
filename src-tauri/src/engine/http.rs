@@ -160,6 +160,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/studio",post(studio))
         .route("/api/skills/reload", post(reload_skills))
         .route("/api/config", get(get_config).post(set_config))
+        .route("/api/workbench/conversation", post(workbench_conversation))
         .route("/api/workbench/state", get(workbench_state_get).post(workbench_state_save))
         .route("/api/workbench/knowledge", get(workbench_knowledge_list).post(workbench_knowledge_import))
         .route("/api/workbench/knowledge/{id}", delete(workbench_knowledge_delete))
@@ -212,6 +213,88 @@ async fn workbench_state_get(State(e): State<Arc<Engine>>) -> ApiResult<Json<Val
     Ok(Json(json!({ "ok": true, "state": state })))
 }
 
+static WORKBENCH_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Patch one thread without rewriting stale copies of the other workbench fields.
+async fn workbench_conversation(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let _writer = WORKBENCH_WRITER.lock().unwrap_or_else(|p| p.into_inner());
+    let mut doc = match e.db.kv_get(WORKBENCH_STATE_KEY) {
+        Some(raw) => serde_json::from_str::<Value>(&raw)
+            .map_err(|_| AppError::bad_request("原工作台记录损坏，未覆盖"))?,
+        None => json!({"agent":{"conversations":[],"activeId":"","caps":{}},
+            "cases":[],"routines":[],"candidates":[],"knowledgeDocs":[]}),
+    };
+    let id = body["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128)
+        .ok_or_else(|| AppError::bad_request("缺少会话编号"))?;
+    let threads = doc.get_mut("agent").and_then(|a| a.get_mut("conversations"))
+        .and_then(Value::as_array_mut).ok_or_else(|| AppError::bad_request("会话列表无效"))?;
+    let now = now_ms();
+    let op = body["op"].as_str().unwrap_or("");
+    let pos = threads.iter().position(|c| c["id"] == id);
+    let index = match (op, pos) {
+        ("new", None) | ("append", None) if id.starts_with("native-") => {
+            threads.insert(0, json!({"id":id,"title":"新会话","messages":[],"updatedAt":now}));
+            0
+        }
+        ("select" | "append", Some(i)) => i,
+        _ => return Err(AppError::conflict("会话已变化，请刷新")),
+    };
+    if op == "append" {
+        let question = body["question"].as_str().filter(|q| !q.trim().is_empty())
+            .ok_or_else(|| AppError::bad_request("缺少问题"))?;
+        let turn = body["turn"].as_str().filter(|s| workbench_case_valid_id(s))
+            .ok_or_else(|| AppError::bad_request("缺少消息编号"))?;
+        let thread = &mut threads[index];
+        let messages = thread.get_mut("messages").and_then(Value::as_array_mut)
+            .ok_or_else(|| AppError::bad_request("会话消息无效"))?;
+        if !messages.iter().any(|m| m["id"] == turn) {
+            let first = messages.is_empty();
+            let mut reply = json!({"id":format!("{turn}-reply"),"at":now,"role":"agent",
+                "capabilities":[],"citations":[],"summary":"","kind":"answer","title":"检索依据"});
+            if let Some(job_id) = body["job"].as_str() {
+                let job = e.db.job(job_id).ok_or_else(|| AppError::bad_request("关联任务不存在"))?;
+                reply["kind"] = json!("diagnosis");
+                reply["title"] = json!("诊断结论");
+                reply["realJobId"] = json!(job_id);
+                reply["realState"] = json!(job.state.as_str());
+                reply["realVerdict"] = json!(job.verdict);
+                if let Some(case) = workbench_cases_read(&e).iter().find(|c| c["realJobId"] == job_id) {
+                    reply["caseId"] = case["id"].clone();
+                }
+            } else {
+                reply["query"] = json!(question);
+                reply["summary"] = json!(body["summary"].as_str().unwrap_or(""));
+                if let Some(items) = body["citations"].as_array() {
+                    reply["citations"] = Value::Array(items.iter().take(4).map(|c| json!({
+                        "cat":if c["source"]=="code" {"code"} else {"knowledge"},
+                        "title":c["source"].as_str().unwrap_or("资料"),
+                        "path":c["path"].as_str().unwrap_or(""),
+                        "snippet":c["snippet"].as_str().unwrap_or("").chars().take(800).collect::<String>()
+                    })).collect());
+                }
+                reply["history"] = json!(body["history"].as_array().into_iter().flatten().take(5)
+                    .filter_map(|j| j["id"].as_str().filter(|id| id.starts_with("JOB-"))
+                        .map(|id| json!({"id":id,"question":j["question"].as_str().unwrap_or("").chars().take(120).collect::<String>(),"state":j["state"]})))
+                    .collect::<Vec<_>>());
+            }
+            messages.push(json!({"id":turn,"at":now,"role":"user","text":question,"files":[]}));
+            messages.push(reply);
+            if first { thread["title"] = json!(question.chars().take(28).collect::<String>()); }
+            thread["updatedAt"] = json!(now);
+        }
+    }
+    doc["agent"]["activeId"] = json!(id);
+    let raw = serde_json::to_string(&doc).map_err(|err| AppError::internal(err.to_string()))?;
+    if raw.len() > WORKBENCH_STATE_MAX_BYTES {
+        return Err(AppError::bad_request("工作台状态超过 1.5 MB，会话未写入"));
+    }
+    e.db.save_local(WORKBENCH_STATE_KEY, &raw).map_err(AppError::internal)?;
+    Ok(Json(json!({"ok":true,"agent":doc["agent"]})))
+}
+
 /// Persist the workbench's local UI state (conversations, local cases,
 /// inspection routines/candidates, imported Markdown copies).
 ///
@@ -235,6 +318,7 @@ async fn workbench_state_save(
             return Err(AppError::bad_request(format!("缺少或非法字段 {key}")));
         }
     }
+    let _writer = WORKBENCH_WRITER.lock().unwrap_or_else(|p| p.into_inner());
     let normalized = json!({
         "agent": agent,
         "cases": obj["cases"],
@@ -426,9 +510,44 @@ fn workbench_cases_read(e: &Engine) -> Vec<Value> {
 /// List the backend's canonical workbench problem records. A record created
 /// locally may carry a `realJobId` linking it to a real JOB; that link is
 /// unique across cases. `caseId`/`aliasId` remain available for old local IDs.
-async fn workbench_cases_list(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+async fn workbench_cases_list(State(e): State<Arc<Engine>>, Query(q): Query<HashMap<String,String>>) -> ApiResult<Json<Value>> {
     let cases = workbench_cases_read(&e);
-    Ok(Json(json!({ "ok": true, "cases": cases })))
+    let mut live = json!({});
+    if let Some(ids) = q.get("live") {
+        for id in ids.split(',').filter(|id| id.starts_with("JOB-") && workbench_case_valid_id(id)).take(20) {
+            if let Some(job) = e.db.job(id) {
+                live[id] = json!({"state":job.state.as_str(),"progress":job.progress,
+                    "verdict":job.verdict.as_deref().unwrap_or("").chars().take(800).collect::<String>()});
+            }
+        }
+    }
+    Ok(Json(json!({ "ok": true, "cases": cases, "live":live })))
+}
+
+static CASE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Native submissions must finish even when their window is closed. Leave
+// browser-owned cases and unrelated operator fields alone.
+pub(super) fn finish_native_case(e: &Engine, job: &super::model::Job) -> Result<(), AppError> {
+    let _writer = CASE_WRITER.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut cases = workbench_cases_read(e);
+    let Some(case) = cases.iter_mut().find(|c| {
+        c["realJobId"].as_str() == Some(job.id.as_str())
+            && c["id"].as_str().is_some_and(|id| id.starts_with("native-"))
+    }) else { return Ok(()) };
+    case["status"] = json!(if job.state.as_str() == "done" { "done" } else { "blocked" });
+    case["realState"] = json!(job.state.as_str());
+    case["updatedAt"] = json!(now_ms());
+    if let Some(verdict) = &job.verdict {
+        case["hypothesis"] = json!(verdict.chars().take(800).collect::<String>());
+    }
+    if serde_json::to_vec(&cases).map_err(|err| AppError::internal(err.to_string()))?.len() > WORKBENCH_CASES_MAX_BYTES {
+        // Preserve the terminal status first. Full evidence remains in the job.
+        if let Some(case) = cases.iter_mut().find(|c| c["realJobId"] == job.id) {
+            case.as_object_mut().unwrap().remove("hypothesis");
+        }
+    }
+    write_cases(e, &cases)
 }
 
 /// Upsert one canonical workbench case. When `realJobId` is present it must be
@@ -437,7 +556,7 @@ async fn workbench_cases_list(State(e): State<Arc<Engine>>) -> ApiResult<Json<Va
 fn workbench_case_store(e: &Engine, body: &Value) -> Result<Value, AppError> {
     // A read/modify/write of the shared JSON registry must be a single operation.
     // Both desktop clients can send several updates in the same debounce period.
-    static CASE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     let _writer = CASE_WRITER.lock().unwrap_or_else(|poison| poison.into_inner());
     let obj = body
         .as_object()
@@ -476,14 +595,18 @@ fn workbench_case_store(e: &Engine, body: &Value) -> Result<Value, AppError> {
         }
         cases.push(stored.clone());
     }
+    write_cases(e, &cases)?;
+    Ok(stored)
+}
+
+fn write_cases(e: &Engine, cases: &[Value]) -> Result<(), AppError> {
     let text = serde_json::to_string(&cases).map_err(|err| AppError::internal(err.to_string()))?;
     if text.len() > WORKBENCH_CASES_MAX_BYTES {
         return Err(AppError::bad_request("问题单数据超过 512 KB 上限"));
     }
     e.db
         .save_local(WORKBENCH_CASES_KEY, &text)
-        .map_err(AppError::internal)?;
-    Ok(stored)
+        .map_err(AppError::internal)
 }
 
 async fn workbench_case_upsert(
@@ -1536,21 +1659,23 @@ fn submit(e:Arc<Engine>,body:Value,manual:bool)->axum::response::Response{
             .collect();
         let conv=super::conversation::Conversation{key:msg.id.clone(),channel:msg.channel.clone(),author:Requester{id:"local".into(),name:"本机用户".into()},opened_at:msg.at,last_at:msg.at,messages:vec![msg]};
         let job=e.create_job(&conv,&super::rules::TriggerHit{kind:"manual".into(),rule_id:"local".into(),label:"手动诊断".into(),score:0});
-        let id=job.id.clone();e.dispatch(job,conv);
+        let id=job.id.clone();
         // Unified problem record: when the caller supplies its local case id,
         // register/refresh that canonical workbench case with this real JOB id
         // atomically enough (same request) so every real diagnostic submission
         // is visible in /api/workbench/cases without a second client round-trip.
+        let mut linked = false;
         if !client_case_id.is_empty() && workbench_case_valid_id(&client_case_id) {
-            let _ = workbench_case_store(&e, &json!({
+            linked = workbench_case_store(&e, &json!({
                 "id": client_case_id,
                 "title": case_title,
                 "status": "running",
                 "source": "手动诊断",
                 "realJobId": id,
-            }));
+            })).is_ok();
         }
-        return json_ok(json!({"id":id})).into_response()
+        e.dispatch(job, conv);
+        return json_ok(json!({"id":id,"caseLinked":linked})).into_response()
     }
     // Simulated chat carries caller-supplied identity, never administrative authority.
     if let Some(cmd)=super::commands::parse(&e.config().command_prefix,&msg.text){

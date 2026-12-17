@@ -1,6 +1,6 @@
 # SKILL、慢 Agent 与 MCP
 
-**SKILL 与 ACP**　先看[四种接入方式分析](skill-acp-integration.md)和[异地 Agent 操作单](skill-acp-handoff.md)。关闭应用后在根目录执行 `node examples/skill-acp/run.mjs all`，按[Demo 说明](../examples/skill-acp/README.md)区分离线验证与真实模型验证。
+**SKILL 与 ACP**　先看[四种接入方式分析](integration/skill-acp-integration.md)和[异地 Agent 操作单](integration/skill-acp-handoff.md)。关闭应用后在根目录执行 `node examples/skill-acp/run.mjs all`，按[Demo 说明](../examples/skill-acp/README.md)区分离线验证与真实模型验证。
 
 1. 在「诊断技能」新建稳定 ID，填适用范围、匹配关键词和提示词。每个步骤定义 ID、标题、正则、级别、命中消息。分别贴一段目标日志和一段正常日志试跑，正例有命中且反例无命中再「保存并应用」。试跑仅测试规则，另建实际任务验证路由。关闭技能后再次诊断验证降级。工作区覆盖项保存在 SQLite，优先于随包技能。
 2. 本地先并行提取多源候选，选用 SKILL 做确定性检查；未命中仍展示通用证据。慢模型场景可启用 fastPath，在 ACP 完成前看初判。一次复核请求包含 DEBUG 主链、关联编号及可用上下文。文件扫描可并行，模型复核按任务调用，避免每类文件重复呼叫模型。

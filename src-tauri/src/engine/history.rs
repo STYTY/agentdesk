@@ -1,6 +1,6 @@
 //! 历史诊断库：把"现象 → 结论"的历史记录变成可检索的先验。
 //!
-//! 设计边界（见 docs/analysis-skill-routing-history.md）：
+//! 设计边界（见 docs/archive/analysis-skill-routing-history.md）：
 //! - 只做检索与打分，**不产出结论**；
 //! - 先验只能加权技能路由，不能越过规则证据；
 //! - 语料是弱监督：缺失的分类可以没有，召回只依赖现象/结论文本。

@@ -1,0 +1,496 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 3080" role="img" aria-label="AgentDesk 从问题受理到诊断、评测和策略反馈的完整流程" width="1400" height="3080">
+<title>AgentDesk 诊断与持续改进全流程</title>
+<desc>沿中线向下读。两侧为例外和查询分支。绿色回路应用于下一次任务，橙色虚线表示补证和返工。</desc>
+<style>
+text{font-family:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+.item{cursor:pointer}
+.item:hover .shape,.item:focus-visible .shape{stroke-width:3.6}
+</style>
+<defs>
+<marker id="end526f91" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto">
+<path d="M1 1L11 6 1 11" fill="none" stroke="#526f91" stroke-width="2.6" stroke-linejoin="round"/>
+</marker>
+<marker id="end087766" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto">
+<path d="M1 1L11 6 1 11" fill="none" stroke="#087766" stroke-width="2.6" stroke-linejoin="round"/>
+</marker>
+<marker id="enda45611" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto">
+<path d="M1 1L11 6 1 11" fill="none" stroke="#a45611" stroke-width="2.6" stroke-linejoin="round"/>
+</marker>
+<marker id="end7148a6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto">
+<path d="M1 1L11 6 1 11" fill="none" stroke="#7148a6" stroke-width="2.6" stroke-linejoin="round"/>
+</marker>
+<marker id="end235dc1" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto">
+<path d="M1 1L11 6 1 11" fill="none" stroke="#235dc1" stroke-width="2.6" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="1400" height="3080" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<text x="67" y="57" font-size="36" fill="#172f4b" font-weight="700" text-anchor="start">诊断与持续改进全流程</text>
+<text x="67" y="99" font-size="19" fill="#455e79" font-weight="400" text-anchor="start">AgentDesk    /    功能基线 e95971d    ·    节点右上角标明当前能力</text>
+<text x="1331" y="47" font-size="18" fill="#455e79" font-weight="500" text-anchor="end">现版  桌面功能      实验  离线示例      规划  待开发</text>
+<text x="1331" y="83" font-size="18" fill="#455e79" font-weight="500" text-anchor="end">现场  对接环境      人工  工程师判断</text>
+<rect x="60" y="135" width="1260" height="407" rx="20" fill="#f6f9fd" stroke="#e0e9f4" stroke-width="1.6"/>
+<rect x="85" y="156" width="6" height="26" rx="3" fill="#235dc1" stroke="none" stroke-width="1.6"/>
+<text x="106" y="178" font-size="25" fill="#235dc1" font-weight="700" text-anchor="start">01    输入与受理</text>
+<text x="1289" y="176" font-size="17" fill="#455e79" font-weight="400" text-anchor="end">会话范围、发起人、设备与故障版本共同限定任务</text>
+<rect x="60" y="562" width="1260" height="410" rx="20" fill="#f6f9fd" stroke="#e0e9f4" stroke-width="1.6"/>
+<rect x="85" y="583" width="6" height="26" rx="3" fill="#235dc1" stroke="none" stroke-width="1.6"/>
+<text x="106" y="605" font-size="25" fill="#235dc1" font-weight="700" text-anchor="start">02    七源取证与本地初判</text>
+<text x="1289" y="603" font-size="17" fill="#455e79" font-weight="400" text-anchor="end">先核对 DEBUG 主链，再用同一请求的其他日志补证</text>
+<rect x="60" y="992" width="1260" height="715" rx="20" fill="#f6f9fd" stroke="#e0e9f4" stroke-width="1.6"/>
+<rect x="85" y="1013" width="6" height="26" rx="3" fill="#235dc1" stroke="none" stroke-width="1.6"/>
+<text x="106" y="1035" font-size="25" fill="#235dc1" font-weight="700" text-anchor="start">03    执行诊断与分级输出</text>
+<text x="1289" y="1033" font-size="17" fill="#455e79" font-weight="400" text-anchor="end">本地先给可核对的线索，模型只在授权范围内补充判断</text>
+<rect x="60" y="1727" width="1260" height="510" rx="20" fill="#f6f9fd" stroke="#e0e9f4" stroke-width="1.6"/>
+<rect x="85" y="1748" width="6" height="26" rx="3" fill="#7148a6" stroke="none" stroke-width="1.6"/>
+<text x="106" y="1770" font-size="25" fill="#7148a6" font-weight="700" text-anchor="start">04    自动评测、人工确认与失败归因</text>
+<text x="1289" y="1768" font-size="17" fill="#455e79" font-weight="400" text-anchor="end">原任务保留证据，按故障分组评估模型是否带来增益</text>
+<rect x="60" y="2257" width="1260" height="723" rx="20" fill="#f6f9fd" stroke="#e0e9f4" stroke-width="1.6"/>
+<rect x="85" y="2278" width="6" height="26" rx="3" fill="#087766" stroke="none" stroke-width="1.6"/>
+<text x="106" y="2300" font-size="25" fill="#087766" font-weight="700" text-anchor="start">05    诊断进化、回归验证与策略更新</text>
+<text x="1289" y="2298" font-size="17" fill="#455e79" font-weight="400" text-anchor="end">隔离副本先验证，审核后才影响后续任务</text>
+<g>
+<path d="M260 290V306H1120V290" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 290V320" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M488 366H434" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 410V439" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M892 485H946" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M1292 485H1342V366H894" fill="none" stroke="#a45611" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#enda45611)"/>
+<path d="M690 529V630" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M175 630H1205" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M175 751H1205" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M175 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M175 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M346.66999999999996 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M346.66999999999996 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M518.3399999999999 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M518.3399999999999 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690.01 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M690.01 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M861.68 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M861.68 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1033.35 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M1033.35 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1205.02 630V650" fill="none" stroke="#235dc1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end235dc1)"/>
+<path d="M1205.02 730V751" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 751V772" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M488 818H434" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M892 818H946" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 862V878" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M260 862V924H486" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M1120 862V924H894" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 968V1054" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M488 1100H434" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 1144V1174" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M948 1220H894" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M1120 1144V1174" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 1264V1294" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M892 1340H946" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M690 1384V1414" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M260 1144V1460H486" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M1120 1384V1460H894" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M690 1504V1531" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 1531H260V1556" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 1531H690V1556" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 1531H1120V1556" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M690 1646V1799" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M488 1845H434" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M892 1845H946" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M260 1889V1902.5H1120V1889" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 1889V1914" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M488 1960H434" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M260 2004V2020H462V1980H494" fill="none" stroke="#a45611" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#enda45611)"/>
+<path d="M690 2004V2030" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M892 2076H946" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M690 2120V2144" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M690 2234V2314" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 2314H260V2325" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M690 2314H690V2325" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M690 2314H1120V2325" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M260 2415V2431H1120V2415" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690 2415V2445" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M488 2491H434" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M88 2491H43V2190H486" fill="none" stroke="#a45611" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#enda45611)"/>
+<path d="M690 2535V2565" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M690 2655V2685" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M892 2731H946" fill="none" stroke="#a45611" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#enda45611)"/>
+<path d="M1120 2687V2670H702C701 2654 679 2654 678 2670H74V2514H86" fill="none" stroke="#a45611" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#enda45611)"/>
+<path d="M690 2775V2805" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M892 2851H946" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M488 2851H434" fill="none" stroke="#087766" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end087766)"/>
+<path d="M88 2851H21V818H86" fill="none" stroke="#087766" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#end087766)"/>
+<path d="M1292 2851H1373V1047H919V1100H894" fill="none" stroke="#087766" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#end087766)"/>
+<path d="M85 3031h55" fill="none" stroke="#526f91" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end526f91)"/>
+<path d="M365 3031h55" fill="none" stroke="#7148a6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#end7148a6)"/>
+<path d="M645 3031h55" fill="none" stroke="#a45611" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#enda45611)"/>
+<path d="M1000 3031h55" fill="none" stroke="#087766" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#end087766)"/>
+</g>
+<g>
+<rect x="443.5" y="330" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="460" y="350" font-size="17" fill="#526f91" font-weight="600" text-anchor="middle">否</text>
+<rect x="697.5" y="411" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="714" y="431" font-size="17" fill="#526f91" font-weight="600" text-anchor="middle">是</text>
+<rect x="903.5" y="449" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="920" y="469" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">否</text>
+<rect x="1052.5" y="352" width="135" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="1120" y="372" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">补齐后重新判断</text>
+<rect x="701.5" y="536" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="718" y="556" font-size="17" fill="#235dc1" font-weight="600" text-anchor="middle">是</text>
+<rect x="442.5" y="1064" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="459" y="1084" font-size="17" fill="#526f91" font-weight="600" text-anchor="middle">否</text>
+<rect x="701.5" y="1147" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="718" y="1167" font-size="17" fill="#526f91" font-weight="600" text-anchor="middle">是</text>
+<rect x="902.5" y="1304" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="919" y="1324" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">否</text>
+<rect x="704" y="1386" width="148" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="778" y="1406" font-size="17" fill="#526f91" font-weight="600" text-anchor="middle">是 · 附待核假设</text>
+<rect x="201" y="1272" width="118" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="260" y="1292" font-size="17" fill="#087766" font-weight="600" text-anchor="middle">沿用本地证据</text>
+<rect x="622.5" y="1680" width="135" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="690" y="1700" font-size="17" fill="#7148a6" font-weight="600" text-anchor="middle">归档后进入评测</text>
+<rect x="444.5" y="1924" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="461" y="1944" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">否</text>
+<rect x="327.5" y="2006" width="67" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="361" y="2026" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">确认后</text>
+<rect x="704.5" y="2005" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="721" y="2025" font-size="17" fill="#7148a6" font-weight="600" text-anchor="middle">是</text>
+<rect x="896" y="2039" width="50" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="921" y="2059" font-size="17" fill="#087766" font-weight="600" text-anchor="middle">保留</text>
+<rect x="700.5" y="2120" width="101" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="751" y="2140" font-size="17" fill="#7148a6" font-weight="600" text-anchor="middle">存在改进点</text>
+<rect x="442.5" y="2454" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="459" y="2474" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">否</text>
+<rect x="191" y="2176" width="118" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="250" y="2196" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">修订后再验证</text>
+<rect x="711.5" y="2537" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="728" y="2557" font-size="17" fill="#087766" font-weight="600" text-anchor="middle">是</text>
+<rect x="902.5" y="2694" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="919" y="2714" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">否</text>
+<rect x="172" y="2655" width="186" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="265" y="2675" font-size="17" fill="#a45611" font-weight="600" text-anchor="middle">回退后重新分析失败项</text>
+<rect x="711.5" y="2777" width="33" height="27" rx="5" fill="#f6f9fd" stroke="none" stroke-width="1.6"/>
+<text x="728" y="2797" font-size="17" fill="#087766" font-weight="600" text-anchor="middle">是</text>
+<g transform="translate(21 1520) rotate(-90)">
+<rect x="-182" y="-14" width="364" height="28" rx="4" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<text x="0" y="6" font-size="18" fill="#087766" font-weight="600" text-anchor="middle">下一次任务 · 更新检索与技能</text>
+</g>
+<g transform="translate(1373 1930) rotate(-90)">
+<rect x="-182" y="-14" width="364" height="28" rx="4" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<text x="0" y="6" font-size="18" fill="#087766" font-weight="600" text-anchor="middle">下一次任务 · 应用已验证的分流策略</text>
+</g>
+</g>
+<g>
+<g aria-label="现场 · 聊天触发。真实提及、求助文本、附件">
+<rect x="90" y="204" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="107" y="240" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">聊天触发</text>
+<text x="107" y="269" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">真实提及、求助文本、附件</text>
+<text x="413" y="239" font-size="15" fill="#a45611" font-weight="600" text-anchor="end">现场</text>
+<title>先核验平台身份、群和会话。轮询游标、编辑与撤回事件由现场适配器处理。纯文件按群规则判断，不能直接认定为故障。</title>
+</g>
+<g aria-label="现版 · 手动诊断。填写现象，上传日志或引用工作区文件">
+<rect x="490" y="204" width="400" height="84" rx="13" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.6" class="shape"/>
+<text x="507" y="240" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">手动诊断</text>
+<text x="507" y="269" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">填写现象，上传日志或引用工作区文件</text>
+<text x="873" y="239" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>不依赖聊天软件。仅有文本时可进入咨询或知识检索，缺少日志时不生成有日志支持的确定性结论。</title>
+</g>
+<g aria-label="现场 · 一键式日志包。解析器输出清单与分类日志">
+<rect x="950" y="204" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="240" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">一键式日志包</text>
+<text x="967" y="269" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">解析器输出清单与分类日志</text>
+<text x="1273" y="239" font-size="15" fill="#a45611" font-weight="600" text-anchor="end">现场</text>
+<title>现场解析器完成后生成 .agentdesk.json 清单。关联到聊天或手动请求，按 ready 或 partial 状态读取，文件本身不自动创建第二个任务。</title>
+</g>
+<g aria-label="实验 · 是否受理新的诊断？。校验身份、意图、重复事件及输入版本">
+<path d="M516 324H864L890 366L864 408H516L490 366Z" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.8" class="shape"/>
+<text x="526" y="360" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">是否受理新的诊断？</text>
+<text x="526" y="389" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">校验身份、意图、重复事件及输入版本</text>
+<text x="854" y="359" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>判断是新故障、补充证据、查询、重复请求还是取消。相同事件只处理一次。完整轮询去重策略在回放实验台验证。</title>
+</g>
+<g aria-label="实验 · 不新建任务。L0 查询原任务，重复事件忽略">
+<rect x="90" y="324" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="107" y="360" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">不新建任务</text>
+<text x="107" y="389" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">L0 查询原任务，重复事件忽略</text>
+<text x="413" y="359" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>没有权限时拒绝或静默处理。进度查询不占模型资源，取消请求按权限终止已有任务。</title>
+</g>
+<g aria-label="实验 · 材料是否足够？。创建任务，检查来源、完整性和可读性">
+<path d="M516 443H864L890 485L864 527H516L490 485Z" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.8" class="shape"/>
+<text x="526" y="479" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">材料是否足够？</text>
+<text x="526" y="508" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">创建任务，检查来源、完整性和可读性</text>
+<text x="854" y="478" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>对必需的缺失证据发出一次合并追问。可选来源缺失需标明覆盖范围。无日志咨询可仅提供排查建议。</title>
+</g>
+<g aria-label="实验 · 等待补证。列出缺项，新增材料并入原故障">
+<rect x="950" y="443" width="340" height="84" rx="13" fill="#fff5e8" stroke="#ebb579" stroke-width="1.6" class="shape"/>
+<text x="967" y="479" font-size="21" fill="#924608" font-weight="700" text-anchor="start">等待补证</text>
+<text x="967" y="508" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">列出缺项，新增材料并入原故障</text>
+<text x="1273" y="478" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>等待期间不占用模型槽。新材料按摘要去重，产生新输入版本再判断，重复上传不重跑。</title>
+</g>
+<rect x="96" y="654" width="158" height="74" rx="12" fill="#eaf2ff" stroke="#86aeeb" stroke-width="1.6"/>
+<text x="175" y="684" font-size="20" fill="#235dc1" font-weight="700" text-anchor="middle">DEBUG</text>
+<text x="175" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">请求与首错</text>
+<rect x="267.66999999999996" y="654" width="158" height="74" rx="12" fill="#eaf2ff" stroke="#86aeeb" stroke-width="1.6"/>
+<text x="346.66999999999996" y="684" font-size="20" fill="#235dc1" font-weight="700" text-anchor="middle">文件系统</text>
+<text x="346.66999999999996" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">路径与权限</text>
+<rect x="439.3399999999999" y="654" width="158" height="74" rx="12" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6"/>
+<text x="518.3399999999999" y="684" font-size="20" fill="#172f4b" font-weight="700" text-anchor="middle">操作</text>
+<text x="518.3399999999999" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">变更动作</text>
+<rect x="611.01" y="654" width="158" height="74" rx="12" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6"/>
+<text x="690.01" y="684" font-size="20" fill="#172f4b" font-weight="700" text-anchor="middle">告警</text>
+<text x="690.01" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">告警先后</text>
+<rect x="782.68" y="654" width="158" height="74" rx="12" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6"/>
+<text x="861.68" y="684" font-size="20" fill="#172f4b" font-weight="700" text-anchor="middle">故障</text>
+<text x="861.68" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">故障码</text>
+<rect x="954.3499999999999" y="654" width="158" height="74" rx="12" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6"/>
+<text x="1033.35" y="684" font-size="20" fill="#172f4b" font-weight="700" text-anchor="middle">黑匣子</text>
+<text x="1033.35" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">故障前状态</text>
+<rect x="1126.02" y="654" width="158" height="74" rx="12" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6"/>
+<text x="1205.02" y="684" font-size="20" fill="#172f4b" font-weight="700" text-anchor="middle">运行</text>
+<text x="1205.02" y="712" font-size="17" fill="#455e79" font-weight="400" text-anchor="middle">进程与重启</text>
+<g aria-label="现版 · 对齐跨源证据。设备、请求、校正时间、原文件及行号">
+<rect x="490" y="776" width="400" height="84" rx="13" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.6" class="shape"/>
+<text x="507" y="812" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">对齐跨源证据</text>
+<text x="507" y="841" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">设备、请求、校正时间、原文件及行号</text>
+<text x="873" y="811" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>大日志分块回溯。排除其他设备与错请求，保留缺失时间、读取失败和截断提示。给证据编号，避免仅凭相近时间断言因果。</title>
+</g>
+<g aria-label="现版 · 历史知识检索 · RAG。检索相似现象，核对版本与反例">
+<rect x="90" y="776" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="107" y="812" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">历史知识检索 · RAG</text>
+<text x="107" y="841" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">检索相似现象，核对版本与反例</text>
+<text x="413" y="811" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>关闭时不检索。仅观察时记录命中，不改变技能排名。参与诊断时将历史作为参考，不能覆盖本次证据。</title>
+</g>
+<g aria-label="现版 · SKILL 与通用取证。按关键词和规则选择检查项">
+<rect x="950" y="776" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="812" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">SKILL 与通用取证</text>
+<text x="967" y="841" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">按关键词和规则选择检查项</text>
+<text x="1273" y="811" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>知识开启时检索结果可参与排序。技能未命中时继续通用取证。规则命中本身不能证明根因。</title>
+</g>
+<g aria-label="现版 · 本地初判。记录规则发现、证据编号和未确认项">
+<rect x="490" y="882" width="400" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="507" y="918" font-size="21" fill="#087766" font-weight="700" text-anchor="start">本地初判</text>
+<text x="507" y="947" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">记录规则发现、证据编号和未确认项</text>
+<text x="873" y="917" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>启用快路径后，可在等待 Agent 时先展示初判。TTFI 从执行开始计到本地初判，另记排队和实际消息投递时间。</title>
+</g>
+<g aria-label="实验 · 是否需要模型复核？。综合冲突、证据缺口、授权与资源预算">
+<path d="M516 1058H864L890 1100L864 1142H516L490 1100Z" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.8" class="shape"/>
+<text x="526" y="1094" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">是否需要模型复核？</text>
+<text x="526" y="1123" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">综合冲突、证据缺口、授权与资源预算</text>
+<text x="854" y="1093" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>完整分级路由在实验台。桌面已有本地或 ACP 模式和任务并发限制。先记录推荐路线并和实际路线对照，再逐类启用。</title>
+</g>
+<g aria-label="实验 · 本地完成或降级。L1 规则充分 · L2 知识辅助">
+<rect x="90" y="1058" width="340" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="107" y="1094" font-size="21" fill="#087766" font-weight="700" text-anchor="start">本地完成或降级</text>
+<text x="107" y="1123" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">L1 规则充分 · L2 知识辅助</text>
+<text x="413" y="1093" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>只在本次证据充分且无冲突时做本地判断。无授权、预算不足时走 LOCAL，明确还有哪些检查未完成。</title>
+</g>
+<g aria-label="实验 · ACP 复核。L3 精简证据推理 · L4 获准只读工具">
+<rect x="490" y="1178" width="400" height="84" rx="13" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.6" class="shape"/>
+<text x="507" y="1214" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">ACP 复核</text>
+<text x="507" y="1243" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">L3 精简证据推理 · L4 获准只读工具</text>
+<text x="873" y="1213" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>L3 与 L4 是建议路线。程序已有 ACP 提示及 MCP 会话配置。只向获准的模型发送必要脱敏材料，工具必须核对实际调用参数及结果。</title>
+</g>
+<g aria-label="实验 · SKILL 四种接入方式。提示注入、原生加载、MCP、编排">
+<rect x="950" y="1178" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="1214" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">SKILL 四种接入方式</text>
+<text x="967" y="1243" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">提示注入、原生加载、MCP、编排</text>
+<text x="1273" y="1213" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">实验</text>
+<title>01 提示注入适合基础 ACP。02 原生技能核对加载记录。03 用只读 MCP 取指定版本。04 本地执行必做步骤，再选前三种之一完成一次复核。</title>
+</g>
+<g aria-label="现场 · 知识与工具权限。技能读取和业务数据查询分开授权">
+<rect x="950" y="1058" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="1094" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">知识与工具权限</text>
+<text x="967" y="1123" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">技能读取和业务数据查询分开授权</text>
+<text x="1273" y="1093" font-size="15" fill="#a45611" font-weight="600" text-anchor="end">现场</text>
+<title>检查调用主体、工作区和允许的工具。记录工具调用 ID 和最小返回摘要。关闭未授权工具，不因配置成功而认定实际执行。</title>
+</g>
+<g aria-label="现版 · 回复和引用是否合规？。检查超时、假设格式及证据编号范围">
+<path d="M516 1298H864L890 1340L864 1382H516L490 1340Z" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.8" class="shape"/>
+<text x="526" y="1334" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">回复和引用是否合规？</text>
+<text x="526" y="1363" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">检查超时、假设格式及证据编号范围</text>
+<text x="854" y="1333" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>要求非空假设和 1 至 8 项有效证据引用。编号正确只证明能定位到原文，结论是否成立仍需要核验。</title>
+</g>
+<g aria-label="现版 · 保留本地结果。离线、超时、工具失败或无效引用">
+<rect x="950" y="1298" width="340" height="84" rx="13" fill="#fff5e8" stroke="#ebb579" stroke-width="1.6" class="shape"/>
+<text x="967" y="1334" font-size="21" fill="#924608" font-weight="700" text-anchor="start">保留本地结果</text>
+<text x="967" y="1363" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">离线、超时、工具失败或无效引用</text>
+<text x="1273" y="1333" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>不采纳无效引用。工具未返回证据时不得声称已验证，必要时补证。已取消的任务终止，不能继续对外投递。</title>
+</g>
+<g aria-label="现版 · 生成诊断报告。结论、依据、缺失材料与下一步核查">
+<rect x="490" y="1418" width="400" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="507" y="1454" font-size="21" fill="#087766" font-weight="700" text-anchor="start">生成诊断报告</text>
+<text x="507" y="1483" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">结论、依据、缺失材料与下一步核查</text>
+<text x="873" y="1453" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>保留任务 ID、技能、本地证据、模型假设和事件。建议将初判与模型增量分栏，避免合并文本掩盖错误归因。</title>
+</g>
+<g aria-label="现版 · 对外简报。任务号、初步判断及下一步">
+<rect x="90" y="1560" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="107" y="1596" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">对外简报</text>
+<text x="107" y="1625" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">任务号、初步判断及下一步</text>
+<text x="413" y="1595" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>受控文案，不带日志原文、内部路径、设备标识和完整报告。手动任务不回传，私有或受限任务不走通用回传。</title>
+</g>
+<g aria-label="现版 · 内部报告与任务归档。本机详情、证据定位、耗时和事件流">
+<rect x="490" y="1560" width="400" height="84" rx="13" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.6" class="shape"/>
+<text x="507" y="1596" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">内部报告与任务归档</text>
+<text x="507" y="1625" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">本机详情、证据定位、耗时和事件流</text>
+<text x="873" y="1595" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>在可信本机环境留存内部信息。评测从原始任务和受控快照取数，不从脱敏简报推测完整结论。</title>
+</g>
+<g aria-label="现场 · 授权私信 · /detail。核验人员、会话、频道及任务权限">
+<rect x="950" y="1560" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="1596" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">授权私信 · /detail</text>
+<text x="967" y="1625" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">核验人员、会话、频道及任务权限</text>
+<text x="1273" y="1595" font-size="15" fill="#a45611" font-weight="600" text-anchor="end">现场</text>
+<title>程序提供私信文件接口。现场桥负责验证真实身份，投递前再次确认收件人及权限。拒绝时不得改发普通群。</title>
+</g>
+<g aria-label="规划 · 按任务自动评测。分别保存初判、模型假设与最终答复">
+<rect x="490" y="1803" width="400" height="84" rx="13" fill="#f4efff" stroke="#b598df" stroke-width="1.6" class="shape"/>
+<text x="507" y="1839" font-size="21" fill="#653b9b" font-weight="700" text-anchor="start">按任务自动评测</text>
+<text x="507" y="1868" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">分别保存初判、模型假设与最终答复</text>
+<text x="873" y="1838" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">规划</text>
+<title>评测中心已有冻结输入、回放、人工标注和版本比较。单次在线自动评测及独立贡献报告仍是规划。预期原因不要混入模型输入。</title>
+</g>
+<g aria-label="现版 · 效率与成本。排队、首判、总耗时、工具与 Token">
+<rect x="90" y="1803" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="107" y="1839" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">效率与成本</text>
+<text x="107" y="1868" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">排队、首判、总耗时、工具与 Token</text>
+<text x="413" y="1838" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>按任务看 TTFI、Agent 阶段及总耗时，批量比较 P50 与 P95。Token 依赖运行时上报，费用未知时不记为免费。</title>
+</g>
+<g aria-label="现版 · 准确性与证据。原因匹配、必要证据、错设备与泄露">
+<rect x="950" y="1803" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="1839" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">准确性与证据</text>
+<text x="967" y="1868" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">原因匹配、必要证据、错设备与泄露</text>
+<text x="1273" y="1838" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>现有冻结评测检查最终结论子串与必需证据。命中关键词不能证明因果正确，仍需对照结案依据。</title>
+</g>
+<g aria-label="人工 · 人工能否确认根因？。对照修复验证、结案工单或负责人反馈">
+<path d="M516 1918H864L890 1960L864 2002H516L490 1960Z" fill="#eaf2ff" stroke="#76a2ec" stroke-width="1.8" class="shape"/>
+<text x="526" y="1954" font-size="21" fill="#17489c" font-weight="700" text-anchor="start">人工能否确认根因？</text>
+<text x="526" y="1983" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">对照修复验证、结案工单或负责人反馈</text>
+<text x="854" y="1953" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>对根因、直接原因、故障模块和现象分层核验。只给有独立依据的任务标注正确、错因或误报。</title>
+</g>
+<g aria-label="人工 · 等待真实结论。暂不计入准确率，单列未复核数">
+<rect x="90" y="1918" width="340" height="84" rx="13" fill="#fff5e8" stroke="#ebb579" stroke-width="1.6" class="shape"/>
+<text x="107" y="1954" font-size="21" fill="#924608" font-weight="700" text-anchor="start">等待真实结论</text>
+<text x="107" y="1983" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">暂不计入准确率，单列未复核数</text>
+<text x="413" y="1953" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>保留效率和引用检查。工程师确认后回到原任务填补真值，不能把模型自己的结论作为正确答案。</title>
+</g>
+<g aria-label="规划 · 分析 Agent 的贡献。比较本地与最终判断，核查新增依据">
+<rect x="490" y="2034" width="400" height="84" rx="13" fill="#f4efff" stroke="#b598df" stroke-width="1.6" class="shape"/>
+<text x="507" y="2070" font-size="21" fill="#653b9b" font-weight="700" text-anchor="start">分析 Agent 的贡献</text>
+<text x="507" y="2099" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">比较本地与最终判断，核查新增依据</text>
+<text x="873" y="2069" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">规划</text>
+<title>标记纠错、补强、重复、误导、未采纳或待核。用相同故障对比启用模型前后的正确率差与额外耗时。未运行模型时只评估本地流程。</title>
+</g>
+<g aria-label="规划 · 无须改动。保留有效案例，继续观察同类故障">
+<rect x="950" y="2034" width="340" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="967" y="2070" font-size="21" fill="#087766" font-weight="700" text-anchor="start">无须改动</text>
+<text x="967" y="2099" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">保留有效案例，继续观察同类故障</text>
+<text x="1273" y="2069" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">规划</text>
+<title>正确且稳定时归档。后续复发或重开可重新评估。终验样本不回填训练库。</title>
+</g>
+<g aria-label="人工 · 提取失败原因。区分取证、检索、技能、模型与调度问题">
+<rect x="490" y="2148" width="400" height="84" rx="13" fill="#f4efff" stroke="#b598df" stroke-width="1.6" class="shape"/>
+<text x="507" y="2184" font-size="21" fill="#653b9b" font-weight="700" text-anchor="start">提取失败原因</text>
+<text x="507" y="2213" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">区分取证、检索、技能、模型与调度问题</text>
+<text x="873" y="2183" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>先找到第一个偏离预期的环节。证据不全时先修解析器，不能通过改变正确答案、删除反例或只改提示词来通过评测。</title>
+</g>
+<g aria-label="现版 · 优化知识。提炼适用现象、已确认原因和边界">
+<rect x="90" y="2329" width="340" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="107" y="2365" font-size="21" fill="#087766" font-weight="700" text-anchor="start">优化知识</text>
+<text x="107" y="2394" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">提炼适用现象、已确认原因和边界</text>
+<text x="413" y="2364" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>历史相似案例不足时创建知识候选。去除设备特有信息，保留必要条件和同码异因反例。</title>
+</g>
+<g aria-label="现版 · 优化 SKILL。本地草稿或授权 ACP 复盘，人工修订">
+<rect x="490" y="2329" width="400" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="507" y="2365" font-size="21" fill="#087766" font-weight="700" text-anchor="start">优化 SKILL</text>
+<text x="507" y="2394" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">本地草稿或授权 ACP 复盘，人工修订</text>
+<text x="873" y="2364" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>使用逐字来自证据的稳定特征，编写核验指引。候选阶段不直接生效，模型复盘不能修改人工真值。</title>
+</g>
+<g aria-label="人工 · 修正解析与调用策略。校正时钟、设备关联、提示或预算">
+<rect x="950" y="2329" width="340" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="967" y="2365" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">修正解析与调用策略</text>
+<text x="967" y="2394" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">校正时钟、设备关联、提示或预算</text>
+<text x="1273" y="2364" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>解析、配置和策略变更单独在副本处理，逐次只改一项。不能通过知识或技能候选直接发布这些配置。</title>
+</g>
+<g aria-label="现版 · 隔离对照通过？。新旧组件同集比较，正反例均要检查">
+<path d="M516 2449H864L890 2491L864 2533H516L490 2491Z" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.8" class="shape"/>
+<text x="526" y="2485" font-size="21" fill="#087766" font-weight="700" text-anchor="start">隔离对照通过？</text>
+<text x="526" y="2514" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">新旧组件同集比较，正反例均要检查</text>
+<text x="854" y="2484" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>知识和技能用 2 至 100 条独立样本，需全部符合标注且正确数严格提升。技能反例还需路由不变。其他配置由工程师另做专项测试。</title>
+</g>
+<g aria-label="现版 · 驳回或修订候选。定位首个失败样本，保留原始标注">
+<rect x="90" y="2449" width="340" height="84" rx="13" fill="#fff5e8" stroke="#ebb579" stroke-width="1.6" class="shape"/>
+<text x="107" y="2485" font-size="21" fill="#924608" font-weight="700" text-anchor="start">驳回或修订候选</text>
+<text x="107" y="2514" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">定位首个失败样本，保留原始标注</text>
+<text x="413" y="2484" font-size="15" fill="#235dc1" font-weight="600" text-anchor="end">现版</text>
+<title>检查同码异因、已恢复的重试和错设备反例。已驳回的记录需要重新创建，编辑候选后必须重新评测。</title>
+</g>
+<g aria-label="人工 · 人工批准隔离试用。在独立工作区应用候选，锁定输入版本">
+<rect x="490" y="2569" width="400" height="84" rx="13" fill="#ffffff" stroke="#b4c9df" stroke-width="1.6" class="shape"/>
+<text x="507" y="2605" font-size="21" fill="#172f4b" font-weight="700" text-anchor="start">人工批准隔离试用</text>
+<text x="507" y="2634" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">在独立工作区应用候选，锁定输入版本</text>
+<text x="873" y="2604" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>发布前服务端重算组件对照并核对版本。当前审批基于可信本机操作，独立身份审批需现场实现。拒绝时保留原版。</title>
+</g>
+<g aria-label="人工 · 完整回归是否通过？。冻结终验集，比较 V0 与 V1 的质量与耗时">
+<path d="M516 2689H864L890 2731L864 2773H516L490 2731Z" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.8" class="shape"/>
+<text x="526" y="2725" font-size="21" fill="#087766" font-weight="700" text-anchor="start">完整回归是否通过？</text>
+<text x="526" y="2754" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">冻结终验集，比较 V0 与 V1 的质量与耗时</text>
+<text x="854" y="2724" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>使用独立故障样本，固定模型、并发和缓存条件，检查根因、误报、证据、简报权限、P95 与降级。现版需人工将终验与候选关联。</title>
+</g>
+<g aria-label="人工 · 阻断推广并撤回。恢复原版，重跑失败用例并核对">
+<rect x="950" y="2689" width="340" height="84" rx="13" fill="#fff5e8" stroke="#ebb579" stroke-width="1.6" class="shape"/>
+<text x="967" y="2725" font-size="21" fill="#924608" font-weight="700" text-anchor="start">阻断推广并撤回</text>
+<text x="967" y="2754" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">恢复原版，重跑失败用例并核对</text>
+<text x="1273" y="2724" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>只撤回对应候选，恢复配置或工作区副本。旧版本报告保留。任务完成后仍需用新任务验证恢复。</title>
+</g>
+<g aria-label="人工 · 审核版本与适用范围。记录变更、输入摘要、证据及回退点">
+<rect x="490" y="2809" width="400" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="507" y="2845" font-size="21" fill="#087766" font-weight="700" text-anchor="start">审核版本与适用范围</text>
+<text x="507" y="2874" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">记录变更、输入摘要、证据及回退点</text>
+<text x="873" y="2844" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>由现场负责人决定是否推广。组件通过不等于生产放行。旧任务不自动重算，不覆盖历史结论。</title>
+</g>
+<g aria-label="规划 · 调整调度策略。按故障类型比较增益和额外等待">
+<rect x="950" y="2809" width="340" height="84" rx="13" fill="#f4efff" stroke="#b598df" stroke-width="1.6" class="shape"/>
+<text x="967" y="2845" font-size="21" fill="#653b9b" font-weight="700" text-anchor="start">调整调度策略</text>
+<text x="967" y="2874" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">按故障类型比较增益和额外等待</text>
+<text x="1273" y="2844" font-size="15" fill="#7148a6" font-weight="600" text-anchor="end">规划</text>
+<title>先观察建议路线，确认没有重复任务或额外调用。按故障类型小范围验证并发和超时。发现退化时切回既有策略。</title>
+</g>
+<g aria-label="人工 · 启用已审知识与技能。新版本用于后续故障，跟踪反馈">
+<rect x="90" y="2809" width="340" height="84" rx="13" fill="#e3f6f0" stroke="#64b8a5" stroke-width="1.6" class="shape"/>
+<text x="107" y="2845" font-size="21" fill="#087766" font-weight="700" text-anchor="start">启用已审知识与技能</text>
+<text x="107" y="2874" font-size="17" fill="#455e79" font-weight="400" text-anchor="start">新版本用于后续故障，跟踪反馈</text>
+<text x="413" y="2844" font-size="15" fill="#087766" font-weight="600" text-anchor="end">人工</text>
+<title>知识先仅观察，再按授权参与诊断。每次新诊断记录所用版本，以便发现误报时定向撤回。</title>
+</g>
+</g>
+<text x="690" y="2946" font-size="18" fill="#087766" font-weight="600" text-anchor="middle">持续观察实际反馈。发现关键退化时撤回对应版本，保留旧任务、评测报告和审计记录。</text>
+<text x="155" y="3038" font-size="19" fill="#526f91" font-weight="600" text-anchor="start">执行与分支</text>
+<text x="435" y="3038" font-size="19" fill="#7148a6" font-weight="600" text-anchor="start">质量评估</text>
+<text x="715" y="3038" font-size="19" fill="#a45611" font-weight="600" text-anchor="start">补证、降级与返工</text>
+<text x="1070" y="3038" font-size="19" fill="#087766" font-weight="600" text-anchor="start">通过与版本反馈</text>
+</svg>

@@ -739,6 +739,11 @@ impl Engine {
 
     pub fn touch_job(&self, job: &Job) {
         let _ = self.db.upsert_job(job);
+        if job.state.is_terminal() && job.trigger.kind == "manual" {
+            if let Err(err) = http::finish_native_case(self, job) {
+                eprintln!("问题单状态同步失败 {}: {err:?}", job.id);
+            }
+        }
         if let Ok(v) = serde_json::to_value(job) {
             self.emit_global(json!({ "type": "job_updated", "job": v }));
         }

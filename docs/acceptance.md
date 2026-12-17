@@ -1,6 +1,6 @@
 # AgentDesk 交付验收 · 2026-12-16
 
-诊断进化基线 63c159c，[复盘操作与适配](evolution-handoff.md)。评测中心开发基线 81065c9。目标平台为 Windows x64。对应 [实施计划](implementation-plan.md)、[现场指南](handoff.md)、[逐页检查](ui-audit.md)。
+诊断进化基线 63c159c，[复盘操作与适配](evolution-handoff.md)。评测中心开发基线 81065c9。目标平台为 Windows x64。对应[历史实施记录](archive/implementation-plan.md)、[现场指南](handoff.md)、[逐页检查](ui-audit.md)。
 
 ## 实现与实测
 

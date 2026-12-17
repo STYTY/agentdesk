@@ -73,7 +73,7 @@ npx tauri signer generate -w ~/.tauri/agentdesk.key
 }
 ```
 
-并在 `Cargo.toml` 加 `tauri-plugin-updater = "=2.x.y"`（记得按 `docs/versions.md` 锁版本），
+并在 `Cargo.toml` 加 `tauri-plugin-updater = "=2.x.y"`（记得按 `docs/engineering/versions.md` 锁版本），
 `lib.rs` 里 `app.handle().plugin(tauri_plugin_updater::Builder::new().build())`。
 
 **③ 发布流程**
@@ -117,4 +117,4 @@ AgentDesk.exe --rollback
 AgentDesk.exe --rollback-to <备份目录名>
 ```
 
-详见 [packaging.md](packaging.md)。
+详见 [packaging.md](engineering/packaging.md)。

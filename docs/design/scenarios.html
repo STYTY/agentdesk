@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentDesk · 日常工作台设计评审</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#182d48;font:14px/1.65 "Segoe UI","Microsoft YaHei UI",sans-serif}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#fff;padding:15px 4%;border-bottom:1px solid #dae3ed}header strong{font-size:19px;margin-right:18px}main{max-width:1250px;margin:auto;padding:28px}h1,h2,h3,p{margin:0 0 12px}h1{font-size:25px;letter-spacing:.03em}h2{font-size:17px}h3{font-size:15px}small,.muted{color:#566a83;font-size:13px}small{display:block}button,input,select,textarea{font:inherit;color:inherit;border:1px solid #d6e0ec;border-radius:8px;background:#fff;padding:8px 13px;max-width:100%}button{cursor:pointer;font-weight:500}button:hover{border-color:#5489f2;color:#164abc;background:#f4f8ff}button:disabled{opacity:.48;cursor:default}nav button{border-color:transparent}button.on{background:#eaf1ff;color:#194db9}button.cta{background:#245acf;color:white;border-color:#245acf}input[type=checkbox]{accent-color:#245acf;width:17px;height:17px;vertical-align:middle}label{cursor:pointer}textarea{width:100%;resize:vertical}article,.card{background:white;border:1px solid #dce5ef;border-radius:14px;padding:23px;box-shadow:0 4px 12px #12356304;min-width:0;overflow-wrap:anywhere}.grid,.tiles{display:grid;gap:18px;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}.tiles{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}.card{text-align:left}.card b{display:block;font-size:18px;margin:12px 0 3px}.card span{color:#2256c7;font:600 13px monospace}.card small{font-size:14px}.banner{padding:26px;border-radius:16px;background:linear-gradient(115deg,#e2ecff,#ebf8fb);margin-bottom:20px}.line{display:block;border-top:1px solid #e6ecf4;padding:14px 0}.row{margin:10px 0}.hint,.warn,pre{padding:14px 16px;background:#eef5ff;border-radius:9px;color:#21519e;margin:14px 0}.warn{background:#fff5e6;color:#8c4a05}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.85 Consolas,monospace;background:#eff3f8;color:#294463}.tag{font-size:12px;display:inline-block;background:#e2f5ef;color:#11695c;padding:3px 9px;border-radius:6px}.sp{margin-left:auto}.line strong{color:#1f50af}details{margin-top:12px}summary{cursor:pointer;color:#2256c7}input[type=text]{flex:1;min-width:140px}.tiles+article{margin-top:18px}@media(max-width:880px){.grid{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}main{padding:15px}nav{order:3;gap:3px}article,.card{padding:16px}}@media(max-width:520px){.tiles{grid-template-columns:1fr}nav button{padding:7px}header strong{font-size:16px}}
+</style>
+<header><strong>AgentDesk</strong><nav></nav><small class="sp">离线评审 · 虚构数据</small></header><main></main>
+<script>
+const names=['工作台','聊天诊断','主动诊断','问题查询','知识查询','知识管理','机制问询']
+const sub=['','选择消息，核对附件归属与已有任务','限定故障窗口，验证假设与反证','保存筛选条件，比对两次故障','按版本找原文，区分相似与适用','预检批次，处理冲突与撤回发布','选定版本，追踪调用路径与例外']
+const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(title,action,cls='',disabled=false)=>'<button class="'+cls+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+title+'</button>'
+const tab=(list,val,key)=>list.map((x,i)=>btn(x,key+'='+i+';render()',val===i?'on':'')).join('')
+const go=i=>{page=i;render();window.scrollTo(0,0)}
+const pane=(a,b)=>'<div class="grid"><article>'+a+'</article><article>'+b+'</article></div>'
+const line=(title,desc)=>'<div class="line"><b>'+title+'</b><small>'+desc+'</small></div>'
+const note=(t,w=false)=>'<div class="'+(w?'warn':'hint')+'">'+t+'</div>'
+const check=(str,on,cmd)=>'<label class="line"><input type="checkbox" '+(on?'checked':'')+' onchange="'+cmd+';render()"> '+str+'</label>'
+const act=(s,x,off)=>btn(s,x+';render()','cta',off)
+let page=0,pick=[true,false,true,false],attached=false,range=0,ran=false,hyp=0,slow=false,brief=false,selected=[0,1],filter=0,query='',saved=null,term='EACCES',scope=0,source=0,cited='',stage=0,reviewRole=0,reason='',ver=0,question=0,code=true
+const home=()=>'<div class="banner"><small>我的工作台　 /　 设备运维</small><h1>今天要处理什么？</h1>六项工具可独立使用。当前演练围绕 A17 升级后启动中断展开。</div><div class="tiles">'+sub.slice(1).map((t,i)=>btn('<span>0'+(i+1)+'　↗</span><b>'+names[i+1]+'</b><small>'+t+'</small>','go('+(i+1)+')','card')).join('')+'</div><article><div class="row"><b>AD-2418　A17 升级后启动中断</b><span class="tag">'+(attached?'已收变更记录':'待补证')+'</span><div class="sp">'+btn('继续核查','go(2)')+'</div></div><small>站点一　·　版本 4.8　·　请求 R1　·　10:40:15 UTC+8</small></article>'
+function chat(){
+let wrong=pick[1]||pick[3]
+return pane('<h2>设备运维群　·　选择上下文</h2>'+['10:42　方辰　@AgentDesk A17 重启失败　·　R1','10:43　李工　B03 也失败了　·　B03.zip','10:47　方辰　回复 R1　·　A17 变更摘要','11:18　方辰　A17 第二次重启失败　·　R9'].map((m,i)=>check(m,pick[i],'pick['+i+']=this.checked')).join('')+'<small>相同人员与设备也可能属于两次故障。</small>',
+'<h2>受理预览　·　AD-2418</h2>'+line('原任务已受理','消息 M42 / A17 / R1 · 日志包已存在')+line('本次选择 '+pick.filter(Boolean).length+' 条',pick[2]&&!attached?'新增 1 份权限变更摘要':'无新增附件')+note(wrong?'存在其他设备或不同请求，请移除 B03、R9 后继续。':attached?'已挂接 M47，重复选择不会再次追加。':pick[2]?'M47 回复原消息，设备和请求号均一致。':'缺少可追加的材料。',wrong)+'<div class="row">'+act('补充至原任务','attached=true',wrong||!pick[2]||attached)+btn('查看原诊断','go(2)')+'</div>')
+}
+function diag(){
+let full=range===1,proof=full&&attached
+let logs=[['10:39:58　操作','ops.log:72　升级结束 · 触发重启'],['10:40:15　DEBUG','debug.log:214　A17 R1 load_config rc=13'],['10:40:15　文件系统','fs.log:88　A17 R1 open B.ini EACCES'],['10:40:16　故障','fault.log:9　初始化中止'],['10:40:17　告警','alarm.log:32　启动超时'],['10:40:18　运行','run.log:66　进入保护状态'],['黑匣子','未提供，不能核实掉电情况']]
+return pane('<h2>复核范围　·　A17 / R1 / 4.8</h2><p>升级后启动失败　·　A17.zip　·　UTC+8</p><div class="row">'+tab(['仅尾段 10:40:16 起','回读 10:39–10:41'],range,'range')+'</div>'+check('模拟 Agent 超时',slow,'slow=this.checked')+act('预览本地证据','ran=true')+(ran?'<div class="row"><span class="tag">'+(full?'6':'3')+' / 7 类命中</span>已排除 B03 同秒日志</div>'+logs.slice(full?0:3).map(r=>line(...r)).join(''):''),
+'<h2>候选原因与反证</h2>'+(ran?note(slow?'Agent 超时 · 本地结果可用，未生成模型结论。':'模拟分析 · 请核对原始行号。',slow)+'<div class="row">'+tab(['访问被拒','文件缺失','升级改权'],hyp,'hyp')+'</div>'+line(['访问被拒','配置不存在','升级改变访问权限'][hyp],!full?'当前窗口只覆盖下游症状，需要向前回读。':[ 'DEBUG 与文件系统同请求同秒，直接失败原因有证据。','返回 EACCES，未见 ENOENT。当前资料不支持文件缺失。',proof?'M47 显示目录属主变化。仍需确定操作主体和服务账号，无法仅凭先后认定升级导致。':'缺少变更摘要，请从聊天补充 M47。'][hyp])+note(cited?'参考资料　'+esc(cited)+' · 仅供核对':'尚未引用知识。')+'<div class="row">'+btn('补材料','go(1)')+btn('查相似问题','go(3)')+btn('找依据','go(4)')+btn('预览对外摘要','brief=!brief;render()')+'</div>'+(brief?note(full?'启动阶段读取配置受阻，正在核对权限变更。请补充升级前后的配置权限记录。':'已观察到启动异常，正在补查更早的记录。'):''):note('先预览尾段，再回读早期日志，比较判断的变化。')))
+}
+const cases=[
+['2418','A17','4.8','EACCES','待补证','配置打开失败，变更来源待查'],
+['2380','A12','4.8','EACCES','已确认','服务账号缺目录访问权限，修正后恢复'],
+['2301','A17','4.7','ENOENT','已确认','文件不存在，恢复备份后启动'],
+['2294','B03','4.8','EACCES','已确认','隔离策略限制，目录属主正常']]
+function issues(){
+let list=cases.map((r,i)=>i).filter(i=>cases[i].join(' ').toLowerCase().includes(query.toLowerCase().trim().replace(/^ad-/i,''))&&(!filter||cases[i][4]===['','待补证','已确认'][filter]))
+return pane('<h2>历史问题</h2><div class="row"><input type="text" aria-label="查问题" placeholder="设备、编号或错误码" value="'+esc(query)+'" oninput="query=this.value" onkeydown="if(event.key===\'Enter\')render()">'+act('搜索','void 0')+'</div><div class="row">'+tab(['全部','待补证','已确认'],filter,'filter')+'</div><div class="row">'+btn('保存当前筛选','saved=[query,filter];render()')+(saved?btn('恢复筛选','[query,filter]=saved;render()')+'<small>'+esc(saved[0]||'所有设备')+' · '+['全部','待补证','已确认'][saved[1]]+'</small>':'')+'</div>'+list.map(i=>check('AD-'+cases[i].slice(0,5).join('　'),selected.includes(i),'selected=this.checked?[...selected,'+i+'].slice(-2):selected.filter(n=>n!=='+i+')')).join('')+(!list.length?note('无匹配记录。已选对比项保留。'):''),
+'<h2>对比篮　·　最近勾选的两项</h2>'+selected.map(i=>line('AD-'+cases[i].slice(0,4).join(' / '),cases[i][5]+(list.includes(i)?'':' · 筛选范围外'))).join('')+(selected.length===2?note(['设备','版本','错误码','结论状态'].map((t,i)=>t+(cases[selected[0]][i+1]===cases[selected[1]][i+1]?'一致':'不同')).join('　')+'。历史修复不能直接作为本次结论。'):note('请选择两条记录。'))+btn('打开 AD-2418 复核区','go(2)'))
+}
+const docs=[['KB-218','案例','4.8','EACCES · 目录访问权限','检查服务身份和每一级目录的访问权限。','AD-2380 · 已复核'],['DOC-42','手册','4.7','EACCES · 缓存回退','仅当已验证缓存可用时尝试回退。','启动手册 §3.2'],['SRC-12','代码','4.8','EACCES · 初始化中断','读取必需配置失败时直接返回错误。','loader.rs L86–94'],['KB-335','案例','4.8','心跳延迟','核对设备时钟偏差。','AD-2100'],['KB-401','案例','4.8','EACCES · 隔离策略','目录权限正常仍要核对隔离策略。','AD-2294 · 已复核']]
+function lookup(){
+let list=docs.filter((r,i)=>(i!==4||stage===2)&&(!scope||r[2]===['','4.8','4.7'][scope])&&(!source||r[1]===['','案例','手册','代码'][source])&&term.trim().toLowerCase().split(/\s+/).every(t=>r.join(' ').toLowerCase().includes(t)))
+return pane('<h2>检索已发布资料</h2><div class="row"><input type="text" aria-label="查询资料" value="'+esc(term)+'" oninput="term=this.value" onkeydown="if(event.key===\'Enter\')render()">'+act('检索','void 0')+'</div><div class="row">'+tab(['全部版本','4.8','4.7'],scope,'scope')+'</div><div class="row">'+tab(['全部来源','案例','手册','代码'],source,'source')+'</div><small>'+list.length+' 条匹配 · 空格分词，全部命中</small>'+list.map(r=>'<div class="line"><strong>'+r[0]+'　'+r[3]+'</strong><small>'+r[1]+' / '+r[2]+' / '+r[5]+'</small><p>'+r[4]+'</p>'+(r[2]==='4.8'?act('引用到 AD-2418','cited=docs['+docs.indexOf(r)+'][0]'):'<span class="tag">版本不符 · 仅供比较</span>')+'</div>').join('')+(!list.length?note('无可用依据。请核对版本或删除部分关键词。'):''),
+'<h2>当前引用目标　AD-2418</h2>'+line('A17 / 4.8',cited?'已选 '+cited:'未选择资料')+note('命中关键词只说明内容相关。请核对版本和原始记录。')+'<div class="row">'+btn('回到诊断','go(2)')+btn('比较版本机制','go(6)')+btn('清除引用','cited=\'\';render()')+'</div>')
+}
+function manage(){
+return pane('<h2>模拟导入　·　现象 / 原因 / 版本</h2><small>批次 B07　·　四条脱敏示例</small>'+line('01　EACCES / 服务账号缺权限','与 KB-218 相同 · 跳过')+line('02　EACCES / 隔离策略限制','有独立证据 AD-2294 · 可另立案例')+line('03　启动失败 / 原因空缺','缺必要字段 · 留待补录')+line('04　EACCES / 一定是目录属主变化','与记录 02 冲突 · 隔离待核实')+note('仅 02 可进入本轮审核。原始批次保留，未审核条目不参与检索。'),
+'<h2>KB-401　'+['草稿','待审核','已发布','已撤下'][stage]+'</h2><div class="row">'+tab(['模拟编辑人','模拟审核人'],reviewRole,'reviewRole')+'</div>'+line('适用版本 4.8 · 服务隔离开启','区别于 KB-218，服务账号权限正常，隔离策略拒绝访问。')+line('依据 AD-2294','同一运行身份，调整策略后复测恢复。')+(reason?note('退回意见　'+esc(reason),true):'')+(reviewRole===0?act('提交 02 审核','stage=1;reason=\'\'',stage===1||stage===2):stage===1?'<div class="row">'+act('通过并发布','stage=2')+btn('退回补充证据','stage=0;reason=\'请补充复测记录\';render()')+'</div>':stage===2?act('撤下并移出检索','stage=3;if(cited===docs[4][0])cited=\'\''):note('等待编辑人提交。'))+'<div class="row">'+btn('检查检索可见性','term=\'KB-401\';scope=source=0;go(4)')+'</div>')
+}
+function ask(){
+return pane('<h2>为什么配置读取失败会中断启动？</h2><div class="row">'+tab(['4.8','4.7','未知版本'],ver,'ver')+'</div>'+check('允许引用示例代码',code,'code=this.checked')+'<small>选择追问</small><div class="row">'+tab(['运行路径','能否回退？','能证明升级改权？'],question,'question')+'</div>'+note(question===2?'不能。机制只解释失败路径。需要比对升级前后权限、操作人、服务身份与变更时间。':ver===2?'缺少版本，无法选择有效依据。':ver===1?question?'仅当缓存通过校验时可以回退。':'加载配置 → 读取失败 → 校验缓存 → 成功则继续，否则中断。':!code?'当前范围缺少 4.8 的实现依据，不能沿用 4.7 手册。':question?'当前分支直接返回，未见缓存回退。其他入口需要单独核对。':'启动 → 加载必需配置 → 读取被拒 → 初始化中止。')+btn('回到 A17 核对现场证据','go(2)'),
+'<h2>原始依据　·　示例</h2>'+(ver===0&&code?'<b>SRC-12　loader.rs　4.8</b><pre>86  result = read(required_config)\n87  if result.failed:\n88      return init_error(result)</pre><small>示意伪代码 · 仅覆盖当前加载路径</small>':ver===1?line('DOC-42 · 4.7 启动手册 §3.2',docs[1][4]):note('当前范围无可引用来源。',true))+note('只读问询 · 不读取聊天记录或创建诊断。'))
+}
+function render(){
+$('nav').innerHTML=names.map((n,i)=>btn(n,'go('+i+')',page===i?'on':'')).join('')
+$('main').innerHTML=(page?'<h1>'+names[page]+'</h1><p class="muted">'+sub[page]+'</p>':'')+[home,chat,diag,issues,lookup,manage,ask][page]()
+}
+render()
+</script></html>

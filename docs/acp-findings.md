@@ -1,6 +1,6 @@
 # ACP 并行能力实测
 
-> **已汇总**：[optimization.md](optimization.md) §1 是结论摘要；本文保留实测原始数据。
+> **历史探测记录** · 当前接入请看[SKILL 操作单](integration/skill-acp-handoff.md)。早期结论见[原版汇总](archive/optimization.md)第 1 节。
 
 > 实测日期：2026-12-12
 > 环境：Windows 11 · opencode **1.19.4** · 默认模型 `opencode/deepseek-v4.1-flash-free`

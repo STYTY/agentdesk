@@ -51,4 +51,4 @@ node examples/skill-acp/run.mjs 04 --live
 | MCP 调用缺失 | `session/new` 传入的服务、Node 路径、运行时支持和工具授权 |
 | `accepted false` | ACP 是否启动、超时、输出末行 JSON、证据编号范围、是否缺失必需材料 |
 
-详见[设计分析](../../docs/skill-acp-integration.md)与[现场操作单](../../docs/skill-acp-handoff.md)。
+详见[设计分析](../../docs/integration/skill-acp-integration.md)与[现场操作单](../../docs/integration/skill-acp-handoff.md)。

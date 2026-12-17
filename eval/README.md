@@ -1,6 +1,6 @@
 # eval
 
-评测与能力探测。设计见 `docs/optimization.md` §4，操作见 `docs/handbook.md` §5。
+评测与能力探测。设计见 `docs/archive/optimization.md` §4，操作见 `docs/archive/handbook.md` §5。
 
 ```bash
 npm run eval                     # 断言快照（不调模型）
@@ -20,4 +20,4 @@ node eval/run.mjs --live http://127.0.0.1:8021   # 灌入用例后评测
 | `data/history-sample.jsonl` | 300 条**合成**历史语料样例（由 `scripts/gen-history.mjs` 生成） |
 | `probe.mjs` | ACP 能力探测 |
 
-指标 ID 与门禁见 `docs/optimization.md` §4.2。
+指标 ID 与门禁见 `docs/archive/optimization.md` §4.2。

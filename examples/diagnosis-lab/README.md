@@ -1,6 +1,6 @@
 # AgentDesk 离线实验台
 
-**直接打开 [index.html](index.html)**。默认浅色，支持消息回放和智能调度两个页面。纯 HTML 与 JavaScript，无需启动服务，不调用外部模型，也不会向 IM 发送消息。请完整解压，不要只复制 HTML 文件。配套[消息回放设计](../../docs/chat-replay-lab.md)和[调度器设计](../../docs/diagnosis-scheduler.md)。
+**直接打开 [index.html](index.html)**。默认浅色，支持消息回放和智能调度两个页面。纯 HTML 与 JavaScript，无需启动服务，不调用外部模型，也不会向 IM 发送消息。请完整解压，不要只复制 HTML 文件。配套[消息回放设计](../../docs/integration/chat-replay-lab.md)和[调度器设计](../../docs/integration/diagnosis-scheduler.md)。
 
 ## 先做两个对照
 

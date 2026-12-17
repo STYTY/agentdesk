@@ -1,6 +1,8 @@
 # AgentDesk
 
-> 2026-12-16 诊断进化版新增[异地 Agent 复盘与发布操作单](docs/evolution-handoff.md)。请从 [快速开始](START-HERE.md) 和 [验收记录](docs/acceptance.md) 进入。下文保留原版背景与设计目标，功能边界按交付指南核对。
+> [快速开始](START-HERE.md) · [文档导航](docs/README.md) · [诊断能力演进路线](docs/roadmap.md) · [当前验收记录](docs/acceptance.md)
+>
+> 下文保留早期背景与设计目标。现场实施请先读[适配任务书](docs/site-adaptation.md)。
 
 
 > 聊天消息 → 规则命中 → **SKILL 诊断** → 真 ACP 兜底 → 结果回归档。
@@ -111,7 +113,7 @@ matches: 连接池, 502, idle in transaction
 | 审计导出 | `GET /api/audit/export` → JSONL |
 | 配置持久化 | `GET/POST /api/config`（存 SQLite `kv` 表） |
 
-详见 [`docs/extension-points.md`](docs/extension-points.md)。
+详见 [`docs/engineering/extending.md`](docs/engineering/extending.md)。
 
 ---
 
@@ -184,22 +186,7 @@ Rust 直接 spawn `opencode` 时，它会在 logger 初始化阶段失败：
 
 ## 文档
 
-入口：[`docs/README.md`](docs/README.md)（按「你想干什么」选路径）
-
-| 文档 | 内容 |
-|---|---|
-| [architecture.md](docs/architecture.md) | 分层、依赖方向、状态机、一次诊断的完整时序、不变量、存储模型 |
-| [api.md](docs/api.md) | 28 个端点、错误信封、SSE 事件契约、数据模型、curl 速查 |
-| [frontend.md](docs/frontend.md) | **脚手架是怎么搭的**、**每个界面元素的出处**、数据层、样式分层 |
-| [build.md](docs/build.md) | 环境要求、crates 镜像、构建步骤、依赖理由、故障排查 |
-| [packaging.md](docs/packaging.md) | NSIS 打包、安装布局、schema 迁移与回滚 |
-| [testing.md](docs/testing.md) | 69 个用例、抓出的 5 个真 bug |
-| [versions.md](docs/versions.md) | 版本锁定策略、固定版本表、有意升级流程 |
-| [logging.md](docs/logging.md) | 日志落点、字段、快速查看、排查路径 |
-| [daemon.md](docs/daemon.md) | 守护进程、自重启、重启回执 |
-| [updates.md](docs/updates.md) | 更新检查与安装前置条件 |
-| [extending.md](docs/extending.md) | 9 个扩展点的具体操作 |
-| [framework-research.md](docs/framework-research.md) | 为什么不用现成模板 |
+[按任务查找文档](docs/README.md) · [诊断能力演进路线](docs/roadmap.md) · [开发与运维](docs/engineering/README.md)
 
 > `apps/engine/`（上一版 Node 原型）已移除，需要时从 commit `28a25ee` 取回。
 

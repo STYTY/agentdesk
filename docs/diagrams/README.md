@@ -1,6 +1,18 @@
-# 方案示意图
+# 诊断流程与方案示意图
 
-三张图对应 [analysis-skill-routing-history.md](../analysis-skill-routing-history.md)：
+## 从输入到下一次诊断
+
+[交互全图](diagnosis-cycle.html) · [矢量全图](diagnosis-cycle.svg) · [演进路线](../roadmap.md)
+
+在浏览器打开交互全图，按阶段定位，点击节点查看判断依据、权限与失败处理。图中“实验”和“规划”标识仍需接入或开发的能力。橙色回路把补证和回归失败带回本次流程，绿色回路只影响后续任务。
+
+![诊断受理、取证、输出、评测、归因、回归与策略反馈](diagnosis-cycle.svg)
+
+交互全图的绘图代码与节点说明保存在同一个 HTML 文件中。修改后点“导出 SVG”更新同名矢量图。下方的旧图生成脚本只维护原有三张示意图。
+
+## 早期分项设计
+
+三张图对应 [analysis-skill-routing-history.md](../archive/analysis-skill-routing-history.md)：
 
 | 图 | 源文件 | 内容 |
 |---|---|---|

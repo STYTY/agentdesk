@@ -4,7 +4,7 @@
 //! 这份文件是评测、离线重放、人工标注三件事的**唯一共同输入**——没有它，
 //! 任何"这次改动有没有变好"的判断都只能靠感觉。
 //!
-//! 契约见 `docs/optimization.md` §4.5。改动字段要同步改 `eval/run.mjs`。
+//! 契约见 `docs/archive/optimization.md` §4.5。改动字段要同步改 `eval/run.mjs`。
 //!
 //! 落盘位置：`<workspace>/snapshots/<jobId>.json`
 //! （workspace 是运行时数据目录，不进仓库）
