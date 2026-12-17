@@ -13,7 +13,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -160,6 +160,10 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/api/studio",post(studio))
         .route("/api/skills/reload", post(reload_skills))
         .route("/api/config", get(get_config).post(set_config))
+        .route("/api/workbench/state", get(workbench_state_get).post(workbench_state_save))
+        .route("/api/workbench/knowledge", get(workbench_knowledge_list).post(workbench_knowledge_import))
+        .route("/api/workbench/knowledge/{id}", delete(workbench_knowledge_delete))
+        .route("/api/workbench/cases", get(workbench_cases_list).post(workbench_case_upsert))
         .route("/api/audit/export", get(export_audit))
         .route("/api/agent", get(agent_info))
         .route("/api/agent/mode", post(set_agent_mode))
@@ -190,6 +194,305 @@ pub fn router(engine: Arc<Engine>) -> Router {
 }
 
 /* ───────────────────────────── helpers ───────────────────────────── */
+
+const WORKBENCH_STATE_KEY: &str = "workbench.state.v1";
+const WORKBENCH_STATE_MAX_BYTES: usize = 1_500_000;
+
+/* ─────────────────────────── workbench state ─────────────────────── */
+
+/// Read the single persisted workbench state document for this workspace.
+/// Missing or corrupt rows are treated as "not initialized yet" so the UI can
+/// fall back to its seed data instead of failing to load the whole shell.
+async fn workbench_state_get(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+    let state = e
+        .db
+        .kv_get(WORKBENCH_STATE_KEY)
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .filter(|v| v.is_object());
+    Ok(Json(json!({ "ok": true, "state": state })))
+}
+
+/// Persist the workbench's local UI state (conversations, local cases,
+/// inspection routines/candidates, imported Markdown copies).
+///
+/// This is intentionally a small, bounded JSON document in the existing `kv`
+/// table: only known top-level fields are accepted, and oversized payloads are
+/// rejected before SQLite is touched. It does not run models, create real jobs
+/// or write arbitrary files outside the workspace database.
+async fn workbench_state_save(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let obj = body
+        .as_object()
+        .ok_or_else(|| AppError::bad_request("工作台状态必须是 JSON 对象"))?;
+    let agent = obj
+        .get("agent")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| AppError::bad_request("缺少 agent 对象"))?;
+    for key in ["cases", "routines", "candidates", "knowledgeDocs"] {
+        if !obj.get(key).map(Value::is_array).unwrap_or(false) {
+            return Err(AppError::bad_request(format!("缺少或非法字段 {key}")));
+        }
+    }
+    let normalized = json!({
+        "agent": agent,
+        "cases": obj["cases"],
+        "routines": obj["routines"],
+        "candidates": obj["candidates"],
+        "knowledgeDocs": obj["knowledgeDocs"],
+    });
+    let text = serde_json::to_string(&normalized)
+        .map_err(|err| AppError::bad_request(format!("工作台状态无法序列化：{err}")))?;
+    if text.len() > WORKBENCH_STATE_MAX_BYTES {
+        return Err(AppError::bad_request(
+            "工作台状态超过 1.5 MB 上限，请先移除大文档",
+        ));
+    }
+    e.db
+        .save_local(WORKBENCH_STATE_KEY, &text)
+        .map_err(AppError::internal)?;
+    Ok(Json(json!({
+        "ok": true,
+        "bytes": text.len(),
+        "savedAt": now_ms(),
+    })))
+}
+
+const WORKBENCH_KB_DIR: &str = "workbench/knowledge";
+const WORKBENCH_KB_FILE_MAX_BYTES: usize = 512 * 1024;
+const WORKBENCH_KB_TOTAL_MAX_BYTES: usize = 1_250_000;
+
+fn workbench_kb_valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn workbench_kb_dir(e: &Engine) -> std::path::PathBuf {
+    e.workspace.join(WORKBENCH_KB_DIR)
+}
+
+fn workbench_kb_read_all(dir: &std::path::Path) -> Vec<Value> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut docs: Vec<Value> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension().and_then(|v| v.to_str()) != Some("json") {
+                return None;
+            }
+            let raw = std::fs::read_to_string(&path).ok()?;
+            serde_json::from_str::<Value>(&raw).ok().filter(|v| v.is_object())
+        })
+        .collect();
+    docs.sort_by_key(|d| std::cmp::Reverse(d["importedAt"].as_i64().unwrap_or(0)));
+    docs
+}
+
+/// List imported Markdown copies stored as bounded JSON documents in this
+/// workspace's `workbench/knowledge/` directory.
+async fn workbench_knowledge_list(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+    let dir = workbench_kb_dir(&e);
+    let _ = std::fs::create_dir_all(&dir);
+    Ok(Json(json!({ "ok": true, "docs": workbench_kb_read_all(&dir) })))
+}
+
+/// Import one Markdown copy. This never reads or modifies a caller-supplied
+/// filesystem path; only UTF-8 text already read in the UI is accepted and
+/// written under the workspace's controlled `workbench/knowledge/` directory.
+async fn workbench_knowledge_import(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let file_name = body
+        .get("fileName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::bad_request("缺少 fileName"))?;
+    if file_name.chars().count() > 255
+        || file_name.contains('/')
+        || file_name.contains('\\')
+        || file_name.contains('\0')
+    {
+        return Err(AppError::bad_request("文件名非法（不能包含路径分隔符或控制字符）"));
+    }
+    let lower = file_name.to_ascii_lowercase();
+    if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
+        return Err(AppError::bad_request("仅支持 .md / .markdown"));
+    }
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AppError::bad_request("缺少 content"))?;
+    if content.contains('\0') || content.contains('\u{FFFD}') {
+        return Err(AppError::bad_request("仅支持有效的 UTF-8 Markdown 文本"));
+    }
+    let bytes = content.len();
+    if bytes > WORKBENCH_KB_FILE_MAX_BYTES {
+        return Err(AppError::bad_request("单个 Markdown 文件超过 512 KB 上限"));
+    }
+    let dir = workbench_kb_dir(&e);
+    std::fs::create_dir_all(&dir).map_err(|err| AppError::internal(err.to_string()))?;
+    let existing = workbench_kb_read_all(&dir);
+    let used: usize = existing
+        .iter()
+        .map(|d| d["sizeBytes"].as_u64().unwrap_or(0) as usize)
+        .sum();
+    if used.saturating_add(bytes) > WORKBENCH_KB_TOTAL_MAX_BYTES {
+        return Err(AppError::bad_request(
+            "工作区知识副本总量超过约 1.25 MB 上限，请先移除不用的文档",
+        ));
+    }
+    let source = match body.get("source").and_then(Value::as_str) {
+        Some("示例文档") => "示例文档",
+        _ => "导入文件",
+    };
+    let title = content
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("# ").map(str::trim))
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            file_name
+                .rsplit_once('.')
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| file_name.to_string())
+        });
+    let mut id = String::new();
+    let mut attempt = 0u32;
+    while id.is_empty() || dir.join(format!("{id}.json")).exists() {
+        id = format!("kd-{}-{attempt}", now_ms());
+        attempt += 1;
+        if attempt > 10_000 {
+            return Err(AppError::internal("无法分配知识文档 id"));
+        }
+    }
+    let doc = json!({
+        "id": id,
+        "fileName": file_name,
+        "title": title,
+        "content": content,
+        "source": source,
+        "importedAt": now_ms(),
+        "sizeBytes": bytes,
+    });
+    let encoded = serde_json::to_string(&doc).map_err(|err| AppError::internal(err.to_string()))?;
+    let tmp = dir.join(format!("{id}.tmp"));
+    std::fs::write(&tmp, encoded).map_err(|err| AppError::internal(err.to_string()))?;
+    std::fs::rename(&tmp, dir.join(format!("{id}.json")))
+        .map_err(|err| AppError::internal(err.to_string()))?;
+    Ok(Json(json!({ "ok": true, "doc": doc })))
+}
+
+async fn workbench_knowledge_delete(
+    State(e): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if !workbench_kb_valid_id(&id) {
+        return Err(AppError::bad_request("知识文档 id 非法"));
+    }
+    let path = workbench_kb_dir(&e).join(format!("{id}.json"));
+    if !path.is_file() {
+        return Err(AppError::not_found("知识文档不存在"));
+    }
+    std::fs::remove_file(&path).map_err(|err| AppError::internal(err.to_string()))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+const WORKBENCH_CASES_KEY: &str = "workbench.cases.v1";
+const WORKBENCH_CASES_MAX_BYTES: usize = 512 * 1024;
+const WORKBENCH_CASES_MAX_COUNT: usize = 500;
+
+fn workbench_case_valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn workbench_cases_read(e: &Engine) -> Vec<Value> {
+    e.db
+        .kv_get(WORKBENCH_CASES_KEY)
+        .and_then(|raw| serde_json::from_str::<Vec<Value>>(&raw).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.get("id").and_then(Value::as_str).map(workbench_case_valid_id).unwrap_or(false))
+        .collect()
+}
+
+/// List the backend's canonical workbench problem records. A record created
+/// locally may carry a `realJobId` linking it to a real JOB; that link is
+/// unique across cases. `caseId`/`aliasId` remain available for old local IDs.
+async fn workbench_cases_list(State(e): State<Arc<Engine>>) -> ApiResult<Json<Value>> {
+    let cases = workbench_cases_read(&e);
+    Ok(Json(json!({ "ok": true, "cases": cases })))
+}
+
+/// Upsert one canonical workbench case. When `realJobId` is present it must be
+/// a real JOB id and must not already belong to a different case; conflicting
+/// links are rejected instead of silently merging two problems.
+fn workbench_case_store(e: &Engine, body: &Value) -> Result<Value, AppError> {
+    // A read/modify/write of the shared JSON registry must be a single operation.
+    // Both desktop clients can send several updates in the same debounce period.
+    static CASE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writer = CASE_WRITER.lock().unwrap_or_else(|poison| poison.into_inner());
+    let obj = body
+        .as_object()
+        .ok_or_else(|| AppError::bad_request("问题单必须是 JSON 对象"))?;
+    let id = obj.get("id").and_then(Value::as_str).unwrap_or("");
+    if !workbench_case_valid_id(id) {
+        return Err(AppError::bad_request("问题单 id 非法"));
+    }
+    if obj.get("title").and_then(Value::as_str).map(str::trim).unwrap_or("").is_empty() {
+        return Err(AppError::bad_request("问题单缺少 title"));
+    }
+    if let Some(real_job) = obj.get("realJobId").and_then(Value::as_str) {
+        if !real_job.starts_with("JOB-") || !workbench_case_valid_id(real_job) {
+            return Err(AppError::bad_request("realJobId 必须是真实 JOB id"));
+        }
+    }
+    let mut cases = workbench_cases_read(e);
+    let real_job = obj.get("realJobId").and_then(Value::as_str);
+    if let Some(job) = real_job {
+        if cases.iter().any(|c| {
+            c.get("id").and_then(Value::as_str) != Some(id)
+                && c.get("realJobId").and_then(Value::as_str) == Some(job)
+        }) {
+            return Err(AppError::conflict("该真实任务已关联到其他问题单"));
+        }
+    }
+    let mut stored = Value::Object(obj.clone());
+    if let Some(m) = stored.as_object_mut() {
+        m.insert("updatedAt".into(), json!(now_ms()));
+    }
+    if let Some(pos) = cases.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id)) {
+        cases[pos] = stored.clone();
+    } else {
+        if cases.len() >= WORKBENCH_CASES_MAX_COUNT {
+            return Err(AppError::bad_request("问题单数量超过 500 上限"));
+        }
+        cases.push(stored.clone());
+    }
+    let text = serde_json::to_string(&cases).map_err(|err| AppError::internal(err.to_string()))?;
+    if text.len() > WORKBENCH_CASES_MAX_BYTES {
+        return Err(AppError::bad_request("问题单数据超过 512 KB 上限"));
+    }
+    e.db
+        .save_local(WORKBENCH_CASES_KEY, &text)
+        .map_err(AppError::internal)?;
+    Ok(stored)
+}
+
+async fn workbench_case_upsert(
+    State(e): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let stored = workbench_case_store(&e, &body)?;
+    Ok(Json(json!({ "ok": true, "case": stored })))
+}
 
 fn workspace_dir_inner() -> std::path::PathBuf {
     // `AGENTDESK_DEBUG_WS=1` prints why a directory was chosen. Data-location
@@ -1166,6 +1469,12 @@ fn submit(e:Arc<Engine>,body:Value,manual:bool)->axum::response::Response{
         .and_then(|v| v.as_str())
         .unwrap_or("U102")
         .to_string();
+    let client_case_id = body
+        .get("clientCaseId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
 
     let mut attachments = Vec::new();
     if body.get("withLog").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -1217,9 +1526,30 @@ fn submit(e:Arc<Engine>,body:Value,manual:bool)->axum::response::Response{
         let mut msg=msg;
         msg.channel="local".into();
         msg.author=ChatAuthor{id:"local".into(),name:"本机用户".into()};
+        let case_title: String = msg
+            .text
+            .lines()
+            .next()
+            .unwrap_or("手动诊断")
+            .chars()
+            .take(120)
+            .collect();
         let conv=super::conversation::Conversation{key:msg.id.clone(),channel:msg.channel.clone(),author:Requester{id:"local".into(),name:"本机用户".into()},opened_at:msg.at,last_at:msg.at,messages:vec![msg]};
         let job=e.create_job(&conv,&super::rules::TriggerHit{kind:"manual".into(),rule_id:"local".into(),label:"手动诊断".into(),score:0});
         let id=job.id.clone();e.dispatch(job,conv);
+        // Unified problem record: when the caller supplies its local case id,
+        // register/refresh that canonical workbench case with this real JOB id
+        // atomically enough (same request) so every real diagnostic submission
+        // is visible in /api/workbench/cases without a second client round-trip.
+        if !client_case_id.is_empty() && workbench_case_valid_id(&client_case_id) {
+            let _ = workbench_case_store(&e, &json!({
+                "id": client_case_id,
+                "title": case_title,
+                "status": "running",
+                "source": "手动诊断",
+                "realJobId": id,
+            }));
+        }
         return json_ok(json!({"id":id})).into_response()
     }
     // Simulated chat carries caller-supplied identity, never administrative authority.

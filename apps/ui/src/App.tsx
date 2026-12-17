@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@/store/theme';
 import { ToastProvider } from '@/store/toast';
 import { NotificationProvider } from '@/store/notifications';
+import { WorkbenchProvider } from '@/store/workbench';
 import { AppRoutes } from '@/app/routes';
 
 /**
@@ -29,9 +30,11 @@ export function App() {
         <ThemeProvider>
           <ToastProvider>
             <NotificationProvider>
-              <HashRouter>
-                <AppRoutes />
-              </HashRouter>
+              <WorkbenchProvider>
+                <HashRouter>
+                  <AppRoutes />
+                </HashRouter>
+              </WorkbenchProvider>
             </NotificationProvider>
           </ToastProvider>
         </ThemeProvider>

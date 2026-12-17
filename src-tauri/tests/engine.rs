@@ -1779,4 +1779,246 @@ mod api {
         assert!(body["jobs"].is_array());
         assert_eq!(body["total"], 1);
     }
+
+    async fn post_json(e: Arc<Engine>, uri: &str, body: &serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let res = http::router(e)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap();
+        let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
+    fn valid_workbench_state() -> serde_json::Value {
+        serde_json::json!({
+            "agent": { "conversations": [], "activeId": "c1", "caps": {} },
+            "cases": [],
+            "routines": [],
+            "candidates": [],
+            "knowledgeDocs": [{ "id": "kd-1", "title": "保留的文档", "content": "# 内容" }]
+        })
+    }
+
+    #[tokio::test]
+    async fn workbench_state_roundtrips_through_sqlite_workspace() {
+        let e = engine("api-workbench-state");
+        let (status, body) = call(e.clone(), "/api/workbench/state").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["state"].is_null(), "new workspace starts without state");
+
+        let state = valid_workbench_state();
+        let (status, body) = post_json(e.clone(), "/api/workbench/state", &state).await;
+        assert_eq!(status, StatusCode::OK, "save failed: {body}");
+        assert!(body["bytes"].as_u64().unwrap() > 0);
+        assert!(body["savedAt"].as_i64().is_some());
+
+        let (status, body) = call(e.clone(), "/api/workbench/state").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["state"]["knowledgeDocs"][0]["title"], "保留的文档");
+        assert!(e.db.kv_get("workbench.state.v1").is_some());
+
+        // Re-open the same workspace DB: data survives process-level reload.
+        let db_path = e.db.path().to_path_buf();
+        drop(e);
+        let reopened = Db::open(&db_path).unwrap();
+        assert!(reopened.kv_get("workbench.state.v1").unwrap_or_default().contains("保留的文档"));
+    }
+
+    #[tokio::test]
+    async fn workbench_state_rejects_bad_shape_and_oversize_payload() {
+        let e = engine("api-workbench-state-invalid");
+        let (status, _) = post_json(e.clone(), "/api/workbench/state", &serde_json::json!({ "agent": {} })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(e.db.kv_get("workbench.state.v1").is_none());
+
+        let mut huge = valid_workbench_state();
+        huge["knowledgeDocs"][0]["content"] = serde_json::Value::String("x".repeat(1_600_000));
+        let (status, body) = post_json(e.clone(), "/api/workbench/state", &huge).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body["error"].to_string().contains("1.5 MB"));
+        assert!(e.db.kv_get("workbench.state.v1").is_none());
+    }
+
+    #[tokio::test]
+    async fn workbench_knowledge_files_import_list_delete_and_validate() {
+        let e = engine("api-workbench-kb");
+        let (status, body) = post_json(
+            e.clone(),
+            "/api/workbench/knowledge",
+            &serde_json::json!({ "fileName": "note.md", "content": "# 页面文档\n\n正文", "source": "导入文件" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "import failed: {body}");
+        let id = body["doc"]["id"].as_str().unwrap().to_string();
+        assert_eq!(body["doc"]["title"], "页面文档");
+        let path = e.workspace.join("workbench/knowledge").join(format!("{id}.json"));
+        assert!(path.is_file(), "imported copy must live in workspace file storage");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("页面文档"));
+
+        let (status, list) = call(e.clone(), "/api/workbench/knowledge").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list["docs"].as_array().unwrap().len(), 1);
+        assert_eq!(list["docs"][0]["id"], id.as_str());
+
+        // Invalid names/extensions and oversized content are rejected without writing a file.
+        for bad in [
+            serde_json::json!({ "fileName": "../escape.md", "content": "# x" }),
+            serde_json::json!({ "fileName": "note.txt", "content": "# x" }),
+            serde_json::json!({ "fileName": "big.md", "content": "x".repeat(512 * 1024 + 1) }),
+            serde_json::json!({ "fileName": "bad-utf8.md", "content": "x\u{FFFD}" }),
+        ] {
+            let (status, _) = post_json(e.clone(), "/api/workbench/knowledge", &bad).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "bad payload should be rejected: {bad}");
+        }
+        let (_, list) = call(e.clone(), "/api/workbench/knowledge").await;
+        assert_eq!(list["docs"].as_array().unwrap().len(), 1);
+
+        let res = http::router(e.clone())
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/workbench/knowledge/{id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(!path.is_file());
+        assert!(call(e.clone(), "/api/workbench/knowledge").await.1["docs"].as_array().unwrap().is_empty());
+        // Invalid id never reaches the filesystem as a path.
+        let res = http::router(e.clone())
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/workbench/knowledge/bad.id")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let res = http::router(e)
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/workbench/knowledge/kd-missing")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            ;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn workbench_cases_upsert_unique_real_job_link_and_persist() {
+        let e = engine("api-workbench-cases");
+        let local = serde_json::json!({
+            "id": "AD-2418", "title": "订单库连接池打满 502", "status": "running",
+            "source": "Agent 对话", "symptom": "连接池打满"
+        });
+        let (status, body) = post_json(e.clone(), "/api/workbench/cases", &local).await;
+        assert_eq!(status, StatusCode::OK, "upsert failed: {body}");
+        assert_eq!(body["case"]["id"], "AD-2418");
+        assert!(body["case"]["updatedAt"].is_i64());
+        let (status, _) = post_json(e.clone(), "/api/workbench/cases", &serde_json::json!({
+            "id": "bad id!", "title": "x"
+        })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = post_json(e.clone(), "/api/workbench/cases", &serde_json::json!({
+            "id": "AD-1", "title": "x", "realJobId": "NOT-A-JOB"
+        })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let mut linked = local.clone();
+        linked["realJobId"] = serde_json::json!("JOB-2402");
+        linked["status"] = serde_json::json!("done");
+        let (status, body) = post_json(e.clone(), "/api/workbench/cases", &linked).await;
+        assert_eq!(status, StatusCode::OK, "link failed: {body}");
+        assert_eq!(body["case"]["realJobId"], "JOB-2402");
+        let (status, _) = post_json(e.clone(), "/api/workbench/cases", &serde_json::json!({
+            "id": "AD-2419", "title": "另一个问题", "realJobId": "JOB-2402"
+        })).await;
+        assert_eq!(status, StatusCode::CONFLICT, "same real JOB must not link to two cases");
+
+        let (status, list) = call(e.clone(), "/api/workbench/cases").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list["cases"].as_array().unwrap().len(), 1);
+        assert_eq!(list["cases"][0]["status"], "done");
+
+        let db_path = e.db.path().to_path_buf();
+        drop(e);
+        let reopened = Db::open(&db_path).unwrap();
+        let raw = reopened.kv_get("workbench.cases.v1").unwrap();
+        assert!(raw.contains("JOB-2402") && raw.contains("订单库连接池打满 502"));
+    }
+
+    #[tokio::test]
+    async fn manual_with_client_case_id_registers_linked_canonical_case() {
+        let e = engine("api-workbench-manual-case");
+        let (status, body) = post_json(
+            e.clone(),
+            "/api/manual",
+            &serde_json::json!({ "text": "设备启动超时 device=A17", "clientCaseId": "AD-7777" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "manual submit failed: {body}");
+        let job_id = body["id"].as_str().unwrap().to_string();
+        assert!(job_id.starts_with("JOB-"));
+        let (status, list) = call(e, "/api/workbench/cases").await;
+        assert_eq!(status, StatusCode::OK);
+        let case = list["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "AD-7777")
+            .expect("manual submission with clientCaseId must register a canonical case");
+        assert_eq!(case["realJobId"], job_id.as_str());
+        assert_eq!(case["status"], "running");
+    }
+
+    #[tokio::test]
+    async fn workbench_state_cases_and_knowledge_are_isolated_per_workspace() {
+        let a = engine("api-workbench-ws-a");
+        let b = engine("api-workbench-ws-b");
+
+        let state = serde_json::json!({
+            "agent": { "conversations": [], "activeId": "c1", "caps": {} },
+            "cases": [], "routines": [], "candidates": [], "knowledgeDocs": []
+        });
+        assert_eq!(post_json(a.clone(), "/api/workbench/state", &state).await.0, StatusCode::OK);
+        let case = serde_json::json!({ "id": "AD-9001", "title": "workspace A only", "status": "running", "realJobId": "JOB-9001" });
+        assert_eq!(post_json(a.clone(), "/api/workbench/cases", &case).await.0, StatusCode::OK);
+        let (status, _) = post_json(
+            a.clone(),
+            "/api/workbench/knowledge",
+            &serde_json::json!({ "fileName": "a-only.md", "content": "# workspace A secret only" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // Workspace B must not see A's state, problem cases, or imported knowledge files.
+        assert!(call(b.clone(), "/api/workbench/state").await.1["state"].is_null());
+        assert!(call(b.clone(), "/api/workbench/cases").await.1["cases"].as_array().unwrap().is_empty());
+        assert!(call(b.clone(), "/api/workbench/knowledge").await.1["docs"].as_array().unwrap().is_empty());
+        // A still sees all three.
+        assert!(call(a.clone(), "/api/workbench/state").await.1["state"].is_object());
+        assert_eq!(call(a.clone(), "/api/workbench/cases").await.1["cases"].as_array().unwrap().len(), 1);
+        assert_eq!(call(a, "/api/workbench/knowledge").await.1["docs"].as_array().unwrap().len(), 1);
+        // B's disk directory must not have A's injected knowledge file name.
+        assert!(!b.workspace.join("workbench/knowledge").join("a-only.md").exists());
+    }
 }

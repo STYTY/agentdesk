@@ -385,6 +385,84 @@ export function fetchCandidates(): Promise<{ candidates: Job[]; total: number }>
   return request<{ candidates: Job[]; total: number }>('/api/candidates');
 }
 
+/** Submit text to the real manual-diagnosis pipeline; returns the real Job id. */
+export function submitManualDiagnosis(
+  text: string,
+  files: string[] = [],
+  clientCaseId?: string,
+): Promise<{ ok: boolean; id: string }> {
+  return request<{ ok: boolean; id: string }>('/api/manual', {
+    method: 'POST',
+    body: JSON.stringify({ text, files, ...(clientCaseId ? { clientCaseId } : {}) }),
+  });
+}
+
+/** Upload one real attachment into the workspace logs directory for /api/manual. */
+export function uploadManualFile(file: File): Promise<{ name: string }> {
+  return request<{ name: string }>(`/api/manual/file?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  });
+}
+
+/** Workbench state (conversations, local cases, inspection candidates, imported Markdown). */
+export function fetchWorkbenchState(): Promise<{ ok: boolean; state: unknown | null }> {
+  return request<{ ok: boolean; state: unknown | null }>('/api/workbench/state');
+}
+
+export function saveWorkbenchState(
+  state: unknown,
+): Promise<{ ok: boolean; bytes: number; savedAt: number }> {
+  return request<{ ok: boolean; bytes: number; savedAt: number }>('/api/workbench/state', {
+    method: 'POST',
+    body: JSON.stringify(state),
+  });
+}
+
+export interface WorkbenchKnowledgeDoc {
+  id: string;
+  fileName: string;
+  title: string;
+  content: string;
+  source: string;
+  importedAt: number;
+  sizeBytes: number;
+}
+
+export function fetchWorkbenchKnowledge(): Promise<{ ok: boolean; docs: WorkbenchKnowledgeDoc[] }> {
+  return request<{ ok: boolean; docs: WorkbenchKnowledgeDoc[] }>('/api/workbench/knowledge');
+}
+
+export function importWorkbenchKnowledge(input: {
+  fileName: string;
+  content: string;
+  source?: string;
+}): Promise<{ ok: boolean; doc: WorkbenchKnowledgeDoc }> {
+  return request<{ ok: boolean; doc: WorkbenchKnowledgeDoc }>('/api/workbench/knowledge', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteWorkbenchKnowledge(id: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/workbench/knowledge/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Canonical workbench problem registry (SQLite; unique link to real JOB ids). */
+export function fetchWorkbenchCases(): Promise<{ ok: boolean; cases: unknown[] }> {
+  return request<{ ok: boolean; cases: unknown[] }>('/api/workbench/cases');
+}
+
+export function upsertWorkbenchCase(workbenchCase: unknown): Promise<{ ok: boolean; case: unknown }> {
+  return request<{ ok: boolean; case: unknown }>('/api/workbench/cases', {
+    method: 'POST',
+    body: JSON.stringify(workbenchCase),
+  });
+}
+
 export function promoteCandidate(id: string): Promise<{ job: Job }> {
   return request<{ job: Job }>(`/api/candidates/${id}/promote`, { method: 'POST' });
 }

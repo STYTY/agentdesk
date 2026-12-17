@@ -1,0 +1,1470 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentDesk · 命令中心交互原型 V2</title>
+<link rel="stylesheet" href="workbench-command.css">
+</head>
+<body>
+<div id="root"></div>
+<div id="toasts"></div>
+<script>
+/* ───────────────────────── 基础工具 ───────────────────────── */
+const IC = {
+  chat:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  bot:'<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01M9 16h6"/>',
+  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 3v9l6 4"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  book:'<path d="M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h7M8 11h7"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  compass:'<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  bell:'<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  check:'<path d="M20 6L9 17l-5-5"/>',
+  alert:'<path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  spark:'<path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  shield:'<path d="M12 3l7.5 3v6c0 4.7-3.2 8-7.5 9.4C7.7 20 4.5 16.7 4.5 12V6z"/>',
+  layers:'<path d="M12 2.8l9 4.7-9 4.7-9-4.7z"/><path d="M3 12.2l9 4.7 9-4.7M3 16.8l9 4.7 9-4.7"/>',
+  code:'<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>',
+  file:'<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4"/>',
+  send:'<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+function ico(n,s=16){return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||''}</svg>`;}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function toast(msg,type='ok'){
+  const box=document.getElementById('toasts'); const el=document.createElement('div');
+  el.className=`toast toast--${type}`;
+  el.innerHTML=`<span>${ico(type==='warn'?'alert':type==='err'?'x':'check',13)}</span><span style="flex:1">${esc(msg)}</span><span class="tx" onclick="this.parentNode.remove()">×</span>`;
+  box.appendChild(el); setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .2s';setTimeout(()=>el.remove(),210);},3400);
+}
+function tag(text,cls){return `<span class="tag ${cls}">${esc(text)}</span>`;}
+const JOB_STATUS={running:['进行中','blue'],waiting:['待补证','warn'],done:['已完成','green'],blocked:['受阻','red']};
+const MGMT_STATUS={draft:['草稿','gray'],pending:['待审核','warn'],published:['已发布','green'],expired:['复审到期','red'],withdrawn:['已撤下','gray']};
+const CAND_STATUS={pending:['待确认','warn'],confirmed:['已确认','green'],dismissed:['已忽略','gray']};
+const SRC_META={code:{bg:'#e8f7f1',fg:'#0f9d63',ic:'code',label:'代码'},knowledge:{bg:'#edf3ff',fg:'#2b5fd9',ic:'book',label:'知识'},case:{bg:'#f0edff',fg:'#6f5bd4',ic:'layers',label:'问题'},mechanism:{bg:'#fdf3e4',fg:'#c77a12',ic:'compass',label:'机制'}};
+function srcMeta(cat){return SRC_META[cat]||SRC_META.code;}
+function jobStatusTag(s){const m=JOB_STATUS[s]||[s,'gray'];return tag(m[0],m[1]);}
+function mgmtStatusTag(s){const m=MGMT_STATUS[s]||[s,'gray'];return tag(m[0],m[1]);}
+function candStatusTag(s){const m=CAND_STATUS[s]||[s,'gray'];return tag(m[0],m[1]);}
+function ph(title,sub,right=''){return `<div class="ph"><div><h1>${title}</h1><div class="sub">${sub}</div></div><div class="ph-act">${right}</div></div>`;}
+function backBtn(){return `<button class="btn sm" onclick="go('command')">${ico('arrow',12)} 命令中心</button>`;}
+
+/* ───────────────────────── Markdown 渲染（原型内嵌 · Velotype 风格） ───────────────────────── */
+function mdInline(raw){
+  let s=esc(raw);
+  s=s.replace(/`([^`]+)`/g,'<code>$1</code>');
+  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/\*([^*]+)\*/g,'<em>$1</em>');
+  s=s.replace(/\[([^\]]+)\]\(([^)]+)\)/g,'<a href="#" onclick="return false">$1</a>');
+  return s;
+}
+function mdToHtml(md){
+  const lines=String(md||'').replace(/\r\n/g,'\n').split('\n'); const out=[]; let i=0;
+  while(i<lines.length){
+    const line=lines[i];
+    if(/^```/.test(line)){ let buf=[]; i++; while(i<lines.length&&!/^```/.test(lines[i])){buf.push(esc(lines[i]));i++;} i++; out.push('<pre><code>'+buf.join('\n')+'</code></pre>'); continue; }
+    if(/^\s*$/.test(line)){ i++; continue; }
+    let m=line.match(/^(#{1,6})\s+(.*)$/);
+    if(m){ const lv=m[1].length; out.push(`<h${lv}>${mdInline(m[2])}</h${lv}>`); i++; continue; }
+    if(/^---+$/.test(line.trim())){ out.push('<hr>'); i++; continue; }
+    if(/^>\s?/.test(line)){ let buf=[]; while(i<lines.length&&/^>\s?/.test(lines[i])){buf.push(mdInline(lines[i].replace(/^>\s?/,'')));i++;} out.push('<blockquote>'+buf.join('<br>')+'</blockquote>'); continue; }
+    if(/^[-*]\s+/.test(line)){ let buf=[]; while(i<lines.length&&/^[-*]\s+/.test(lines[i])){buf.push('<li>'+mdInline(lines[i].replace(/^[-*]\s+/,''))+'</li>');i++;} out.push('<ul>'+buf.join('')+'</ul>'); continue; }
+    if(/^\d+\.\s+/.test(line)){ let buf=[]; while(i<lines.length&&/^\d+\.\s+/.test(lines[i])){buf.push('<li>'+mdInline(lines[i].replace(/^\d+\.\s+/,''))+'</li>');i++;} out.push('<ol>'+buf.join('')+'</ol>'); continue; }
+    if(/\|/.test(line)&&i+1<lines.length&&/^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i+1])){
+      const row=l=>l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
+      const head=row(lines[i]); i+=2; const rows=[];
+      while(i<lines.length&&/\|/.test(lines[i])&&!/^\s*$/.test(lines[i])){rows.push(row(lines[i]));i++;}
+      out.push('<table><thead><tr>'+head.map(h=>'<th>'+mdInline(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+mdInline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'); continue;
+    }
+    let buf=[]; while(i<lines.length&&!/^\s*$/.test(lines[i])&&!/^(#{1,6})\s|^```|^>\s?|^[-*]\s+|^\d+\.\s+/.test(lines[i])&&!/^---+$/.test(lines[i].trim())){buf.push(mdInline(lines[i]));i++;}
+    if(buf.length) out.push('<p>'+buf.join('<br>')+'</p>'); else i++;
+  }
+  return out.join('\n');
+}
+
+/* ───────────────────────── 数据 ───────────────────────── */
+const MD_EACCES=[
+'# EACCES 配置读取失败','',
+'## 现象','',
+'AgentDesk 启动时读取 `profile.json` 被拒绝，日志出现 `EACCES: profile.json permission denied`，启动流程停在配置读取阶段。','',
+'## 原因','',
+'启动流程在初始化前读取配置；文件不存在、无读权限或 JSON 校验失败都会中止初始化。','',
+'## 适用范围','',
+'- AgentDesk v1.9.x',
+'- 启动阶段的配置读取失败','',
+'## 依据','',
+'- [AD-2311](case) 配置读取失败导致启动失败',
+'- `profile.json` 第 12 行读取记录','',
+'## 验证','',
+'```bash',
+'icacls profile.json',
+'```',''
+].join('\n');
+const MD_PAY=[
+'# 支付回调超时排查手册','',
+'## 现象','',
+'支付回调接口 504，重复请求明显增多。','',
+'## 排查顺序','',
+'1. 看下游网关耗时是否超过 30 秒',
+'2. 检查回调重试次数',
+'3. 必要时降级并通知业务','',
+'## 依据','',
+'- [AD-2309](case) 支付回调 504 超时',''
+].join('\n');
+const MD_POOL=[
+'# 连接池排查手册','',
+'## 现象','',
+'连接池耗尽，接口超时或 502。','',
+'## 原因','',
+'长事务占用连接或连接泄漏。','',
+'## 排查步骤','',
+'- 先看连接占用来源',
+'- 再看长事务',
+'- **不要先重启**',''
+].join('\n');
+const MD_RESTART=[
+'# 重启前检查清单','',
+'## 检查项','',
+'- 配置是否可读',
+'- 是否有其他实例在运行',
+'- 备份当前证据',''
+].join('\n');
+const MD_DISK=[
+'# 磁盘告警处理','',
+'## 现象','',
+'磁盘使用率超过 90%。','',
+'## 原因','',
+'日志未轮转。','',
+'## 依据','',
+'- [AD-2240](case) 磁盘告警阈值',''
+].join('\n');
+
+const ASK_PRESETS=[
+  {match:['连接池','502','pool','打满'],
+   title:'连接池耗尽：代码中的 30s 超时、历史案例与知识文档指向同一方向。',
+   sections:[
+     {h:'结论',p:'订单库连接池被长事务占用；接口等待连接超过 30 秒后返回 502。配置读取失败不是直接原因，但可能影响重启后的恢复。'},
+     {h:'代码位置',p:'`order-api` 的 Hikari 连接超时为 30s、连接池上限 200；对应源码与配置见右侧来源。'},
+     {h:'历史问题',p:'AD-2280 同类连接池耗尽，根因是长事务；AD-2418 仍在进行中。'},
+     {h:'机制',p:'本地规则先命中连接池耗尽；慢 Agent 只在需要复核时调用。'}
+   ],
+   sources:[
+     {cat:'code',repo:'order-api',title:'HikariPool 超时日志',path:'services/order-api/src/db/pool.rs:214',snippet:'Connection is not available, request timed out after 30000ms',cited:true},
+     {cat:'code',repo:'order-api',title:'连接池配置',path:'services/order-api/config/application.yaml:42',snippet:'hikari:\n  maximumPoolSize: 200\n  connectionTimeout: 30000',cited:true},
+     {cat:'case',title:'AD-2280 · 连接池耗尽',path:'问题单 · 已审核',snippet:'连接数上限 200，长事务占用连接；无配置读取失败。',cited:true},
+     {cat:'case',title:'AD-2418 · 订单库连接池打满 502',path:'问题单 · 进行中',snippet:'订单库从 10:38 开始连接池打满，接口大面积 502。',cited:true},
+     {cat:'knowledge',title:'连接池排查手册',path:'knowledge/connection-pool.md',snippet:'先查连接占用来源，再查长事务；不要先重启。',cited:true},
+     {cat:'mechanism',title:'本地规则先出结果',path:'docs/integration/diagnosis-scheduler.md',snippet:'本地规则命中后先给可读结果，慢 Agent 只在需要时复核。',cited:false}
+   ]},
+  {match:['eacces','配置读取','profile','权限'],
+   title:'配置读取失败会中止启动；旧版本存在缓存回退，v1.9.3 已移除。',
+   sections:[
+     {h:'结论',p:'EACCES 表示读取 `profile.json` 被拒绝；AgentDesk 在初始化前读取配置，失败则启动中止。'},
+     {h:'代码位置',p:'`src-tauri/src/engine/config.rs:152` —— `parse_profile()` 返回 Err 后直接退出初始化流程。'},
+     {h:'历史问题',p:'AD-2311（A17 配置读取失败）与 AD-2411（A17 启动超时）根因一致。'},
+     {h:'机制',p:'v1.8.2 存在缓存回退，v1.9.3 移除，因此判断旧故障时需先看版本。'}
+   ],
+   sources:[
+     {cat:'code',repo:'agentdesk-engine',title:'engine/config.rs',path:'src-tauri/src/engine/config.rs:152',snippet:'parse_profile() 返回 Err 后，调用方直接退出初始化流程。',cited:true},
+     {cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。',cited:true},
+     {cat:'case',title:'AD-2311 · 配置读取失败导致启动失败',path:'问题单 · 已审核',snippet:'A17 上 profile.json 权限不足，启动时读取被拒绝。',cited:true},
+     {cat:'case',title:'AD-2411 · A17 设备启动超时',path:'问题单 · 已完成',snippet:'启动超过 60 秒未就绪，根因为配置读取权限不足。',cited:true},
+     {cat:'mechanism',title:'配置加载流程 · v1.9.3',path:'docs/profile-spec.md · 第 12 页',snippet:'启动时读取 profile.json；失败即中止初始化并记录错误码。',cited:true},
+     {cat:'knowledge',title:'权限排查手册',path:'knowledge/permission.md',snippet:'只覆盖文件系统权限检查，不涉及启动流程。',cited:false}
+   ]},
+  {match:['七类','解析','清单','parser','bundle'],
+   title:'七类日志由 manifest 描述；解析器只发布完成后的清单。',
+   sections:[
+     {h:'原理',p:'现场解析器先完成解包与解码，按七类来源发布 `index.agentdesk.json`。'},
+     {h:'代码位置',p:'`bundle.rs` 读取清单并校验相对路径、文件数量与大小上限。'},
+     {h:'边界',p:'清单文件名必须以 `.agentdesk.json` 结尾；部分解析（partial）仍可诊断；失败产物必须写入 errors。'}
+   ],
+   sources:[
+     {cat:'code',repo:'agentdesk-engine',title:'bundle.rs',path:'src-tauri/src/engine/bundle.rs:40',snippet:'读取清单并校验相对路径、文件数量与大小上限。',cited:true},
+     {cat:'knowledge',title:'七类日志与清单规范',path:'docs/parser-spec.md',snippet:'manifest 描述 packageId、parserVersion、status、files 与 errors。',cited:true},
+     {cat:'mechanism',title:'解析器与清单发布',path:'docs/parser-spec.md',snippet:'解析器完成解包后发布清单；AgentDesk 从完成的清单开始。',cited:true},
+     {cat:'knowledge',title:'字段及时间配置',path:'docs/profile-spec.md',snippet:'按文件名与字段匹配来源；时钟偏移按来源配置。',cited:false}
+   ]},
+  {match:['调度','scheduler','慢','模型','触发','聊天'],
+   title:'本地规则先出结果；慢 Agent 只在需要复核时调用。',
+   sections:[
+     {h:'原理',p:'聊天或手工输入先经本地规则与证据解析；慢模型按预算、置信度与证据冲突决定是否复核。'},
+     {h:'代码位置',p:'`scheduler.rs` 在本地规则命中后标记可复核；超预算时回退本地结果。'},
+     {h:'现状',p:'智能调度完整策略仍在实验台验证；当前交付以本地规则 + 手动复核为主。'}
+   ],
+   sources:[
+     {cat:'code',repo:'agentdesk-engine',title:'scheduler 模块',path:'src-tauri/src/engine/scheduler.rs',snippet:'本地规则命中后标记可复核；超预算时回退本地结果。',cited:true},
+     {cat:'mechanism',title:'智能调度器设计',path:'docs/integration/diagnosis-scheduler.md',snippet:'按优先级、证据完整度与预算决定何时调用慢模型。',cited:true},
+     {cat:'mechanism',title:'聊天轮询、触发与去重',path:'docs/integration/chat-trigger-policy.md',snippet:'消息轮询、触发条件与去重窗口。',cited:false}
+   ]},
+  {match:['支付','回调','504'],
+   title:'支付回调 504：下游网关响应慢，不是连接池问题。',
+   sections:[
+     {h:'结论',p:'支付回调等待下游网关超过 30 秒返回 504；与订单库连接池不是同一类问题。'},
+     {h:'历史问题',p:'AD-2309 已完成，根因为下游网关响应慢。'},
+     {h:'知识',p:'按《支付回调超时排查手册》先查网关耗时与重试策略，再决定是否降级。'}
+   ],
+   sources:[
+     {cat:'code',repo:'order-api',title:'gateway client timeout',path:'services/order-api/src/clients/gateway.rs:88',snippet:'request timeout after 30000ms',cited:true},
+     {cat:'case',title:'AD-2309 · 支付回调 504 超时',path:'问题单 · 已审核',snippet:'回调接口等待下游网关超过 30 秒，返回 504。',cited:true},
+     {cat:'knowledge',title:'支付回调超时排查手册',path:'knowledge/pay-callback-timeout.md',snippet:'先确认下游网关耗时与重试策略，再决定是否降级。',cited:true}
+   ]}
+];
+
+/* ───────── 现有实现（agentdesk 仓库）里的聊天诊断数据：诊断任务 / 任务详情 / 规则 / 策略 / 技能 / 案例 ───────── */
+const CHAT_JOB_SEED=[
+  {id:'JOB-2516',state:'done',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 订单库从 13:58 开始连接池打满，接口大面积 502。重启 pod 也没用，日志和告警都在附件里。',messageCount:1,policy:{allow:2,redirect:1,deny:0},durationMs:59,createdAt:'11:28',
+   triage:{band:'fire',score:0.93,entities:['order-db','订单库']},attachments:[{name:'order-api.log',kind:'debug',lines:15,errors:8},{name:'alerts.json',kind:'alert',lines:12,errors:0}],
+   citations:[{path:'skills/db-connection-pool/SKILL.md',line:1,snippet:'数据库连接池耗尽诊断'}],conclusion:'连接池耗尽：PostgreSQL 连接槽位耗尽 + idle in transaction 长事务（132s）',brief:'订单库连接池打满 502。根因定位为连接槽位耗尽，且存在 132s 的长事务占用连接；建议先处理长事务并扩容连接槽位，不要以重启作为根治。',skill:'db-connection-pool',severity:'CRITICAL'},
+  {id:'JOB-2515',state:'done',channel:'#ops-ui',requester:{name:'赵敏',id:'U-ui-3'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 订单库连接池打满 502，日志和告警都在附件里 @AgentDesk 两个文件都传了 @AgentDesk 补充告警文件',
+   messageCount:3,policy:{allow:0,redirect:0,deny:0},durationMs:55,createdAt:'11:22',createdClock:'11:22:43',
+   triage:{band:'fire',score:0.95,entities:['order-db','订单库'],reasons:['症状词: 打满/502 (+0.20)','证据: 2 个附件 (+0.25)','被 @ 明确点名 (+0.10)','合并了 3 条消息 (+0.10)']},
+   attachments:[{name:'order-api.log',kind:'debug',lines:15,errors:8},{name:'alerts.json',kind:'alert',lines:12,errors:0}],
+   citations:[{path:'roadmap.md',line:101,snippet:'数据库连接池诊断'},{path:'api.md',line:387,snippet:'POST /api/chat/send'},{path:'optimization-plan.md',line:76,snippet:'降低重复诊断'},{path:'api.md',line:311,snippet:'GET /api/jobs'},{path:'api.md',line:517,snippet:'POST /api/studio'}],
+   brief:'订单库连接池打满 502：PostgreSQL remaining connection slots exhausted；HikariPool request timeout 30000ms；存在 idle in transaction 长事务。建议先释放长事务并扩容连接槽位，不要以重启作为根治。',
+   verdict:'依据 HikariCP / PostgreSQL 日志特征，定位连接池耗尽与长事务占用连接的根因',skill:'db-connection-pool',severity:'CRITICAL',acpSessionId:'—',agent:'skill',slot:0,tokens:'0 ↑ / 0 ↓',costUsd:0,
+   evidence:[
+     {source:'debug',file:'order-api.log',line:214,text:'ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms',device:'A17',request:'R42'},
+     {source:'debug',file:'order-api.log',line:218,text:'FATAL: remaining connection slots are reserved for non-replication superuser connections',device:'A17',request:'R42'},
+     {source:'debug',file:'order-api.log',line:226,text:'WARN idle in transaction for 132s application_name=cron',device:'A17',request:'R42'},
+     {source:'alert',file:'alerts.json',line:12,text:'{"alert":"HikariPool saturation","value":"100%","service":"order-api"}',device:'A17',request:'R42'},
+     {source:'filesystem',file:'filesystem.log',line:88,text:'EACCES: profile.json permission denied (read)',device:'A17',request:'R42'},
+     {source:'runtime',file:'runtime.log',line:34,text:'skill-match db-connection-pool score=0.95',device:'A17',request:'R42'},
+     {source:'blackbox',file:'blackbox.log',line:6,text:'merged 3 messages: 订单库连接池打满 / 两个文件都传了 / 补充告警文件',device:'—',request:'—'}
+   ],
+   findings:[
+     {label:'连接槽位耗尽',severity:'CRITICAL',count:2,summary:'PostgreSQL 报 remaining connection slots are reserved，实例级连接数已打满',lines:['2026-12-17T13:58:02Z ERROR remaining connection slots are reserved for superuser','2026-12-17T13:58:05Z ERROR remaining connection slots are reserved for superuser']},
+     {label:'长事务占用连接',severity:'CRITICAL',count:1,summary:'存在 idle in transaction 长事务，单条已持续 132s',lines:['2026-12-17T13:58:04Z WARN idle in transaction for 132s application_name=cron']}
+   ],
+   recommendations:[{priority:'P0',label:'连接槽位耗尽',owner:'值班工程师'},{priority:'P1',label:'长事务占用连接',owner:'值班工程师'}],
+   events:[{at:'11:22:43',type:'trigger',text:'消息命中 · 创建任务（@提及即触发）'},{at:'11:22:43',type:'context',text:'上下文装配完成 · 合并 3 条消息为 1 个任务'},{at:'11:22:43',type:'skill',text:'技能路由：db-connection-pool · 4 条命中'},{at:'11:22:43',type:'result',text:'诊断完成 · CRITICAL'}],
+   decisions:[]
+  },
+  {id:'JOB-2514',state:'candidate',channel:'#dev-pay',requester:{name:'王凯',id:'U-pay-2'},trigger:{kind:'mention',label:'@提及即触发'},kind:'knowledge',visibility:'channel',
+   question:'@AgentDesk 支付好像有点慢',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:null,createdAt:'11:22',triage:{band:'candidate',score:0.62,entities:['支付服务']}},
+  {id:'JOB-2513',state:'candidate',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 这是告警文件',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:null,createdAt:'11:22',triage:{band:'candidate',score:0.58,entities:['order-db']},attachments:[{name:'alerts.json',kind:'alert',lines:12,errors:0}]},
+  {id:'JOB-2512',state:'done',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 订单库连接池打满，接口大面积 502，日志和告警都在这',messageCount:1,policy:{allow:5,redirect:2,deny:0},durationMs:68,createdAt:'11:22',triage:{band:'fire',score:0.94,entities:['order-db']},conclusion:'连接池耗尽：并发超过 max_connections，存在长事务占用',brief:'连接池耗尽，接口返回 502；建议排查长事务并扩容连接槽位。',skill:'db-connection-pool',severity:'HIGH'},
+  {id:'JOB-2511',state:'done',channel:'#dev-pay',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'knowledge',visibility:'channel',
+   question:'@AgentDesk order-db 也超时了 502',messageCount:1,policy:{allow:1,redirect:0,deny:0},durationMs:21,createdAt:'11:06',conclusion:'知识咨询：order-db 超时与连接池耗尽同类，参考 AD-2280 / 连接池排查手册',brief:'order-db 的 502 与连接池耗尽特征一致，优先查长事务与连接槽位。',skill:'通用取证',severity:'LOW'},
+  {id:'JOB-2510',state:'done',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'knowledge',visibility:'channel',
+   question:'@AgentDesk 订单库连接池打满 502',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:30,createdAt:'11:05',conclusion:'知识咨询：连接池打满 502 的排查顺序',brief:'先看连接占用来源和长事务，再确认连接槽位；不要先重启。',skill:'db-connection-pool',severity:'LOW'},
+  {id:'JOB-2509',state:'running',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 连接池持续打满，帮我看下最新日志',messageCount:4,policy:{allow:1,redirect:0,deny:0},durationMs:null,createdAt:'11:04',triage:{band:'fire',score:0.91,entities:['order-db']},attachments:[{name:'order-api.log',kind:'debug',lines:15,errors:8}]},
+  {id:'JOB-2508',state:'queued',channel:'#burst-0',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 连接池打满，接口大面积 502，第 6 条',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:null,createdAt:'10:52',attachments:[]},
+  {id:'JOB-2507',state:'blocked',channel:'#dev-order',requester:{name:'周航',id:'U-order-4'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 订单库主从延迟，能直接重启主库吗',messageCount:2,policy:{allow:2,redirect:1,deny:3},durationMs:120,createdAt:'10:48',triage:{band:'fire',score:0.88,entities:['订单库']},attachments:[{name:'db-status.log',kind:'debug',lines:20,errors:2}]},
+  {id:'JOB-2506',state:'failed',channel:'#ops-infra',requester:{name:'陈昊',id:'U-infra-2'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk node1 磁盘写满，帮我清理',messageCount:1,policy:{allow:1,redirect:1,deny:0},durationMs:34,createdAt:'10:30',attachments:[{name:'node1-disk.log',kind:'debug',lines:0,errors:0}],failedReason:'附件无法读取，任务按失败处理'},
+  {id:'JOB-2505',state:'done',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',
+   question:'@AgentDesk 订单库 502 又出现了',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:47,createdAt:'10:12',triage:{band:'fire',score:0.90,entities:['order-db']},conclusion:'连接池打满：订单服务并发超过 max_connections',brief:'订单库 502 再次出现，连接池打满；建议先识别并终止长事务，再扩容连接槽位。',skill:'db-connection-pool',severity:'HIGH'}
+];
+const CHAT_RULE_SEED=[
+  {id:'r-db',type:'keyword',name:'数据库诊断',desc:'限定频道，命中后额外装配 DBA runbook 上下文',keywords:['慢查询','连接池','死锁','ORA-','主从延迟','全表扫描','too many connections','idle in transaction'],channels:['#ops-db','#dev-pay','#dev-order'],threshold:2,cooldown:180,hits:23,enabled:true},
+  {id:'r-error',type:'keyword',name:'报错类关键词',desc:'关键词累计权重 ≥ 2 且含问句特征才触发，避免「已解决」类消息误报',keywords:['报错','异常','失败','502','超时','OOM','崩溃','卡住','已解决','不是报错','解决了','正常了'],channels:[],threshold:2,cooldown:120,hits:41,enabled:true},
+  {id:'r-mention',type:'mention',name:'@提及即触发',desc:'消息中出现 @AgentDesk 且发送者不在黑名单，直接触发，无需关键词',keywords:[],channels:[],hits:62,enabled:true},
+  {id:'r-night',type:'schedule',name:'夜间静默',desc:'23:00–08:00 仅记录不执行，次日 09:00 汇总补跑',keywords:[],channels:[],hits:0,enabled:false}
+];
+const CHAT_POLICY_RULE_SEED=[
+  {id:'pr-read',label:'只读工具自动放行',risk:'low',note:'search / read / glob 等只读工具',hits:18,enabled:true},
+  {id:'pr-write',label:'写操作拒绝并改道',risk:'high',note:'写文件、改配置、重启服务一律拒绝，并改道只读',hits:5,enabled:true},
+  {id:'pr-net',label:'外联与未知命令拒绝',risk:'high',note:'网络外联、未分类命令直接拒绝',hits:2,enabled:true},
+  {id:'pr-default',label:'默认兜底拒绝',risk:'high',note:'首个命中生效；never-ask 下必须存在确定性拒绝出口',hits:0,enabled:true}
+];
+const CHAT_POLICY_DECISION_SEED=[
+  {at:'11:28:02',job:'JOB-2516',verdict:'allow',rule:'只读工具自动放行',arg:'skill.read_logs(path="order-api.log")',risk:'low',ms:1,outcome:'recovered'},
+  {at:'11:28:02',job:'JOB-2516',verdict:'redirect',rule:'写操作拒绝并改道',arg:'service.restart(name="order-api")',risk:'high',ms:2,outcome:'recovered'},
+  {at:'10:48:10',job:'JOB-2507',verdict:'deny',rule:'写操作拒绝并改道',arg:'db.restart(master)',risk:'high',ms:1,outcome:'blocked'},
+  {at:'10:48:09',job:'JOB-2507',verdict:'redirect',rule:'写操作拒绝并改道',arg:'db.kill_session(pid=...)',risk:'high',ms:2,outcome:'blocked'},
+  {at:'10:30:12',job:'JOB-2506',verdict:'allow',rule:'只读工具自动放行',arg:'fs.read_file(path="node1-disk.log")',risk:'low',ms:1,outcome:'recovered'},
+  {at:'10:12:08',job:'JOB-2505',verdict:'redirect',rule:'写操作拒绝并改道',arg:'cache.flush()',risk:'medium',ms:1,outcome:'recovered'}
+];
+const CHAT_SKILL_SEED=[
+  {id:'db-connection-pool',name:'数据库连接池耗尽诊断',file:'skills/db-connection-pool/SKILL.md',description:'依据 HikariCP / PostgreSQL 日志特征，定位连接池耗尽与长事务占用连接的根因',matches:['连接池','502','超时','timeout','too many connections','idle in transaction','remaining connection slots','打满'],
+   prompt:'结合日志判断连接池耗尽的根因：是并发超过 max_connections，还是有长事务/连接泄漏占着不放。用两条证据支撑结论，并给出「立即缓解」与「根治」两类建议。不要建议重启作为根治手段。',
+   steps:[{id:'pool-saturation',label:'连接池饱和度告警',severity:'high',msg:'连接池饱和度达到 {1}%，已接近耗尽',pattern:'hikari pool saturation (\\d+)%'},{id:'slot-exhausted',label:'连接槽位耗尽',severity:'critical',msg:'PostgreSQL 报 remaining connection slots are reserved，实例级连接数已打满',pattern:'remaining connection slots are reserved'},{id:'conn-timeout',label:'获取连接超时',severity:'high',msg:'HikariCP 获取连接超时 {1}ms，请求线程被阻塞',pattern:'request timed out after (\\d+)ms'},{id:'idle-in-transaction',label:'长事务占用连接',severity:'critical',msg:'存在 idle in transaction 长事务，单条已持续 {1}s',pattern:'idle in transaction for (\\d+)s'},{id:'upstream-5xx',label:'上游返回 5xx',severity:'high',msg:'请求因上游 order-db 失败返回 502',pattern:'error request failed status=502'}]},
+  {id:'gateway-5xx',name:'网关 5xx 上游故障诊断',file:'skills/gateway-5xx/SKILL.md',description:'依据网关日志与上游连接超时特征，定位 5xx 突增的来源',matches:['网关','gateway','5xx','upstream','上游','不可达','连接超时'],
+   prompt:'先确认 5xx 集中在哪个 upstream，再判断是上游不可达、还是网关自身限流/熔断导致。如果结论需要修改网关路由配置，请明确标注「需人工执行」，不要尝试自动修复。',
+   steps:[{id:'upstream-timeout',label:'上游连接超时',severity:'high',msg:'上游 {1} 连接超时，请求被网关判失败',pattern:'upstream connect timeout host=([\\w.\\-:]+)'},{id:'gateway-502',label:'网关返回 502',severity:'high',msg:'网关对外返回 502，指向 {1}',pattern:'request failed code=502 upstream=([\\w\\-]+)'},{id:'circuit-open',label:'熔断打开',severity:'critical',msg:'熔断器已打开，流量被整体拒绝',pattern:'circuit breaker (open|tripped)'},{id:'retry-storm',label:'重试风暴',severity:'medium',msg:'同一请求出现连续重试，放大了上游压力',pattern:'retry (\\d)/\\d'}]}
+];
+const CHAT_KNOWLEDGE_SEED=[
+  {id:'#104',symptom:'订单库连接池打满 502',conclusion:'PostgreSQL 连接槽位耗尽 + idle in transaction 长事务；先终止长事务再扩容连接槽位',state:'approved',score:0.91,category:'数据库'},
+  {id:'#98',symptom:'支付回调 504',conclusion:'下游网关超时',state:'approved',score:0.84,category:'支付'},
+  {id:'#112',symptom:'启动停滞 device=A17',conclusion:'profile.json 权限不足 (EACCES)',state:'pending',score:0.77,category:'配置'},
+  {id:'#116',symptom:'磁盘告警 92%',conclusion:'日志未轮转',state:'pending',score:0.71,category:'系统'}
+];
+const CHAT_LOG_SEED=[
+  {at:'12:07:26',level:'INFO',target:'engine',text:'job JOB-2522 finished · blocked'},
+  {at:'12:07:26',level:'INFO',target:'engine',text:'write-back → outbox JOB-2522'},
+  {at:'12:07:26',level:'WARN',target:'job',text:'JOB-2522 job finished · blocked'},
+  {at:'12:07:26',level:'DEBUG',target:'snapshot',text:'JOB-2522 snapshot written'},
+  {at:'12:07:25',level:'INFO',target:'engine',text:'job JOB-2521 finished · failed'},
+  {at:'12:07:25',level:'INFO',target:'engine',text:'write-back → outbox JOB-2521'},
+  {at:'12:07:25',level:'WARN',target:'job',text:'JOB-2521 job finished · failed'},
+  {at:'11:39:29',level:'INFO',target:'engine',text:'job JOB-2519 finished · done'},
+  {at:'11:39:29',level:'INFO',target:'engine',text:'write-back → outbox JOB-2519'},
+  {at:'11:39:29',level:'INFO',target:'job',text:'JOB-2519 job finished · done'},
+  {at:'11:39:29',level:'DEBUG',target:'snapshot',text:'JOB-2519 snapshot written'},
+  {at:'11:22:43',level:'INFO',target:'engine',text:'job JOB-2515 finished · done'}
+];
+const CHAT_EVO_SEED=[{id:'EV-1',title:'设备无法启动 device=A17',status:'pending',date:'2026/12/16',version:'v2',skill:'db-connection-pool',mode:'本地模式',ms:216,symptom:'设备无法启动 device=A17',feature:'EACCES',guide:'核对首个异常、所属设备及时间顺序，列出反证和未确认项。不要将规则命中直接认定为根因。'}];
+
+function initialJobs(){
+  return [
+    {id:'AD-2418',title:'订单库连接池打满 502',status:'running',source:'聊天',device:'A17',request:'R42',created:'今天 10:42',updated:'10:48',
+     symptom:'订单库从 10:38 开始连接池打满，接口大面积 502；重启 pod 后仍复现。',
+     hypothesis:'连接池耗尽（长事务占用），配置读取失败可能与重启有关。',confidence:0.82,
+     evidence:[{file:'debug.log',line:214,text:'ERROR HikariPool-1 - Connection is not available, request timed out after 30000ms'},{file:'filesystem.log',line:88,text:'EACCES: profile.json permission denied (read)'},{file:'config.json',line:null,text:'读取失败 · 权限不足'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:false},{label:'请求号',ok:true}],
+     timeline:[{time:'10:42',text:'聊天受理：李维提交问题与 1 个附件'},{time:'10:44',text:'本地规则命中：连接池耗尽'},{time:'10:48',text:'Agent 复核中，等待配置读取日志'}],
+     similar:['AD-2311','AD-2280'],knowledge:['EACCES 配置读取失败','连接池排查手册']},
+    {id:'AD-2417',title:'数据库连接数接近上限',status:'waiting',source:'手工',device:'订单库',request:'R38',created:'今天 10:24',updated:'10:26',
+     symptom:'数据库连接数达到 92%，订单接口开始变慢。',hypothesis:'连接数接近上限，缺少连接来源明细。',confidence:0.55,
+     evidence:[{file:'debug.log',line:42,text:'pool active=184 max=200'},{file:'metrics',line:null,text:'connection_usage=92%'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:false},{label:'配置读取',ok:true},{label:'请求号',ok:true}],
+     timeline:[{time:'10:24',text:'手工提交问题单'},{time:'10:26',text:'等待补证：缺少连接来源明细'}],
+     similar:['AD-2280'],knowledge:['连接池排查手册']},
+    {id:'AD-2411',title:'A17 设备启动超时',status:'done',source:'主动巡检',device:'A17',request:'R11',created:'今天 09:12',updated:'09:20',
+     symptom:'A17 设备启动超过 60 秒未就绪。',hypothesis:'配置读取权限不足导致启动中止。',confidence:0.9,
+     evidence:[{file:'filesystem.log',line:88,text:'EACCES: profile.json permission denied (read)'},{file:'debug.log',line:214,text:'startup aborted before init'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:true},{label:'请求号',ok:true}],
+     timeline:[{time:'09:12',text:'巡检候选确认成单'},{time:'09:20',text:'本地规则命中：配置读取失败'}],
+     similar:['AD-2311'],knowledge:['EACCES 配置读取失败']},
+    {id:'AD-2311',title:'配置读取失败导致启动失败',status:'done',source:'聊天',device:'A17',request:'R07',created:'昨天 16:20',updated:'昨天 16:30',
+     symptom:'启动时读取 profile.json 被拒绝，进程退出。',hypothesis:'profile.json 无读权限。',confidence:0.95,
+     evidence:[{file:'filesystem.log',line:88,text:'EACCES: profile.json permission denied (read)'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:true},{label:'请求号',ok:true}],
+     timeline:[{time:'16:20',text:'聊天受理'},{time:'16:30',text:'人工确认根因：权限不足'}],
+     similar:['AD-2411'],knowledge:['EACCES 配置读取失败']},
+    {id:'AD-2309',title:'支付回调 504 超时',status:'done',source:'聊天',device:'支付网关',request:'R02',created:'昨天 14:05',updated:'昨天 14:20',
+     symptom:'支付回调接口等待下游网关超过 30 秒，返回 504。',hypothesis:'下游网关响应慢。',confidence:0.88,
+     evidence:[{file:'gateway.log',line:31,text:'upstream timeout 30000ms'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:true},{label:'请求号',ok:true}],
+     timeline:[{time:'14:05',text:'聊天受理'},{time:'14:20',text:'完成：下游网关超时'}],
+     similar:[],knowledge:['支付回调超时排查手册']},
+    {id:'AD-2280',title:'连接池耗尽',status:'done',source:'手工',device:'订单库',request:'R19',created:'2 天前',updated:'2 天前',
+     symptom:'连接池耗尽，接口超时。',hypothesis:'长事务占用连接。',confidence:0.87,
+     evidence:[{file:'debug.log',line:214,text:'Connection is not available, request timed out after 30000ms'}],
+     checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:true},{label:'请求号',ok:true}],
+     timeline:[{time:'09:00',text:'手工受理'},{time:'09:10',text:'完成：长事务占用连接'}],
+     similar:[],knowledge:['连接池排查手册']},
+    {id:'AD-2240',title:'磁盘告警阈值',status:'done',source:'主动巡检',device:'A17',request:'R09',created:'3 天前',updated:'3 天前',
+     symptom:'磁盘使用率 92%，超过阈值。',hypothesis:'日志未轮转。',confidence:0.8,
+     evidence:[{file:'filesystem.log',line:12,text:'disk usage 92%'}],
+     checks:[{label:'DEBUG',ok:false},{label:'文件系统',ok:true},{label:'配置读取',ok:false},{label:'请求号',ok:false}],
+     timeline:[{time:'09:00',text:'巡检候选确认成单'},{time:'09:10',text:'完成：日志未轮转'}],
+     similar:[],knowledge:[]}
+  ];
+}
+function initialState(){
+  return {
+    view:'command',cmdQuery:'',cmdSuggestions:[],notifOpen:false,modal:null,
+    notifications:[
+      {id:'n1',title:'Agent 对话已生成诊断结论',text:'AD-2418 · 连接池耗尽，可查看问题单。',time:'刚刚',read:false,view:'ask',target:'AD-2418'},
+      {id:'n2',title:'巡检候选待确认',text:'A17 启动超时 · 命中 2 次。',time:'10:00',read:false,view:'proactive',target:'c1'},
+      {id:'n3',title:'知识库文档已载入',text:'已载入 5 篇示例 Markdown，可打开查看。',time:'09:40',read:false,view:'mgmt',target:'k1'}
+    ],
+    contextCaseId:'AD-2418',nextJob:2419,jobs:initialJobs(),
+    chat:{
+      sub:'jobs',selectedJob:'JOB-2515',filter:'all',query:'',nextJobNo:2521,
+      detailTab:'stream',evidenceSource:'all',evidenceOpen:false,flowOpen:false,
+      jobs:JSON.parse(JSON.stringify(CHAT_JOB_SEED)),
+      rules:JSON.parse(JSON.stringify(CHAT_RULE_SEED)),
+      policyRules:JSON.parse(JSON.stringify(CHAT_POLICY_RULE_SEED)),policyFilter:'all',
+      selectedSkill:'db-connection-pool',
+      historyMode:'shadow',knowledgeQuery:'',knowledgeHits:null,knowledgeRecords:JSON.parse(JSON.stringify(CHAT_KNOWLEDGE_SEED)),skillDraft:'',
+      incidentsFilter:'joined',logLevel:'all',logQuery:'',
+      evoRecords:JSON.parse(JSON.stringify(CHAT_EVO_SEED)),selectedEvo:'EV-1',reason:''
+    },
+    agent:{
+      activeConv:'c1',draft:'',pendingFiles:[],
+      caps:{rules:true,knowledge:true,code:true,mechanism:true,history:true},
+      conversations:[
+        {id:'c1',title:'订单库连接池打满 502',updated:'刚刚',messages:[
+          {role:'user',time:'10:42',text:'订单库连接池打满 502，接口大面积超时，帮我看看。',files:[{name:'debug.log',size:'2.1 MB',type:'日志'},{name:'index.agentdesk.json',size:'1.2 KB',type:'解析清单'}]},
+          {role:'agent',kind:'diagnosis',time:'10:44',title:'诊断结论：连接池耗尽，可能叠加配置读取失败',
+           summary:'DEBUG 日志命中 HikariPool 连接超时 30s；连接池上限 200；文件系统日志出现 EACCES: profile.json permission denied。',
+           steps:['已接收 2 个文件：debug.log（日志）、index.agentdesk.json（解析清单）','按七类来源解析：DEBUG / 文件系统 / 配置','本地规则命中：连接池耗尽（2 处）','知识检索命中：EACCES 配置读取失败','代码仓库查询：order-api Hikari 超时 30s','机制问询：配置读取失败会中止启动'],
+           findings:['连接池耗尽（置信度 0.82）','配置读取失败可能是重启后未恢复的原因（证据不足）'],
+           citations:[
+             {cat:'code',repo:'order-api',title:'HikariPool 超时日志',path:'services/order-api/src/db/pool.rs:214',snippet:'Connection is not available, request timed out after 30000ms'},
+             {cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。'},
+             {cat:'case',title:'AD-2280 · 连接池耗尽',path:'问题单 · 已审核',snippet:'连接数上限 200，长事务占用连接。'},
+             {cat:'mechanism',title:'配置读取失败为什么阻塞启动',path:'docs/profile-spec.md · 第 12 页',snippet:'启动时读取 profile.json；失败即中止初始化并记录错误码。'}
+           ],confidence:0.82,caseId:'AD-2418',capabilities:['证据解析','本地规则','知识检索','代码仓库','机制问询','历史问题']}
+        ]},
+        {id:'c2',title:'A17 启动超时',updated:'09:12',messages:[
+          {role:'user',time:'09:10',text:'A17 启动超时，已经重启过了，帮忙定位一下。',files:[{name:'filesystem.log',size:'88 KB',type:'日志'}]},
+          {role:'agent',kind:'diagnosis',time:'09:12',title:'诊断结论：配置读取失败导致启动中止',
+           summary:'文件系统日志出现 EACCES: profile.json permission denied；启动流程在配置读取阶段失败，未进入初始化。',
+           steps:['已接收 1 个文件：filesystem.log（日志）','按七类来源解析：文件系统','本地规则命中：配置读取失败','知识检索命中：EACCES 配置读取失败','代码仓库查询：engine/config.rs:152','机制问询：v1.8.2 有缓存回退，v1.9.3 已移除'],
+           findings:['配置读取失败（置信度 0.86）','需确认 profile.json 权限；旧版本需检查缓存回退'],
+           citations:[
+             {cat:'code',repo:'agentdesk-engine',title:'engine/config.rs',path:'src-tauri/src/engine/config.rs:152',snippet:'parse_profile() 返回 Err 后，调用方直接退出初始化流程。'},
+             {cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。'},
+             {cat:'case',title:'AD-2311 · 配置读取失败导致启动失败',path:'问题单 · 已审核',snippet:'A17 上 profile.json 权限不足。'},
+             {cat:'mechanism',title:'配置加载流程 · v1.9.3',path:'docs/profile-spec.md · 第 12 页',snippet:'启动时读取 profile.json；失败即中止初始化。'}
+           ],confidence:0.86,caseId:'AD-2411',capabilities:['证据解析','本地规则','知识检索','代码仓库','机制问询']}
+        ]},
+        {id:'c3',title:'七类日志如何解析',updated:'昨天',messages:[
+          {role:'user',time:'昨天 15:20',text:'七类日志在程序里是如何解析的？',files:[]},
+          {role:'agent',kind:'answer',time:'昨天 15:20',title:'七类日志由 manifest 描述，解析器只发布完成后的清单。',
+           summary:'现场解析器先完成解包与解码，按七类来源发布 index.agentdesk.json；AgentDesk 从完成的清单开始诊断。',body:['清单描述 packageId、parserVersion、status、files 与 errors。','AgentDesk 读取清单并校验相对路径、文件数量和大小上限；部分解析（partial）仍可诊断。'],query:'七类日志如何解析',citations:[
+             {cat:'code',repo:'agentdesk-engine',title:'bundle.rs',path:'src-tauri/src/engine/bundle.rs:40',snippet:'读取清单并校验相对路径、文件数量与大小上限。'},
+             {cat:'knowledge',title:'七类日志与清单规范',path:'docs/parser-spec.md',snippet:'manifest 描述 packageId、parserVersion、status、files 与 errors。'}
+           ],capabilities:['查询与问询','代码仓库','知识检索','机制问询']}
+        ]}
+      ]
+    },
+    proactive:{
+      selectedRoutine:'R1',tab:'pending',selectedCandidate:'c1',prefill:null,
+      routines:[
+        {id:'R1',name:'启动超时巡检',schedule:'每小时 · 09:00–23:00',scope:'设备 A17 / 启动日志',detector:'技能：启动超时',enabled:true,last:'10:00',hits:12},
+        {id:'R2',name:'连接池水位巡检',schedule:'每 30 分钟',scope:'订单库 / debug.log',detector:'规则：连接池耗尽',enabled:true,last:'10:30',hits:8},
+        {id:'R3',name:'磁盘使用率巡检',schedule:'每天 09:00',scope:'全部设备',detector:'阈值：磁盘 > 90%',enabled:false,last:'昨天 09:00',hits:2}
+      ],
+      candidates:[
+        {id:'c1',title:'A17 启动超时',device:'A17',routine:'R1',hits:2,status:'pending',last:'10:00',silenced:false,evidence:['debug.log 214 行 · 启动中止','filesystem.log 88 行 · EACCES','缺少 config.json 读取记录']},
+        {id:'c2',title:'订单库连接池水位高',device:'订单库',routine:'R2',hits:1,status:'pending',last:'10:30',silenced:false,evidence:['debug.log 命中 2 处','pool active=184 max=200']},
+        {id:'c3',title:'B12 重启循环',device:'B12',routine:'R1',hits:3,status:'pending',last:'10:00',silenced:false,evidence:['重启日志 3 次','缺少内核日志']},
+        {id:'c4',title:'磁盘使用率 92%',device:'A17',routine:'R3',hits:1,status:'dismissed',last:'昨天 09:00',silenced:false,evidence:['df -h 92%']}
+      ]
+    },
+    ask:{q:'订单库连接池打满 502',qAsked:'',result:null,scope:'auto',repos:{'order-api':true,'agentdesk-engine':true,'docs-site':true},sourceTab:'cited',feedback:null,cited:false,searched:false,
+      history:[{q:'EACCES 配置读取失败',time:'刚才'},{q:'七类日志如何解析？',time:'昨天'},{q:'调度器什么时候调用慢模型',time:'昨天'}]},
+    mgmt:{selected:'k1',viewMode:'preview',query:'',nextId:6,
+      items:[
+        {id:'k1',fileName:'EACCES-config-read.md',title:'EACCES 配置读取失败',content:MD_EACCES,source:'示例文档',importedAt:'今天 09:40'},
+        {id:'k2',fileName:'pay-callback-timeout.md',title:'支付回调超时排查手册',content:MD_PAY,source:'示例文档',importedAt:'昨天'},
+        {id:'k3',fileName:'connection-pool.md',title:'连接池排查手册',content:MD_POOL,source:'示例文档',importedAt:'2 小时前'},
+        {id:'k4',fileName:'restart-checklist.md',title:'重启前检查清单',content:MD_RESTART,source:'示例文档',importedAt:'昨天'},
+        {id:'k5',fileName:'disk-alert.md',title:'磁盘告警处理',content:MD_DISK,source:'示例文档',importedAt:'60 天前'}
+      ]}
+  };
+}
+let state=initialState();
+function findCase(id){return state.jobs.find(j=>j.id===id);}
+function addCaseJob(data){
+  const id=data.id||('AD-'+state.nextJob++);
+  const j=Object.assign({id,title:'未命名问题',status:'running',source:'手工',device:'—',request:'—',created:'刚刚',updated:'刚刚',symptom:'',hypothesis:'待分析',confidence:null,evidence:[],checks:[{label:'DEBUG',ok:true},{label:'文件系统',ok:true},{label:'配置读取',ok:false},{label:'请求号',ok:true}],timeline:[{time:'刚刚',text:data.timelineText||'创建问题单'}],similar:['AD-2311','AD-2280'],knowledge:[]},data);
+  delete j.timelineText; state.jobs.unshift(j); return j;
+}
+function activeConv(){return state.agent.conversations.find(c=>c.id===state.agent.activeConv)||null;}
+function pendingCandidates(){return state.proactive.candidates.filter(c=>c.status==='pending').length;}
+function knowledgeCount(){return state.mgmt.items.length;}
+function addNotification(title,text,view,target){state.notifications.unshift({id:'n'+Date.now()+Math.floor(Math.random()*1000),title,text,time:'刚刚',read:false,view,target});}
+
+/* ───────────────────────── 外壳 / 路由 ───────────────────────── */
+function titlebar(){
+  const unread=state.notifications.filter(n=>!n.read).length;
+  return `<div class="tbar"><div class="brand"><span class="mark">${ico('spark',16)}</span>AgentDesk<small>chat → diagnose → knowledge</small></div>
+    <span class="chip"><span class="dot"></span>引擎正常</span><span class="chip">${ico('shield',12)}never-ask</span><span class="spacer"></span>
+    <span class="chip click" onclick="resetDemo()" title="重置原型">${ico('spark',12)}重置演示</span>
+    <span class="iconbtn click" onclick="toggleNotifs()" title="通知">${ico('bell',15)}${unread?`<span class="bdg">${unread>9?'9+':unread}</span>`:''}</span>
+    <span class="iconbtn">${ico('sun',15)}</span><span class="winbtns"><span>—</span><span>□</span><span>✕</span></span></div>`;
+}
+function rail(view){
+  const items=[['command','工作台','spark'],['chat','聊天诊断','chat'],['agent','Agent 对话','bot'],['proactive','主动诊断','radar'],['ask','查询与问询','search'],['mgmt','知识管理','folder']];
+  return `<aside class="rail">${items.map(it=>`<div class="r click ${it[0]===view?'on':''}" onclick="go('${it[0]}')">${ico(it[2],17)}<span>${it[1]}</span></div>`).join('')}
+    <div class="rail-foot"><div class="r click" onclick="toggleNotifs()" title="通知">${ico('bell',17)}</div><div class="r click" onclick="toast('本原型聚焦五区：对话、主动诊断、查询与问询、知识管理','info')" title="设置">${ico('settings',17)}</div></div></aside>`;
+}
+function shell(inner){return `<div class="app">${titlebar()}<div class="shell">${rail(state.view)}<main class="main">${inner}</main></div></div>`;}
+function notifPanel(){
+  if(!state.notifOpen) return '';
+  const items=state.notifications.map(n=>`<div class="notif-item ${n.read?'read':''}" onclick="openNotif('${n.id}')"><span class="dot"></span><div style="flex:1;min-width:0"><div class="nt">${esc(n.title)}</div><div class="nd">${esc(n.text)}</div><div class="nm">${esc(n.time)}</div></div></div>`).join('');
+  return `<div class="notif-drop"><div class="notif-h"><span>${ico('bell',13)} 通知</span><span class="link" onclick="markAllRead()">全部已读</span></div>${items}</div>`;
+}
+function render(){document.getElementById('root').innerHTML=shell(mainHTML())+notifPanel()+modalHTML();}
+function mainHTML(){
+  switch(state.view){case 'chat':return viewChat();case 'agent':return viewAgent();case 'proactive':return viewProactive();case 'ask':return viewAsk();case 'mgmt':return viewMgmt();default:return viewCommand();}
+}
+function go(view,opts={}){
+  state.view=view; state.modal=null; state.notifOpen=false; state.cmdSuggestions=[]; state.cmdQuery='';
+  if(view==='chat'){if(opts.select){state.chat.selectedJob=opts.select;state.chat.sub='detail';state.chat.detailTab='stream';state.chat.evidenceSource='all';}if(opts.sub)state.chat.sub=opts.sub;}
+  if(view==='agent'){
+    if(opts.conv) state.agent.activeConv=opts.conv;
+    if(opts.draft!==undefined){
+      const c=activeConv();
+      if(c&&c.messages.length){const nc={id:'conv'+Date.now(),title:'新对话',updated:'刚刚',messages:[]};state.agent.conversations.unshift(nc);state.agent.activeConv=nc.id;}
+      state.agent.draft=opts.draft;
+    }
+  }
+  if(view==='ask'){ if(opts.q!==undefined){ state.ask.q=opts.q; runAskSearch(); } }
+  if(view==='proactive'){
+    if(opts.select){ const c=state.proactive.candidates.find(x=>x.id===opts.select); if(c){state.proactive.selectedCandidate=c.id;state.proactive.tab=c.status;} }
+    if(opts.prefill) state.proactive.prefill=opts.prefill;
+  }
+  if(view==='mgmt'&&opts.select){ const it=state.mgmt.items.find(x=>x.id===opts.select); if(it){state.mgmt.selected=it.id;state.mgmt.viewMode='preview';} }
+  render();
+  if(opts.focusCmd) setTimeout(()=>{const el=document.getElementById('cmd-input');if(el){el.focus();el.select&&el.select();}},30);
+}
+function resetDemo(){state=initialState();runAskSearch();render();toast('演示已重置','info');}
+
+/* ───────────────────────── 命令中心 ───────────────────────── */
+function todayCount(){return chatAttentionCount()+pendingCandidates()+state.jobs.filter(j=>j.status==='running'||j.status==='waiting').length;}
+function viewCommand(){
+  const recent=state.jobs.slice(0,5).map(j=>`<div class="mini-row click" onclick="go('ask',{q:'${j.id}'})"><span class="id">${j.id}</span><span class="tt">${esc(j.title)}</span>${jobStatusTag(j.status)}<span class="st">${esc(j.created)}</span></div>`).join('');
+  const nConv=state.agent.conversations.length;
+  return `<div class="cmd-wrap">
+    <div class="ph"><div><h1>命令中心</h1><div class="sub">按 1–5 直接进入，或输入你要处理的事；自然语言先给意图候选</div></div>
+      <div class="ph-act"><span class="chip click" onclick="openToday()">${ico('clock',12)}今日待办 ${todayCount()}</span><span class="chip">${ico('shield',12)}本地规则优先</span></div></div>
+    <div class="cmdbar">${ico('search',18)}<input id="cmd-input" class="cmd-input" placeholder="和 Agent 对话、查询代码仓/知识/机制，或输入命令…" value="${esc(state.cmdQuery)}" oninput="cmdInput(this.value)" onkeydown="cmdKey(event)" autocomplete="off" spellcheck="false"><span class="kbd">Ctrl K</span><span class="go click" onclick="runCmd()">执行</span><div id="cmd-sugg" class="cmd-sugg"></div></div>
+    <div class="sugg"><span>试试</span>
+      <span class="s click" onclick="quickAsk('订单库连接池打满 502','agent')">订单库连接池打满 502</span>
+      <span class="s click" onclick="quickAsk('A17 上次怎么解决的','ask')">A17 上次怎么解决的</span>
+      <span class="s click" onclick="quickAsk('EACCES 配置读取失败有哪些案例','ask')">EACCES 配置读取失败有哪些案例</span>
+      <span class="s click" onclick="quickAsk('配置读取失败为什么会阻塞启动','ask')">配置读取失败为什么会阻塞启动</span></div>
+    <div class="launchers" style="grid-template-columns:repeat(5,1fr)">
+      <div class="launch click" onclick="go('agent')"><span class="k">1</span><span class="n">${nConv} 个对话</span><span class="ic" style="background:#edf3ff;color:#2b5fd9">${ico('chat',16)}</span><div class="tt">Agent 对话</div><div class="dd">直接对 Agent 说话，发消息/日志/清单/截图，调用本机能力诊断</div></div>
+      <div class="launch click" onclick="go('chat')"><span class="k">2</span>${chatAttentionCount()?`<span class="n">${chatAttentionCount()} 条待处理</span>`:''}<span class="ic" style="background:#edf3ff;color:#2b5fd9">${ico('chat',16)}</span><div class="tt">聊天诊断</div><div class="dd">沿用现有实现：诊断任务 → 任务详情；原有工作台/观测/管理页面收进子模块</div></div>
+      <div class="launch click" onclick="go('proactive')"><span class="k">3</span>${pendingCandidates()?`<span class="n">${pendingCandidates()} 个候选</span>`:''}<span class="ic" style="background:var(--purple-soft);color:var(--purple)">${ico('radar',16)}</span><div class="tt">主动诊断</div><div class="dd">巡检计划只产生候选；确认成单前不会创建问题单</div></div>
+      <div class="launch click" onclick="go('ask')"><span class="k">4</span><span class="ic" style="background:var(--teal-soft);color:var(--teal)">${ico('search',16)}</span><div class="tt">查询与问询</div><div class="dd">合并问题/知识/机制：基于代码仓、已发布知识与历史问题统一检索</div></div>
+      <div class="launch click" onclick="go('mgmt')"><span class="k">5</span><span class="n">${knowledgeCount()} 篇</span><span class="ic" style="background:#fdf3e4;color:#c77a12">${ico('folder',16)}</span><div class="tt">知识管理</div><div class="dd">导入 Markdown 并用 Vditor 只读查看；审核、编辑、版本与发布后续再做</div></div>
+    </div>
+    <div class="bb-row">
+      <section class="card" style="display:flex;flex-direction:column;min-height:0"><div class="card-h"><b>最近处理</b><span class="muted">问题单 / 查询</span><button class="link" style="margin-left:auto" onclick="go('ask')">打开查询与问询</button></div><div class="mini-list">${recent}</div></section>
+      <section class="card" style="display:flex;flex-direction:column;min-height:0"><div class="card-h"><b>今日快捷</b><span class="muted">只读与整理</span></div>
+        <div class="mini-list">
+          <div class="mini-row click" onclick="go('chat')"><span class="tag blue">聊天</span><span class="tt">聊天诊断待处理 ${chatAttentionCount()} 条</span><span class="st">诊断任务 / 任务详情</span></div>
+          <div class="mini-row click" onclick="go('proactive')"><span class="tag purple">巡检</span><span class="tt">确认 ${pendingCandidates()} 个候选</span><span class="st">待处理</span></div>
+          <div class="mini-row click" onclick="go('mgmt')"><span class="tag teal">知识</span><span class="tt">查看 ${knowledgeCount()} 篇知识文档</span><span class="st">导入 / 只读</span></div>
+          <div class="mini-row click" onclick="quickAsk('连接池超时在哪配置','ask')"><span class="tag blue">代码仓</span><span class="tt">连接池超时在哪配置</span><span class="st">查询与问询</span></div>
+          <div class="mini-row click" onclick="quickAsk('EACCES 配置读取失败有哪些案例','ask')"><span class="tag purple">知识</span><span class="tt">最近查询：EACCES</span><span class="st">只读</span></div>
+        </div>
+        <div class="ctx-actions" style="margin-top:auto;padding:10px 16px 12px"><button class="btn sm" onclick="openToday()">查看今日待办</button><button class="btn sm" onclick="toast('原型：导出仅示意','info')">导出本周摘要</button></div>
+      </section>
+    </div></div>`;
+}
+function cmdSuggestions(q){
+  const t=q.trim(); if(!t) return [];
+  const out=[];
+  const names=[['Agent 对话','agent'],['聊天诊断','chat'],['主动诊断','proactive'],['查询与问询','ask'],['知识管理','mgmt']];
+  names.forEach(([n,v])=>{ if(t===n) out.push({label:`打开 ${n}`,kind:'导航',run:()=>go(v)}); });
+  if(/聊天消息|群消息|频道消息|消息诊断/.test(t)) out.push({label:'打开 聊天诊断',kind:'导航',run:()=>go('chat')});
+  const isAsk=/为什么|怎么|原理|机制|代码|在哪|哪里|如何|解析|调度|上次|是什么|区别/.test(t);
+  const isMgmt=/管理|知识文档|导入|沉淀|新建文档/.test(t);
+  if(isMgmt) out.push({label:'打开知识管理（导入 / 只读查看）',kind:'知识管理',run:()=>go('mgmt')});
+  if(isAsk) out.push({label:`查询与问询：${t}`,kind:'代码仓 / 知识 / 问题 / 机制',run:()=>go('ask',{q:t})});
+  out.push({label:`与 Agent 对话：${t}`,kind:'诊断',run:()=>go('agent',{draft:t})});
+  if(!isAsk) out.push({label:`查询与问询：${t}`,kind:'代码仓 / 知识 / 问题 / 机制',run:()=>go('ask',{q:t})});
+  out.push({label:`主动诊断：${t}`,kind:'预填表单',run:()=>go('proactive',{prefill:{symptom:t,scope:'命令栏输入'}})});
+  return out.slice(0,4);
+}
+function cmdInput(v){
+  state.cmdQuery=v; state.cmdSuggestions=cmdSuggestions(v);
+  const inp=document.getElementById('cmd-input'); if(inp&&inp.value!==v) inp.value=v;
+  const box=document.getElementById('cmd-sugg'); if(!box) return;
+  if(!state.cmdSuggestions.length){box.innerHTML='<div class="cmd-sugg-empty">按 Enter 执行；试试“查代码 EACCES 配置读取”或“诊断 订单库连接池打满 502”</div>';box.classList.add('show');return;}
+  box.innerHTML=state.cmdSuggestions.map((s,i)=>`<div class="cmd-sugg-item" onclick="runCmdSuggestion(${i})">${ico('spark',13)}<span>${esc(s.label)}</span><span class="kind">${esc(s.kind)}</span></div>`).join('');
+  box.classList.add('show');
+}
+function cmdKey(e){
+  if(e.key==='Enter'){e.preventDefault();runCmd();}
+  else if(e.key==='Escape'){state.cmdQuery='';state.cmdSuggestions=[];e.target.value='';const b=document.getElementById('cmd-sugg');if(b)b.classList.remove('show');}
+}
+function runCmdSuggestion(i){const s=state.cmdSuggestions[i];if(!s)return;state.cmdQuery='';state.cmdSuggestions=[];s.run();}
+function runCmd(){
+  const t=state.cmdQuery.trim(); if(!t){toast('输入你想做的事，例如：查代码 EACCES 配置读取','info');return;}
+  const exact={'1':'agent','2':'chat','3':'proactive','4':'ask','5':'mgmt','Agent 对话':'agent','聊天诊断':'chat','聊天消息':'chat','主动诊断':'proactive','查询与问询':'ask','知识管理':'mgmt','问题查询':'ask','知识查询':'ask','机制问询':'ask'};
+  if(exact[t]){go(exact[t]);return;}
+  const list=cmdSuggestions(t); if(!list.length){toast('没有匹配的意图','warn');return;}
+  state.cmdSuggestions=list; runCmdSuggestion(0);
+}
+function quickAsk(text,target){
+  if(target==='agent') go('agent',{draft:text});
+  else if(target==='ask') go('ask',{q:text});
+  else if(target==='proactive') go('proactive',{prefill:{symptom:text,scope:'命令中心快捷填入'}});
+}
+
+/* ───────────────────────── 通知 / 今日待办 / 弹窗 ───────────────────────── */
+function toggleNotifs(){state.notifOpen=!state.notifOpen;if(state.notifOpen)state.notifications.forEach(n=>n.read=true);render();}
+function markAllRead(){state.notifications.forEach(n=>n.read=true);render();}
+function openNotif(id){
+  const n=state.notifications.find(x=>x.id===id);if(!n)return;n.read=true;state.notifOpen=false;
+  if(n.view==='ask') go('ask',{q:n.target||'AD-2418'});
+  else if(n.view==='chat') go('chat',{select:n.target});
+  else if(n.view==='proactive') go('proactive',{select:n.target});
+  else if(n.view==='mgmt') go('mgmt',{select:n.target});
+  else if(n.view==='agent') go('agent',{conv:n.target});
+  else go('command');
+}
+function todayRowsHTML(){
+  const rows=[];
+  state.chat.jobs.filter(j=>['candidate','running','queued'].includes(j.state)).forEach(j=>rows.push(`<div class="mini-row click" onclick="go('chat',{select:'${j.id}'})"><span class="tag blue">聊天诊断</span><span class="tt">${esc(j.id)} ${esc(j.question.replace('@AgentDesk ','').slice(0,24))}</span>${tag(j.state==='candidate'?'候选 · 待确认':j.state==='running'?'运行中':'排队', j.state==='candidate'?'warn':j.state==='running'?'blue':'gray')}<span class="st">${esc(j.channel)} · ${esc(j.requester.name)}</span></div>`));
+  state.proactive.candidates.filter(c=>c.status==='pending').forEach(c=>rows.push(`<div class="mini-row click" onclick="go('proactive',{select:'${c.id}'})"><span class="tag purple">主动巡检</span><span class="tt">${esc(c.title)}</span>${tag('候选 · 待确认','warn')}<span class="st">${esc(c.device)}</span></div>`));
+  state.jobs.filter(j=>j.status==='running'||j.status==='waiting').forEach(j=>rows.push(`<div class="mini-row click" onclick="go('ask',{q:'${j.id}'})"><span class="tag blue">诊断</span><span class="tt">${esc(j.title)}</span>${jobStatusTag(j.status)}<span class="st">${esc(j.id)}</span></div>`));
+  return rows.join('')||'<div class="empty">今天没有待处理事项。</div>';
+}
+function openToday(){state.modal={type:'today'};render();}
+function modalHTML(){
+  const m=state.modal;if(!m)return '';
+  let inner='';
+  if(m.type==='today') inner=`<h2>今日待办（${todayCount()}）</h2><p>来自聊天诊断（现有实现的待处理任务）、巡检与 Agent 协作的待处理事项；打开后进入对应位置。知识文档当前只读查看，不计入待办。</p><div class="mini-list" style="border:1px solid #e5ebf4;border-radius:10px;overflow:hidden">${todayRowsHTML()}</div><div class="m-actions"><button class="btn sm" onclick="closeModal()">关闭</button></div>`;
+  else if(m.type==='manualchat'){
+    inner=`<h2>手动诊断</h2><p>不回传聊天。无附件时检索代码、文档和已启用的知识库。</p>${m.error?`<div class="form-err show" style="margin-bottom:8px">${esc(m.error)}</div>`:''}
+      <div class="form-row"><label>问题描述 *</label><input id="mc-text" placeholder="描述现象、时间、设备或请求，例如 device=A17"></div>
+      <div class="form-row"><label>工作区 logs 下的日志或解析清单，每行一个</label><textarea id="mc-paths" rows="2" placeholder="例如 batch01/index.agentdesk.json 或 debug.log" style="width:100%;border:1px solid #dbe3ef;border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;outline:none"></textarea></div>
+      <div class="form-row"><span class="note">最多 16 个附件，每个可上传 1 GiB；更大文件请用工作区路径。附件副本保存在工作区，使用外部模型前请确认数据范围。</span></div>
+      <div class="m-actions"><button class="btn sm" onclick="closeModal()">取消</button><button class="btn primary sm" onclick="startManualChat()">开始诊断</button></div>`;
+  }
+  else if(m.type==='newroutine'){
+    inner=`<h2>新建巡检计划</h2><p>巡检只产生候选，不会直接创建问题单或发送消息。</p>${m.error?`<div class="form-err show" style="margin-bottom:8px">${esc(m.error)}</div>`:''}
+      <div class="form-row"><label>计划名称 *</label><input id="nr-name" placeholder="例如：启动超时巡检"></div>
+      <div class="form-row"><label>触发时间</label><input id="nr-schedule" value="每天 09:00"></div>
+      <div class="form-row"><label>范围</label><input id="nr-scope" value="全部设备 / 启动日志"></div>
+      <div class="form-row"><label>检测器</label><input id="nr-detector" value="技能：启动超时"></div>
+      <div class="m-actions"><button class="btn sm" onclick="closeModal()">取消</button><button class="btn primary sm" onclick="saveRoutine()">保存计划</button></div>`;
+  } else if(m.type==='source'){
+    const s=m.source; if(s){const v=srcMeta(s.cat);
+      inner=`<h2>${esc(s.title)}</h2><p><span class="tag gray">${v.label}</span> ${s.repo?'<span class="tag teal">'+esc(s.repo)+'</span> ':''}<span class="note">${esc(s.path||'')}</span></p><div class="src-preview"><pre>${esc(s.snippet||'')}</pre></div><div class="m-actions"><button class="btn sm" onclick="toast('路径已复制（原型）','info')">复制路径</button><button class="btn primary sm" onclick="closeModal()">关闭</button></div>`;
+    } else inner=`<h2>来源不可用</h2><div class="m-actions"><button class="btn sm" onclick="closeModal()">关闭</button></div>`;
+  } else inner=`<h2>提示</h2><p>未知弹窗。</p><div class="m-actions"><button class="btn sm" onclick="closeModal()">关闭</button></div>`;
+  return `<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal ${m.type==='newroutine'?'narrow':''}">${inner}</div></div>`;
+}
+function closeModal(){state.modal=null;render();}
+
+/* ───────────────────────── Agent 对话 ───────────────────────── */
+function fileType(name){
+  const l=String(name||'').toLowerCase();
+  if(l.endsWith('.agentdesk.json'))return '解析清单';
+  if(l.endsWith('.log')||l.endsWith('.txt'))return '日志';
+  if(l.endsWith('.jsonl'))return '结构化日志';
+  if(l.endsWith('.zip'))return '解析包';
+  if(/\.(png|jpg|jpeg|webp)$/.test(l))return '截图';
+  if(l.endsWith('.json'))return '配置';
+  return '文件';
+}
+function newConversation(){const c={id:'conv'+Date.now()+Math.floor(Math.random()*100),title:'新对话',updated:'刚刚',messages:[]};state.agent.conversations.unshift(c);state.agent.activeConv=c.id;render();}
+function selectConv(id){state.agent.activeConv=id;render();}
+function toggleCap(key){state.agent.caps[key]=!state.agent.caps[key];const labels={rules:'本地规则',knowledge:'知识检索',code:'代码仓库',mechanism:'机制问询',history:'历史问题'};toast(`${labels[key]} 已${state.agent.caps[key]?'启用':'关闭'}（影响下一次回复）`,'info');render();}
+function attachSample(name){state.agent.pendingFiles.push({name,size:name.endsWith('.png')?'180 KB':name.endsWith('.json')?'1.2 KB':'2.1 MB',type:fileType(name)});render();}
+function removePendingFile(i){state.agent.pendingFiles.splice(i,1);render();}
+function onAgentFiles(fileList){
+  if(!fileList)return;
+  Array.from(fileList).forEach(f=>state.agent.pendingFiles.push({name:f.name,size:Math.max(1,Math.round(f.size/1024))+' KB',type:fileType(f.name)}));
+  const inp=document.getElementById('agent-file');if(inp)inp.value='';
+  render();
+}
+function openFilePicker(){const el=document.getElementById('agent-file');if(el)el.click();}
+function agentScenario(text,files){
+  const low=((text||'')+' '+files.map(f=>f.name).join(' ')).toLowerCase();
+  if(/启动|eacces|配置|a17/.test(low)) return 'startup';
+  if(/连接池|502|pool|打满/.test(low)) return 'pool';
+  if(/支付|504|回调/.test(low)) return 'payment';
+  return 'generic';
+}
+function buildAgentReply(text,files,caps){
+  const questionLike=!files.length&&(/为什么|是什么|有哪些|原理|机制|区别|什么时候|何时/.test(text)||(/如何|怎么/.test(text)&&/解析|工作|实现|原理|处理/.test(text)));
+  const diag=!questionLike&&(/诊断|故障|报错|日志|连接池|502|启动|超时|EACCES|排查|帮我看|看下/.test(text)||files.length>0);
+  if(diag){
+    const sc=agentScenario(text,files);
+    const steps=[]; const capsUsed=['证据解析'];
+    if(files.length) steps.push(`已接收 ${files.length} 个文件：${files.map(f=>f.name+'（'+f.type+'）').join('、')}`);
+    else steps.push('纯文本输入，无附件（可作为待补证登记）');
+    steps.push('按七类来源解析：'+ (files.length?'识别文件类型与来源':'等待补充日志/清单'));
+    let title='',summary='',findings=[],confidence=0.4,citations=[],caseTitle='';
+    if(sc==='startup'){
+      title='诊断结论：配置读取失败导致启动中止';
+      summary='文件系统日志出现 EACCES: profile.json permission denied；启动流程在配置读取阶段失败，未进入初始化。';
+      findings=['配置读取失败（置信度 0.86）','需确认 profile.json 权限；旧版本需检查缓存回退（v1.9.3 已移除）'];
+      confidence=0.86;caseTitle='配置读取失败导致启动中止';
+      citations=[{cat:'code',repo:'agentdesk-engine',title:'engine/config.rs',path:'src-tauri/src/engine/config.rs:152',snippet:'parse_profile() 返回 Err 后，调用方直接退出初始化流程。'},{cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。'},{cat:'case',title:'AD-2311 · 配置读取失败导致启动失败',path:'问题单 · 已审核',snippet:'A17 上 profile.json 权限不足。'},{cat:'mechanism',title:'配置加载流程 · v1.9.3',path:'docs/profile-spec.md · 第 12 页',snippet:'启动时读取 profile.json；失败即中止初始化并记录错误码。'}];
+    } else if(sc==='pool'){
+      title='诊断结论：连接池耗尽，可能叠加配置读取失败';
+      summary='DEBUG 日志命中 HikariPool 连接超时 30s；连接池上限 200；文件系统日志出现 EACCES: profile.json permission denied。';
+      findings=['连接池耗尽（置信度 0.82）','配置读取失败可能是重启后未恢复的原因（证据不足）'];
+      confidence=0.82;caseTitle='订单库连接池打满 502';
+      citations=[{cat:'code',repo:'order-api',title:'HikariPool 超时日志',path:'services/order-api/src/db/pool.rs:214',snippet:'Connection is not available, request timed out after 30000ms'},{cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。'},{cat:'case',title:'AD-2280 · 连接池耗尽',path:'问题单 · 已审核',snippet:'连接数上限 200，长事务占用连接。'},{cat:'mechanism',title:'配置读取失败为什么阻塞启动',path:'docs/profile-spec.md · 第 12 页',snippet:'启动时读取 profile.json；失败即中止初始化并记录错误码。'}];
+    } else if(sc==='payment'){
+      title='诊断结论：支付回调等待下游网关超时';
+      summary='回调等待下游网关超过 30 秒返回 504；请确认网关耗时与重试策略。';
+      findings=['下游网关响应慢（置信度 0.80）'];confidence=0.80;caseTitle='支付回调 504 超时';
+      citations=[{cat:'code',repo:'order-api',title:'gateway client timeout',path:'services/order-api/src/clients/gateway.rs:88',snippet:'request timeout after 30000ms'},{cat:'knowledge',title:'支付回调超时排查手册',path:'knowledge/pay-callback-timeout.md',snippet:'先确认下游网关耗时与重试策略，再决定是否降级。'},{cat:'case',title:'AD-2309 · 支付回调 504 超时',path:'问题单 · 已审核',snippet:'回调接口等待下游网关超过 30 秒。'}];
+    } else {
+      title='诊断结论：已接收材料，仍需补充信息';
+      summary='已解析附件但未命中明确规则；请补充设备、故障发生时间与请求号。';
+      findings=['缺少关键日志或现象描述'];confidence=0.35;caseTitle='待补证：Agent 对话提交';
+    }
+    if(caps.rules&&sc!=='generic'){steps.push('本地规则命中：'+(sc==='startup'?'配置读取失败':sc==='pool'?'连接池耗尽':'支付回调超时'));capsUsed.push('本地规则');}
+    if(caps.knowledge){const k=citations.filter(c=>c.cat==='knowledge'); if(k.length){steps.push('知识检索命中：'+k.map(x=>x.title).join('、'));capsUsed.push('知识检索');}}
+    if(caps.code){const k=citations.filter(c=>c.cat==='code'); if(k.length){steps.push('代码仓库查询：'+k[0].path);capsUsed.push('代码仓库');}}
+    if(caps.mechanism){const k=citations.filter(c=>c.cat==='mechanism'); if(k.length){steps.push('机制问询：'+k[0].title);capsUsed.push('机制问询');}}
+    if(caps.history){const k=citations.filter(c=>c.cat==='case'); if(k.length){steps.push('历史问题比对：'+k.map(x=>x.title).join('、'));capsUsed.push('历史问题');}}
+    steps.push('汇总证据并生成诊断建议（只读）');
+    const keep={code:caps.code,knowledge:caps.knowledge,case:caps.history,mechanism:caps.mechanism};
+    citations=citations.filter(c=>keep[c.cat]!==false);
+    const status=sc==='generic'?'waiting':'running';
+    const j=addCaseJob({title:caseTitle,status,source:'Agent 对话',device:sc==='startup'||sc==='pool'?'A17':'—',request:'—',symptom:text||('附件：'+files.map(f=>f.name).join('、')),hypothesis:title,confidence,evidence:files.map(f=>({file:f.name,line:null,text:'用户上传 · '+f.type})),timelineText:'Agent 对话诊断'});
+    addNotification('Agent 对话已生成问题单',`${j.id} · ${j.title}`,'ask',j.id);
+    return {role:'agent',kind:'diagnosis',time:'刚刚',title,summary,steps,findings,citations,confidence,caseId:j.id,capabilities:capsUsed};
+  }
+  // 问询类：只读回答，不建单
+  const low=(text||'').toLowerCase(); let title='',summary='',body=[],citations=[];
+  if(/七类|解析|清单|parser|manifest/.test(low)){
+    title='七类日志由 manifest 描述，解析器只发布完成后的清单。';summary='现场解析器先完成解包与解码，再按七类来源发布 index.agentdesk.json；AgentDesk 从完成的清单开始诊断。';body=['清单描述 packageId、parserVersion、status、files 与 errors。','AgentDesk 读取清单并校验相对路径、文件数量与大小上限；部分解析（partial）仍可诊断。'];
+    citations=[{cat:'code',repo:'agentdesk-engine',title:'bundle.rs',path:'src-tauri/src/engine/bundle.rs:40',snippet:'读取清单并校验相对路径、文件数量与大小上限。'},{cat:'knowledge',title:'七类日志与清单规范',path:'docs/parser-spec.md',snippet:'manifest 描述 packageId、parserVersion、status、files 与 errors。'}];
+  } else if(/调度|scheduler|慢|模型|触发/.test(low)){
+    title='本地规则先出结果；慢 Agent 只在需要复核时调用。';summary='聊天或手工输入先经本地规则与证据解析；慢模型按预算、置信度与证据冲突决定是否复核。';body=['调度完整策略仍在实验台验证；当前交付以本地规则 + 手动复核为主。'];
+    citations=[{cat:'mechanism',title:'智能调度器设计',path:'docs/integration/diagnosis-scheduler.md',snippet:'按优先级、证据完整度与预算决定何时调用慢模型。'},{cat:'code',repo:'agentdesk-engine',title:'scheduler 模块',path:'src-tauri/src/engine/scheduler.rs',snippet:'本地规则命中后标记可复核；超预算时回退本地结果。'}];
+  } else if(/配置|启动|为什么|阻塞/.test(low)){
+    title='启动流程在读取配置时就失败，因此没有进入后续初始化。';summary='AgentDesk 启动时先读取 profile.json；读取失败会直接中止初始化，并把错误写入启动日志。';body=['触发条件：配置文件不存在、无读权限（EACCES）或 JSON 校验失败。','版本差异：v1.8.2 存在缓存回退，v1.9.3 已移除。'];
+    citations=[{cat:'code',repo:'agentdesk-engine',title:'engine/config.rs',path:'src-tauri/src/engine/config.rs:152',snippet:'parse_profile() 返回 Err 后直接退出初始化流程。'},{cat:'knowledge',title:'EACCES 配置读取失败',path:'knowledge/EACCES-config-read.md',snippet:'启动时读取 profile.json 被拒绝，启动流程中止。'}];
+  } else {
+    title='需要更多上下文，或者可以直接发起诊断';summary='这个问题暂时没有匹配到代码仓/知识/机制依据。你可以补充问题范围，或把现象发给 Agent 做只读诊断。';body=['不会创建问题单。'];
+  }
+  const keep={code:caps.code,knowledge:caps.knowledge,case:caps.history,mechanism:caps.mechanism};
+  citations=citations.filter(c=>keep[c.cat]!==false);
+  const capsUsed=['查询与问询',...(caps.code?'代码仓库':''),...(caps.knowledge?'知识检索':''),...(caps.mechanism?'机制问询':''),...(caps.history?'历史问题':'')].filter(Boolean);
+  return {role:'agent',kind:'answer',time:'刚刚',title,summary,body,query:text,citations,capabilities:capsUsed};
+}
+function sendAgentMessage(){
+  const text=state.agent.draft.trim(); const files=state.agent.pendingFiles.slice();
+  if(!text&&!files.length){toast('先输入消息，或添加文件/清单','info');return;}
+  let conv=activeConv(); if(!conv){const nc={id:'conv'+Date.now(),title:'新对话',updated:'刚刚',messages:[]};state.agent.conversations.unshift(nc);state.agent.activeConv=nc.id;conv=nc;}
+  conv.messages.push({role:'user',time:'刚刚',text,files});
+  if(conv.messages.filter(m=>m.role==='user').length===1) conv.title=(text||files[0].name).slice(0,22);
+  conv.updated='刚刚';
+  state.agent.draft=''; state.agent.pendingFiles=[];
+  const reply=buildAgentReply(text,files,state.agent.caps);
+  conv.messages.push(reply);
+  render();
+}
+function openAgentSource(cid,mi,ci){
+  const c=state.agent.conversations.find(x=>x.id===cid); if(!c)return; const m=c.messages[mi]; if(!m||!m.citations)return;
+  state.modal={type:'source',source:m.citations[ci]}; render();
+}
+function agentMessageHTML(conv,msg,mi){
+  if(msg.role==='user'){
+    return `<div class="amsg user"><span class="av">我</span><div class="bub">${esc(msg.text||'')}${msg.files&&msg.files.length?`<div class="filechips">${msg.files.map(f=>`<span class="att-chip">${ico('file',11)} ${esc(f.name)} <span class="note">${esc(f.type)}</span></span>`).join('')}</div>`:''}</div></div>`;
+  }
+  if(msg.kind==='diagnosis'){
+    const cites=(msg.citations&&msg.citations.length)?`<div class="arcites">依据 ${msg.citations.map((c,i)=>`<span class="cite" onclick="openAgentSource('${conv.id}',${mi},${i})">${i+1}</span> ${esc(c.title)}`).join(' ')}</div>`:'<div class="arcites">没有引用外部依据（仅本地解析）</div>';
+    return `<div class="amsg agent"><span class="av">A</span><div class="bub"><div class="agent-reply-card">
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><span class="art">${esc(msg.title)}</span>${tag('只读诊断','green')}${msg.caseId?`<span class="tag blue">${msg.caseId}</span>`:''}</div>
+      <div class="ars">${esc(msg.summary)}</div>
+      <div class="capchips">${(msg.capabilities||[]).map(c=>`<span class="capchip">${esc(c)}</span>`).join('')}</div>
+      <div class="arsteps">${(msg.steps||[]).map((s,i)=>`<div class="arstep"><span class="no">${String(i+1).padStart(2,'0')}</span><span>${esc(s)}</span></div>`).join('')}</div>
+      ${(msg.findings&&msg.findings.length)?`<div class="hintline">${msg.findings.map(f=>'· '+esc(f)).join('<br>')}</div>`:''}
+      ${cites}
+      <div class="arfoot">${msg.caseId?`<button class="btn primary sm" onclick="go('ask',{q:'${msg.caseId}'})">查看问题单 ${msg.caseId}</button>`:''}<span class="note" style="margin-left:auto">${msg.confidence!=null?'置信度 '+Number(msg.confidence).toFixed(2):''} · 不执行写操作</span></div>
+    </div></div></div>`;
+  }
+  const cites=(msg.citations&&msg.citations.length)?`<div class="arcites">依据 ${msg.citations.map((c,i)=>`<span class="cite" onclick="openAgentSource('${conv.id}',${mi},${i})">${i+1}</span> ${esc(c.title)}`).join(' ')}</div>`:'';
+  return `<div class="amsg agent"><span class="av">A</span><div class="bub"><div class="agent-reply-card">
+    <div class="art">${esc(msg.title)}</div><div class="ars">${esc(msg.summary)}</div>
+    ${(msg.body||[]).map(p=>`<div class="hintline">${esc(p)}</div>`).join('')}
+    <div class="capchips">${(msg.capabilities||[]).map(c=>`<span class="capchip">${esc(c)}</span>`).join('')}</div>${cites}
+    <div class="arfoot">${msg.query?`<button class="btn sm" onclick="go('ask',{q:'${esc(msg.query).replace(/'/g,'')}'})">在查询与问询中继续</button>`:''}<span class="note" style="margin-left:auto">只读回答 · 未创建问题单</span></div>
+  </div></div></div>`;
+}
+function viewAgent(){
+  const convs=state.agent.conversations.map(c=>`<div class="conv-item click ${c.id===state.agent.activeConv?'sel':''}" onclick="selectConv('${c.id}')"><div class="ct">${esc(c.title)}</div><div class="cs">${esc(c.updated)} · ${c.messages.length} 条消息</div></div>`).join('');
+  const conv=activeConv();
+  const msgs=conv?conv.messages.map((m,i)=>agentMessageHTML(conv,m,i)).join(''):'';
+  const lastCase=(()=>{let found=null;if(conv){for(let i=conv.messages.length-1;i>=0;i--){const m=conv.messages[i];if(m.role==='agent'&&m.caseId){found=findCase(m.caseId);break;}}}return found||findCase(state.contextCaseId);})();
+  const caps=state.agent.caps;
+  const capRows=[['rules','本地规则'],['knowledge','知识检索'],['code','代码仓库'],['mechanism','机制问询'],['history','历史问题']].map(([k,l])=>`<div class="cap-toggle" onclick="toggleCap('${k}')"><span class="switch ${caps[k]?'on':''}"></span>${l}</div>`).join('');
+  const pending=state.agent.pendingFiles;
+  return `<div class="page">
+    ${ph('Agent 对话','直接对 Agent 说话：发消息、日志、清单、压缩包或截图，由它调用本机能力做诊断',`${backBtn()}<span class="tag green">本地只读</span>`)}
+    <div class="agent-grid">
+      <aside class="card conv-list"><div class="card-h"><b>对话</b><button class="btn sm" style="margin-left:auto" onclick="newConversation()">${ico('plus',12)} 新对话</button></div><div style="overflow:auto;flex:1">${convs}</div></aside>
+      <section class="card thread">
+        <div class="card-h"><b>${esc(conv?conv.title:'新对话')}</b><span class="tag blue">与 Agent 对话</span><span class="note" style="margin-left:auto">文件仅本地处理 · 原型不上传</span></div>
+        <div class="agent-msgs">${msgs||'<div class="empty">给 Agent 发一条消息，或添加日志/清单/截图开始诊断。<br>它可以使用：证据解析、本地规则、知识检索、代码仓库、机制问询、历史问题。</div>'}</div>
+        <div class="composer2">
+          <div class="att-row">${pending.length?pending.map((f,i)=>`<span class="att-chip">${ico('file',11)} ${esc(f.name)} <span class="note">${esc(f.type)}</span><span class="x" onclick="removePendingFile(${i})">×</span></span>`).join(''):'<span class="hintline">还没有待发文件。支持：文本、.log/.txt/.jsonl、.agentdesk.json 清单、.zip 清单包、.png/.jpg 截图</span>'}
+            <span class="sample-btn click" onclick="attachSample('debug.log')">+ debug.log</span><span class="sample-btn click" onclick="attachSample('index.agentdesk.json')">+ 清单</span><span class="sample-btn click" onclick="attachSample('profile.json')">+ 配置</span><span class="sample-btn click" onclick="attachSample('screenshot.png')">+ 截图</span></div>
+          <div class="comp-row">
+            <textarea id="agent-input" placeholder="给 Agent 发消息，或把日志/清单拖到这里…（Enter 发送，Shift+Enter 换行）" oninput="state.agent.draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAgentMessage();}">${esc(state.agent.draft)}</textarea>
+            <button class="btn" onclick="openFilePicker()">${ico('file',12)} 文件</button>
+            <button class="btn primary" onclick="sendAgentMessage()">${ico('send',12)} 发送</button>
+          </div>
+          <input type="file" id="agent-file" multiple style="display:none" accept=".log,.txt,.jsonl,.json,.agentdesk.json,.zip,.png,.jpg,.jpeg" onchange="onAgentFiles(this.files)">
+          <div class="hintline">Agent 会用当前程序能力做只读诊断；生成的问题单可在查询与问询里查看。知识文档当前仅支持导入与只读查看。</div>
+        </div>
+      </section>
+      <aside class="card ctx-col">
+        <div class="card-h"><b>诊断上下文</b><span class="tag blue" style="margin-left:auto">${esc(conv?conv.id:'—')}</span></div>
+        <div class="ctx-block"><h4>最近的问题单</h4>${lastCase?`<div class="ctx-case"><span class="cid">${lastCase.id}</span><div class="ct">${esc(lastCase.title)}</div><div class="note" style="margin-top:4px">${esc(lastCase.source)} · ${esc(lastCase.device)} · ${lastCase.status==='running'?'进行中':JOB_STATUS[lastCase.status]?JOB_STATUS[lastCase.status][0]:lastCase.status}</div><div class="ctx-actions"><button class="btn primary sm" onclick="go('ask',{q:'${lastCase.id}'})">查看问题单</button></div></div>`:'<div class="ctx-text">还没有问题单；发一条诊断消息或添加文件。</div>'}</div>
+        <div class="ctx-block"><h4>可用能力（影响下一次回复）</h4><div class="cap-list" style="padding:0">${capRows}</div></div>
+        <div class="ctx-block"><h4>支持的消息与文件</h4><div class="supported-list" style="padding:0">文本、<code>.log/.txt/.jsonl</code> 日志、<code>.agentdesk.json</code> 解析清单、<code>.zip</code> 清单包、<code>.png/.jpg</code> 截图。原型按文件名模拟类型识别，不读取二进制内容。</div></div>
+        <div class="ctx-block"><h4>边界</h4><div class="ctx-text">只读诊断；不会执行写操作，不会把文件发送到外部。问题单与知识草稿由你点击动作后创建。</div></div>
+      </aside>
+    </div>
+  </div>`;
+}
+
+/* ───────────────────────── 聊天诊断：沿用 agentdesk 现有实现（诊断任务 + 任务详情 + 原子模块） ───────────────────────── */
+const CHAT_SUB_GROUPS=[
+  ['工作台',[['jobs','诊断任务'],['incidents','故障归并'],['skills','诊断技能'],['knowledge','案例知识库'],['connect','Agent 与 MCP'],['policy','策略执行'],['rules','触发规则']]],
+  ['管理',[['settings','设置']]],
+  ['观测',[['evolution','诊断进化'],['evaluation','评测中心'],['metrics','指标看板'],['logs','运行日志'],['system','系统状态']]]
+];
+const CHAT_STATE_META={done:['完成','done'],running:['运行中','running'],queued:['排队','queued'],candidate:['候选·待确认','candidate'],blocked:['策略拦截','blocked'],failed:['失败','failed'],ignored:['已标记误报','ignored']};
+const CHAT_EVIDENCE_LABELS={debug:'DEBUG',ops:'操作',filesystem:'文件系统',fault:'故障',blackbox:'黑匣子',runtime:'运行',alert:'告警',json:'JSON',unknown:'未分类'};
+function chatStateBadge(state){const m=CHAT_STATE_META[state]||[state,'queued'];return `<span class="xbadge ${m[1]}">${esc(m[0])}</span>`;}
+function chatTriggerTag(t){return `<span class="xtag ${t.kind==='mention'?'purple':t.kind==='manual'?'teal':''}">${esc(t.label)}</span>`;}
+function chatFormatDuration(ms){return ms==null?'—':(ms<1000?ms+'ms':(ms/1000).toFixed(1)+'s');}
+function chatPolicyCell(policy){const p=policy||{allow:0,redirect:0,deny:0};if(p.allow+p.redirect+p.deny===0)return '<span class="mono-sm" style="color:#98a2b3">—</span>';return `<span class="mono-sm" style="white-space:nowrap"><span style="color:#0f9d63">放${p.allow}</span>${p.redirect?` <span style="color:#b57411">改${p.redirect}</span>`:''}${p.deny?` <span style="color:#b83a4b">拒${p.deny}</span>`:''}</span>`;}
+function chatAttentionCount(){return state.chat.jobs.filter(j=>['candidate','running','queued'].includes(j.state)).length;}
+
+function viewChat(){
+  return `<div class="page" style="display:flex;flex-direction:column;min-height:0">
+    ${ph('聊天诊断','沿用 agentdesk 现有实现：聊天消息 → 触发规则 → SKILL / ACP 诊断 → 归档；原有页面收进同一模块，按子模块切换',`${backBtn()}<span class="tag gray">现有实现</span>`)}
+    <div class="existing-layout"><aside class="card existing-nav">${chatSubNavHTML()}</aside><div class="existing-main">${chatSubContent()}</div></div></div>`;
+}
+function chatSubNavHTML(){
+  return CHAT_SUB_GROUPS.map(([g,items])=>`<div class="grp">${g}</div>${items.map(([id,label])=>{const active=state.chat.sub===id||(state.chat.sub==='detail'&&id==='jobs');const dot=(id==='policy'&&state.chat.policyRules.some(r=>r.id!=='pr-default'&&!r.enabled))||(id==='jobs'&&state.chat.jobs.some(j=>j.state==='blocked'));return `<div class="si ${active?'on':''}" onclick="setChatSub('${id}')">${label}${dot&&!active?'<span class="nd"></span>':''}</div>`;}).join('')}`).join('');
+}
+function setChatSub(sub){state.chat.sub=sub;render();}
+function chatSubContent(){
+  switch(state.chat.sub){
+    case 'detail':return viewChatDetail();
+    case 'incidents':return viewChatIncidents();
+    case 'skills':return viewChatSkills();
+    case 'knowledge':return viewChatKnowledge();
+    case 'connect':return viewChatConnect();
+    case 'policy':return viewChatPolicy();
+    case 'rules':return viewChatRules();
+    case 'evolution':return viewChatEvolution();
+    case 'evaluation':return viewChatEvaluation();
+    case 'metrics':return viewChatMetrics();
+    case 'logs':return viewChatLogs();
+    case 'system':return viewChatSystem();
+    case 'settings':return viewChatSettings();
+    default:return viewChatJobs();
+  }
+}
+
+/* 诊断任务（对应 apps/ui/src/features/jobs/JobsPage.tsx） */
+function chatJobCounts(){const c={all:0,running:0,queued:0,candidate:0,done:0,blocked:0,failed:0};state.chat.jobs.forEach(j=>{c.all++;if(c[j.state]!==undefined)c[j.state]++;});return c;}
+function chatFilteredJobs(){const q=state.chat.query.trim().toLowerCase();return state.chat.jobs.filter(j=>{if(state.chat.filter!=='all'&&j.state!==state.chat.filter)return false;if(!q)return true;return `${j.id} ${j.question} ${j.channel} ${j.requester.name} ${j.conclusion||''}`.toLowerCase().includes(q);});}
+function chatJobRowsHTML(){
+  const rows=chatFilteredJobs();
+  if(!rows.length)return '<tr><td colspan="8" style="text-align:center;color:#98a2b3;padding:22px">没有匹配的任务，换个筛选条件或清空搜索词</td></tr>';
+  return rows.map(j=>`<tr class="clickable" onclick="openChatJob('${j.id}')">
+    <td class="jid">${j.id}</td>
+    <td><div class="jsrc"><b>${esc(j.channel)}</b><span>${esc(j.requester.name)}</span></div></td>
+    <td>${chatTriggerTag(j.trigger)}</td>
+    <td class="qcell" title="${esc(j.question)}">${j.kind==='knowledge'?'<span class="xtag" style="margin-right:4px">咨询</span>':''}${j.visibility!=='channel'?'<span class="xtag" style="margin-right:4px">仅提问者</span>':''}${j.messageCount>1?`<span class="xtag" style="margin-right:4px" title="合并了 ${j.messageCount} 条消息">⊕${j.messageCount}</span>`:''}${esc(j.question)}</td>
+    <td>${chatStateBadge(j.state)}</td>
+    <td>${chatPolicyCell(j.policy)}</td>
+    <td class="mono-sm">${chatFormatDuration(j.durationMs)}</td>
+    <td class="tcol">${esc(j.createdAt)}</td></tr>`).join('');
+}
+function viewChatJobs(){
+  const c=chatJobCounts();const filters=[['all','全部'],['running','运行中'],['queued','排队'],['candidate','候选'],['done','完成'],['blocked','策略拦截'],['failed','失败']];
+  return `<div class="existing-head"><div><h2>诊断任务</h2><div class="sub">自动接收聊天请求，也可直接提交问题和日志 <span class="xtag purple">审批策略 never-ask</span></div></div><div class="right"><button class="xbtn" onclick="refreshChatJobs()">↻ 刷新</button><button class="xbtn" onclick="sendChatDemo()">▣ 模拟消息</button><button class="xbtn primary" onclick="openManualChat()">＋ 手动诊断</button></div></div>
+  <div class="existing-stats">
+    <div class="existing-stat accent"><div class="lbl">⚡ 今日触发</div><div class="val">128</div><div class="det">过去 14 天 2095 次</div></div>
+    <div class="existing-stat"><div class="lbl">▣ 进行中</div><div class="val">${c.running} <small>/ 4 槽位</small></div><div class="det">队列 ${c.queued} 个等待</div></div>
+    <div class="existing-stat"><div class="lbl">↗ 成功率 · 7d</div><div class="val">95.3 <small>%</small></div><div class="det">P95 20s</div></div>
+    <div class="existing-stat"><div class="lbl">◈ 策略拦截 · 7d</div><div class="val">${c.blocked} <small>个任务</small></div><div class="det">拦截后恢复率 0%</div></div>
+  </div>
+  <div class="existing-toolbar">${filters.map(([id,l])=>`<span class="xchip ${state.chat.filter===id?'on':''}" onclick="setChatFilter('${id}')">${l} <b>${c[id]||0}</b></span>`).join('')}<div class="existing-search">${ico('search',12)}<input id="chat-job-search" placeholder="搜索任务 / 问题 / 频道…" value="${esc(state.chat.query)}" oninput="setChatQuery(this.value)"></div></div>
+  <div class="card" style="overflow:auto;flex:1;min-height:0"><table class="jobtable"><thead><tr><th style="width:70px">任务</th><th style="width:92px">来源</th><th style="width:94px">触发</th><th>问题摘要</th><th style="width:88px">状态</th><th style="width:92px">策略裁决</th><th style="width:48px">耗时</th><th style="width:46px">时间</th></tr></thead><tbody id="chat-job-rows">${chatJobRowsHTML()}</tbody></table></div>`;
+}
+function setChatFilter(f){state.chat.filter=f;render();}
+function setChatQuery(v){state.chat.query=v;const el=document.getElementById('chat-job-rows');if(el)el.innerHTML=chatJobRowsHTML();}
+function openChatJob(id){const j=state.chat.jobs.find(x=>x.id===id);if(!j){toast('原型未展开该任务，仅展示归并/引用关系','info');return;}state.chat.selectedJob=id;state.chat.sub='detail';state.chat.detailTab='stream';state.chat.evidenceSource='all';state.chat.evidenceOpen=false;state.chat.reason='';render();}
+function refreshChatJobs(){toast('已刷新诊断任务（原型）','info');}
+function sendChatDemo(){
+  const id='JOB-'+(state.chat.nextJobNo++);
+  const j={id,state:'running',channel:'#ops-db',requester:{name:'李维',id:'U-ops-1'},trigger:{kind:'mention',label:'@提及即触发'},kind:'diagnosis',visibility:'channel',question:'@AgentDesk 模拟消息：订单库连接池打满 502，帮我看下',messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:null,createdAt:'刚刚',triage:{band:'fire',score:0.88,entities:['order-db']},attachments:[{name:'order-api.log',kind:'debug',lines:15,errors:8}]};
+  state.chat.jobs.unshift(j);state.chat.filter='all';state.chat.query='';toast(`模拟消息已发送，创建 ${id}（运行中）`,'ok');render();
+}
+function openManualChat(){state.modal={type:'manualchat',error:''};render();}
+function startManualChat(){
+  const text=(document.getElementById('mc-text')?.value||'').trim();const paths=(document.getElementById('mc-paths')?.value||'').trim();
+  if(!text){state.modal.error='请填写问题描述';render();return;}
+  const id='JOB-'+(state.chat.nextJobNo++);const atts=paths?paths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,16).map(n=>({name:n.split('/').pop(),kind:'debug',lines:0,errors:0})):[];
+  const j={id,state:'running',channel:'本机',requester:{name:'我',id:'U-local'},trigger:{kind:'manual',label:'手动诊断'},kind:'diagnosis',visibility:'private',question:text,messageCount:1,policy:{allow:0,redirect:0,deny:0},durationMs:null,createdAt:'刚刚',attachments:atts};
+  state.chat.jobs.unshift(j);state.chat.selectedJob=id;state.chat.sub='detail';state.chat.detailTab='stream';state.chat.evidenceSource='all';state.chat.evidenceOpen=false;state.modal=null;toast(`手动诊断已提交：${id}`,'ok');render();
+}
+
+/* 任务详情（对应 JobDetailPage / EvidencePanel / DiagnosisFlow / EvidenceCard） */
+function chatDecisionsFor(job){
+  const out=[];const p=job.policy||{};const outcome=job.state==='blocked'||job.state==='failed'?'blocked':'recovered';
+  if((p.allow||0)>0)out.push({at:job.createdAt,verdict:'allow',rule:'只读工具自动放行',arg:'read_logs(path="order-api.log")',risk:'low',ms:1,outcome});
+  if((p.redirect||0)>0)out.push({at:job.createdAt,verdict:'redirect',rule:'写操作拒绝并改道',arg:'service.restart(name="order-api")',risk:'high',ms:2,outcome});
+  if((p.deny||0)>0)out.push({at:job.createdAt,verdict:'deny',rule:'外联与未知命令拒绝',arg:'shell.exec(command="systemctl restart postgresql")',risk:'high',ms:1,outcome});
+  return out;
+}
+function chatJobModel(job){
+  const done=job.state==='done';
+  const evidence=job.evidence||(done?[{source:'debug',file:job.channel==='#dev-pay'?'pay.log':'order-api.log',line:120,text:'ERROR request failed status=502 upstream=order-db',device:'A17',request:'R42'},{source:'runtime',file:'runtime.log',line:34,text:'skill-match '+(job.skill||'db-connection-pool')+' score=0.93',device:'A17',request:'R42'}]:[]);
+  const conclusion=job.conclusion||job.verdict||job.question;
+  const findings=job.findings||(done?[{label:conclusion,severity:job.severity||'HIGH',count:1,summary:'本地规则与技能已命中；详见证据与引用。',lines:evidence.filter(e=>e.source==='debug').slice(0,2).map(e=>e.text)}]:[]);
+  const recommendations=job.recommendations||(done?[{priority:'P0',label:conclusion,owner:'值班工程师'}]:[]);
+  let events=job.events;
+  if(!events){
+    const at=job.createdClock||job.createdAt;
+    if(done)events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'context',text:'上下文装配完成'+(job.messageCount>1?` · 合并 ${job.messageCount} 条消息`:'')},{at,type:'result',text:`诊断完成 · ${job.severity||'HIGH'}`}];
+    else if(job.state==='candidate')events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'notice',text:`triage 判为候选，等待人工确认（${job.triage?job.triage.score:'—'}）`}];
+    else if(job.state==='running')events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'context',text:'上下文装配完成 · 正在分析'},{at,type:'notice',text:'诊断运行中，等待本地规则与技能命中'}];
+    else if(job.state==='queued')events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'notice',text:'进入策略队列，等待空闲槽位'}];
+    else if(job.state==='blocked')events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'policy_decision',text:'策略拒绝并改道 · 只读路径已用尽'},{at,type:'notice',text:'该任务被策略拦截；需要的证据必须通过写操作获得'}];
+    else if(job.state==='failed')events=[{at,type:'trigger',text:`消息命中 · 创建任务（${job.trigger.label}）`},{at,type:'notice',text:job.failedReason||'任务失败'}];
+    else events=[];
+  }
+  const decisions=job.decisions!==undefined?job.decisions:(job.policy&&(job.policy.allow+job.policy.redirect+job.policy.deny)>0?chatDecisionsFor(job):[]);
+  return {evidence,conclusion,findings,recommendations,events,decisions};
+}
+function chatStages(job){
+  const s=[{label:'接收',status:'done'},{label:'合并',status:job.messageCount>1?'done':'skip'},{label:'触发',status:'done'}];
+  if(job.state==='candidate')s.push({label:'triage',status:'warn'},{label:'策略队列',status:'skip'},{label:'证据',status:'skip'},{label:'技能路由',status:'skip'},{label:'结论',status:'warn'});
+  else if(job.state==='queued')s.push({label:'triage',status:job.triage?'done':'skip'},{label:'策略队列',status:'wait'},{label:'证据',status:'wait'},{label:'技能路由',status:'wait'},{label:'结论',status:'wait'});
+  else if(job.state==='running')s.push({label:'triage',status:job.triage?'done':'skip'},{label:'策略队列',status:'done'},{label:'证据',status:'done'},{label:'技能路由',status:'done'},{label:'结论',status:'cur'});
+  else if(job.state==='blocked')s.push({label:'triage',status:job.triage?'done':'skip'},{label:'策略队列',status:'done'},{label:'证据',status:'done'},{label:'技能路由',status:'done'},{label:'结论',status:'err'});
+  else if(job.state==='failed')s.push({label:'triage',status:'skip'},{label:'策略队列',status:'done'},{label:'证据',status:'err'},{label:'技能路由',status:'skip'},{label:'结论',status:'err'});
+  else if(job.state==='ignored')s.push({label:'triage',status:'skip'},{label:'策略队列',status:'skip'},{label:'证据',status:'skip'},{label:'技能路由',status:'skip'},{label:'结论',status:'skip'});
+  else s.push({label:'triage',status:job.triage?'done':'skip'},{label:'策略队列',status:'done'},{label:'证据',status:job.attachments&&job.attachments.length?'done':'skip'},{label:'技能路由',status:job.kind==='knowledge'?'skip':'done'},{label:'结论',status:'done'});
+  return s;
+}
+function chatTimeline(job){
+  if(job.state==='candidate')return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'triage 候选 · 停泊等待人工',at:job.createdAt,tone:'warn'}];
+  if(job.state==='ignored')return [{label:'已标记误报 · 用于调 triage 阈值',at:job.createdAt,tone:'warn'}];
+  if(job.state==='queued')return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'等待空闲槽位',at:job.createdAt,tone:'wait'}];
+  if(job.state==='running')return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'上下文装配完成',at:job.createdAt,tone:'done'},{label:'运行中',at:'刚刚',tone:'cur'}];
+  if(job.state==='blocked')return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'策略拦截 · 只读路径已用尽',at:job.createdAt,tone:'blocked'}];
+  if(job.state==='failed')return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'执行失败',at:job.createdAt,tone:'warn'}];
+  return [{label:'消息命中 · 创建任务',at:job.createdAt,tone:'done'},{label:'上下文装配完成',at:job.createdAt,tone:'done'},{label:'诊断完成',at:job.createdAt,tone:'done'}];
+}
+function setChatDetailTab(t){state.chat.detailTab=t;render();}
+function setChatEvidenceSource(s){state.chat.evidenceSource=s;render();}
+function toggleChatEvidencePanel(){state.chat.evidenceOpen=!state.chat.evidenceOpen;render();}
+function copyChatBrief(){const j=state.chat.jobs.find(x=>x.id===state.chat.selectedJob);if(j&&j.brief)toast('对外简报已复制（原型）','ok');else toast('该任务暂无对外简报','info');}
+function cancelChatJob(id){const j=state.chat.jobs.find(x=>x.id===id);if(!j)return;j.state='failed';j.failedReason='已取消（原型）';toast('已向 ACP 会话发送 cancel（原型）','info');render();}
+function retryChatJob(){
+  const o=state.chat.jobs.find(x=>x.id===state.chat.selectedJob);if(!o)return;
+  const id='JOB-'+(state.chat.nextJobNo++);const j=JSON.parse(JSON.stringify(o));Object.assign(j,{id,state:'running',trigger:{kind:'manual',label:'本地重跑'},createdAt:'刚刚',durationMs:null,policy:{allow:0,redirect:0,deny:0},events:undefined,decisions:undefined});
+  state.chat.jobs.unshift(j);state.chat.selectedJob=id;state.chat.sub='detail';state.chat.detailTab='stream';toast(`保留原始报告，已创建本地重跑任务：${id}`,'ok');render();
+}
+function promoteChatJob(id){const j=state.chat.jobs.find(x=>x.id===id);if(!j)return;j.state='running';toast('已确认开工，任务重新排队（原型）','ok');render();}
+function dismissChatJob(id){const j=state.chat.jobs.find(x=>x.id===id);if(!j)return;j.state='ignored';toast('已标记为误报（用于调 triage 阈值）','info');render();}
+function submitChatReview(){
+  const job=state.chat.jobs.find(x=>x.id===state.chat.selectedJob);const reason=state.chat.reason.trim();if(!job||!reason){toast('请填写已确认的实际原因','info');return;}
+  state.chat.knowledgeRecords.unshift({id:'#'+(120+state.chat.knowledgeRecords.length),symptom:job.question.replace(/@AgentDesk\s*/g,''),conclusion:reason,state:'pending',score:0.8,category:'新提交'});state.chat.reason='';toast('已提交知识库审核','ok');render();
+}
+function generateChatEvolution(){
+  const job=state.chat.jobs.find(x=>x.id===state.chat.selectedJob);const reason=state.chat.reason.trim();if(!job||!reason){toast('请先填写已确认的实际原因','info');return;}
+  const id='EV-'+(state.chat.evoRecords.length+1);state.chat.evoRecords.unshift({id,title:reason.slice(0,24),status:'pending',date:'2026/12/17',version:'v1',skill:job.skill||'db-connection-pool',mode:'本地模式',ms:job.durationMs||0,symptom:job.question.replace(/@AgentDesk\s*/g,''),feature:'EACCES',guide:'核对首个异常、所属设备及时间顺序，列出反证和未确认项。不要将规则命中直接认定为根因。'});
+  state.chat.selectedEvo=id;state.chat.reason='';state.chat.sub='evolution';toast('已生成复盘草稿','ok');render();
+}
+function viewChatDetail(){
+  const job=state.chat.jobs.find(j=>j.id===state.chat.selectedJob)||state.chat.jobs[0];
+  if(!job)return '<div class="empty">未找到任务。</div>';
+  const m=chatJobModel(job);const c=state.chat;const done=job.state==='done';const stages=chatStages(job);const tl=chatTimeline(job);
+  const srcKeys=[...new Set(m.evidence.map(e=>e.source))];
+  const visEv=m.evidence.filter(e=>c.evidenceSource==='all'||e.source===c.evidenceSource);
+  const evHTML=visEv.length?visEv.map(e=>{const idx=m.evidence.indexOf(e)+1;const s=CHAT_EVIDENCE_LABELS[e.source]||e.source;return `<details class="xev"><summary><code>E${idx}　${esc((e.file||'').split('/').pop())}:${e.line??''}</code><span class="txt">${esc(e.text)}</span></summary><pre>${esc(e.file)}:${e.line??''}\n${esc(e.text)}</pre><div class="ev-meta">${esc(e.device||'—')}　${esc(e.request||'—')}　来源 ${esc(s)}　候选关联 ${idx>1?'E'+(idx-1):'无'}</div></details>`;}).join(''):`<div class="empty">${done?'当前筛选下没有证据。':'该任务尚无证据。'}</div>`;
+  const sourceChips=`<button class="xchip ${c.evidenceSource==='all'?'on':''}" onclick="setChatEvidenceSource('all')">全部 ${m.evidence.length}</button>`+srcKeys.map(k=>`<button class="xchip ${c.evidenceSource===k?'on':''}" onclick="setChatEvidenceSource('${k}')">${esc(CHAT_EVIDENCE_LABELS[k]||k)} ${m.evidence.filter(e=>e.source===k).length}</button>`).join('');
+  const evTitle=job.state==='done'?'内部诊断 · 待人工核对':job.state==='candidate'?'候选 · 等待人工确认':job.state==='running'?'诊断进度':job.state==='blocked'?'诊断受阻':job.state==='failed'?'诊断失败':job.state==='ignored'?'已标记误报':'诊断进度';
+  const pendingText=job.state==='candidate'?'等待人工确认后开始取证。':job.state==='running'?'正在提取本地证据…':job.state==='blocked'?'只读路径已用尽，任务被策略拦截。':job.state==='failed'?(job.failedReason||'任务失败'):job.state==='ignored'?'已标记为误报，用于调整 triage 阈值。':'等待执行。';
+  const verdictText=done?(job.verdict||m.conclusion):pendingText;
+  const candidateBar=job.state==='candidate'?`<div class="xbanner violet">triage 判为「可能是问题」，需要人工确认后才开工 <div style="margin-top:5px;display:flex;gap:5px"><button class="xbtn primary sm" onclick="promoteChatJob('${job.id}')">确认开工</button><button class="xbtn sm" onclick="dismissChatJob('${job.id}')">标记误报</button></div></div>`:'';
+  const ignoredBar=job.state==='ignored'?`<div class="xbanner">已标记误报，用于调 triage 阈值；可回到任务列表重新查看。</div>`:'';
+  const blockedBar=job.state==='blocked'?`<div class="xbanner warn"><b>该任务被策略拦截。</b> Agent 已用尽只读路径，所需证据必须通过写操作获得，而 <code>never-ask</code> 策略不允许自动放行，也无法转人工确认。已在结论中标注需人工执行的变更。</div>`:'';
+  const failedBar=job.state==='failed'?`<div class="xbanner warn"><b>任务失败：</b>${esc(job.failedReason||'执行失败')}。附件无法读取时，后续阶段不再执行。</div>`:'';
+  const briefCard=job.brief?`<div class="existing-card"><div class="ch"><b>对外简报预览</b><span class="xtag" style="margin-left:auto">${job.visibility==='channel'?'频道简报':'仅限提问者'}</span></div><div class="cb">${esc(job.brief)}<div class="note" style="margin-top:2px">授权人员可在内部私信中查询 <code>/detail ${job.id}</code></div></div></div>`:'';
+  const flowCard=`<div class="existing-card"><div class="ch"><b>诊断流程与执行分支</b><span class="note" style="margin-left:auto">${stages.filter(s=>s.status==='done').length}/${stages.length} 步完成</span></div><div class="flowline">${stages.map((s,i)=>`${i?'<span class="flowarrow">→</span>':''}<div class="flowstage ${s.status}"><b>${s.label}</b></div>`).join('')}</div></div>`;
+  let evidenceCard='';
+  if(job.state==='done'){const rows=job.attachments||[];evidenceCard=`<div class="existing-card"><div class="ch"><b>日志证据</b><span class="note">来自任务快照，只读</span><button class="xbtn sm" style="margin-left:auto" onclick="toggleChatEvidencePanel()">${c.evidenceOpen?'收起':'查看证据'}</button></div>${c.evidenceOpen?`<div class="cb"><div class="existing-toolbar" style="margin-bottom:5px"><span class="note">格式</span>${rows.length?rows.map(a=>`<span class="xtag">${esc(a.name)} · ${esc(a.kind)} · ${a.lines} 行</span>`).join(''):'<span class="xtag">单附件</span>'}<span class="xtag warn">${m.evidence.filter(e=>e.source==='debug').length} 行错误证据</span></div><div class="xlogs" style="max-height:140px;padding:5px 8px">${m.evidence.slice(0,5).map(e=>`<div><span class="ts">${esc((e.file||'').split('/').pop())}:${e.line??''}</span><span class="lvl ${e.source==='debug'?'ERROR':'INFO'}">${e.source==='debug'?'ERROR':'INFO'}</span>${esc(e.text)}</div>`).join('')}</div></div>`:''}</div>`;}
+  let stream='';
+  if(c.detailTab==='stream'){
+    if(done){
+      stream=`<div class="streambox"><div class="streamblock"><div class="st">${ico('search',12)} 诊断依据 <span class="xtag">${esc(job.skill||'通用取证')}</span></div><div>${esc(job.verdict||'已完成本地取证。')}</div></div>${m.findings.map(f=>`<div class="streamblock critical"><div class="st">${esc(f.severity||'CRITICAL')} ${esc(f.label)} ×${f.count||1}<span class="sev">${esc(f.severity||'CRITICAL')}</span></div><div>${esc(f.summary||'')}</div>${f.lines&&f.lines.length?`<ul>${f.lines.map(l=>`<li><code>${esc(l)}</code></li>`).join('')}</ul>`:''}</div>`).join('')}<div class="streamblock result"><div class="st">${ico('check',12)} 诊断完成 · 根因已定位<span class="sev" style="color:#2b5fd9">${esc(job.severity||'HIGH')}</span></div><div><b>根因</b>　${esc(m.conclusion)}</div>${job.brief?`<div>${esc(job.brief)}</div>`:''}${m.recommendations.length?`<ul>${m.recommendations.map(r=>`<li><span class="xtag ${r.priority==='P0'?'red':'warn'}">${r.priority}</span> ${esc(r.label)} <span class="note">${esc(r.owner||'值班工程师')}</span></li>`).join('')}</ul>`:''}</div></div>`;
+    } else if(job.state==='running'||job.state==='queued'){
+      stream=`<div class="streambox"><div class="streamblock"><div class="st">${ico('clock',12)} ${job.state==='running'?'诊断运行中':'排队中'}</div><div>${job.state==='running'?'正在提取本地证据、匹配诊断技能并生成结论……':'进入策略队列，等待空闲槽位后开始诊断。'}</div></div>${job.attachments&&job.attachments.length?`<div class="streamblock"><div class="st">附件</div><ul>${job.attachments.map(a=>`<li>${esc(a.name)} · ${esc(a.kind)}${a.lines?` · ${a.lines} 行`:''}</li>`).join('')}</ul></div>`:''}</div>`;
+    } else if(job.state==='candidate'){
+      stream=`<div class="streambox"><div class="streamblock"><div class="st">${ico('radar',12)} triage 候选</div><div>${esc(job.question)}</div><div class="note" style="margin-top:3px">triage 判为「可能是问题」，需要人工确认后才开工。候选分数 ${job.triage?job.triage.score:'—'}。</div></div></div>`;
+    } else {
+      stream=`<div class="streambox"><div class="streamblock"><div class="st">${ico('alert',12)} ${job.state==='blocked'?'策略拦截':'任务失败'}</div><div>${esc(job.state==='blocked'?'Agent 已用尽只读路径，所需证据必须通过写操作获得；已标记为策略拦截并移交人工。':(job.failedReason||'任务失败'))}</div></div></div>`;
+    }
+  } else if(c.detailTab==='decisions'){
+    const ds=m.decisions;
+    if(!ds.length)stream='<div class="empty">本任务尚无策略裁决记录</div>';
+    else stream=`<table class="jobtable"><thead><tr><th>时间</th><th>裁决</th><th>命中规则</th><th>命令</th><th>耗时</th></tr></thead><tbody>${ds.map(d=>`<tr><td class="mono-sm">${esc(d.at)}</td><td><span class="xtag ${d.verdict==='allow'?'green':d.verdict==='redirect'?'warn':'red'}">${d.verdict==='allow'?'放行':d.verdict==='redirect'?'改道':'拒绝'}</span></td><td><span class="xtag">${esc(d.rule)}</span></td><td class="mono-sm" style="word-break:break-all">${esc(d.arg)}</td><td class="mono-sm">${d.ms}ms</td></tr>`).join('')}</tbody></table>`;
+  } else {
+    stream=`<pre class="xpre" style="margin:0;border:0;border-radius:0;max-height:290px">${esc(JSON.stringify(m.events,null,2))}</pre>`;
+  }
+  const tabs=[['stream','会话流'],['decisions','策略裁决'+(m.decisions.length?` (${m.decisions.length})`:'')],['raw','事件 JSON']];
+  const infoRows=[['任务 ID',`<span class="mono-sm">${job.id}</span>`],['状态',chatStateBadge(job.state)],['触发规则',esc(job.trigger.label)],['类型',(job.kind==='knowledge'?'咨询（代码/文档）':'日志诊断')+(job.messageCount>1?` · 合并 ${job.messageCount} 条消息`:'')],['可见性',job.visibility==='channel'?'频道公开':job.visibility==='private'?'仅提问者':'受限（仅提问者）'],['频道',`<span class="mono-sm">${esc(job.channel)}</span>`],['提问者',`${esc(job.requester.name)} · ${esc(job.requester.id)}`],['ACP 会话',`<span class="mono-sm">${esc(job.acpSessionId||'—')}</span>`],['Agent',`<span class="mono-sm">${esc(job.agent||'skill')} · 槽位 ${job.slot??0}</span>`],['Tokens',`<span class="mono-sm">${esc(job.tokens||'0 ↑ / 0 ↓')}</span>`],['成本',`<span class="mono-sm">$${(job.costUsd??0).toFixed(3)}</span>`],['耗时',chatFormatDuration(job.durationMs)],['策略裁决',`<span class="pill-ok">放行 ${job.policy?.allow??0}</span> <span class="pill-warn">改道 ${job.policy?.redirect??0}</span> <span class="pill-err">拒绝 ${job.policy?.deny??0}</span>`]];
+  const tlHTML=tl.map(t=>`<div style="display:flex;gap:6px;align-items:flex-start;padding:2px 0"><span style="width:6px;height:6px;border-radius:50%;background:${t.tone==='done'?'#0f9d63':t.tone==='warn'?'#c77a12':t.tone==='blocked'?'#b83a4b':t.tone==='cur'?'#2b5fd9':'#c4cfdd'};margin-top:5px;flex:none"></span><div style="flex:1"><div style="font-size:10px;color:#344663">${esc(t.label)}</div><div class="note" style="font-size:9px">${esc(t.at)}</div></div></div>`).join('');
+  return `<div class="existing-head job-detail-head"><div style="flex:1;min-width:0"><div class="crumb"><span class="click" style="cursor:pointer;color:#7b8aa0" onclick="setChatSub('jobs')">‹ 诊断任务</span> / <b>${job.id}</b> · ${esc(job.channel)}</div><h2>${esc(job.question)}</h2></div><div class="right"><button class="xbtn" onclick="copyChatBrief()">复制简报</button>${job.state==='running'||job.state==='queued'?`<button class="xbtn danger" onclick="cancelChatJob('${job.id}')">取消任务</button>`:`<button class="xbtn primary" onclick="retryChatJob()">重跑诊断</button>`}</div></div>
+  <div class="job-meta">${chatStateBadge(job.state)}${chatTriggerTag(job.trigger)}<span>${esc(job.requester.name)}</span><span>${esc(job.createdClock||job.createdAt)}</span><span style="color:#0f9d63">● 事件流已连接</span>${job.triage?`<span class="xtag">triage ${esc(job.triage.band)} · ${Number(job.triage.score).toFixed(2)}</span>${(job.triage.entities||[]).map(e=>`<span class="xtag">${esc(e)}</span>`).join('')}`:''}${job.incidentId?`<span class="xtag">归并组 ${esc(job.incidentId)}</span>`:''}${job.attachments&&job.attachments.length?`<span class="note">日志 ${job.attachments.length} 份</span>${job.attachments.slice(0,3).map(a=>`<span class="xtag">${esc(a.name)} · ${esc(a.kind)}</span>`).join('')}`:''}${job.citations&&job.citations.length?`<span class="note">参考</span>${job.citations.slice(0,4).map(c=>`<span class="xtag mono">${esc(c.path)}:${c.line}</span>`).join('')}`:''}</div>
+  ${candidateBar}${ignoredBar}${blockedBar}${failedBar}
+  ${briefCard}
+  <div class="job-detail-grid">
+    <div style="min-width:0">
+      <div class="existing-card"><div class="ch"><b>${evTitle}</b><span class="xtag" style="margin-left:auto">${esc(job.skill||(done?'通用取证':'—'))}</span></div><div class="cb"><div style="white-space:pre-wrap">${esc(verdictText)}</div>${done?`<div class="existing-toolbar" style="margin:7px 0 5px">${sourceChips}</div>${evHTML}<div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap"><input id="chat-reason" class="xinput" style="flex:1;min-width:220px" placeholder="填写已确认的实际原因，选择知识审核或诊断复盘" value="${esc(state.chat.reason)}" oninput="state.chat.reason=this.value;this.nextElementSibling.disabled=!this.value.trim();this.nextElementSibling.nextElementSibling.disabled=!(this.value.trim())"><button class="xbtn ${state.chat.reason.trim()?'primary':''}" ${state.chat.reason.trim()?'':'disabled'} onclick="submitChatReview()">提交复核</button><button class="xbtn" ${state.chat.reason.trim()?'':'disabled'} onclick="generateChatEvolution()">生成复盘草稿</button></div>`:''}</div></div>
+      ${flowCard}
+      ${evidenceCard}
+      <div class="existing-card"><div class="tabs3">${tabs.map(([id,l])=>`<span class="${c.detailTab===id?'on':''}" onclick="setChatDetailTab('${id}')">${l}</span>`).join('')}<span class="right">${m.events.length} 事件</span></div>${stream}</div>
+    </div>
+    <aside style="min-width:0">
+      <div class="existing-card"><div class="ch"><b>任务信息</b></div><div class="cb" style="padding:6px 10px">${infoRows.map(([k,v])=>`<div class="xkrow"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div></div>
+      <div class="existing-card"><div class="ch"><b>事件时间线</b></div><div class="cb" style="padding:6px 10px">${tlHTML}</div></div>
+      ${job.brief?`<div class="existing-card"><div class="ch"><b>结论摘要</b><span class="xtag red" style="margin-left:auto">${esc(job.severity||'HIGH')}</span></div><div class="cb">${esc(job.brief)}</div></div>`:''}
+    </aside>
+  </div>`;
+}
+
+/* 故障归并 */
+function setIncidentFilter(v){state.chat.incidentsFilter=v;render();}
+function viewChatIncidents(){
+  return `<div class="existing-head"><div><h2>故障归并</h2><div class="sub">同一实体的多个任务归成一个 incident；归并规则在投递时计算 · 实体交集 + 时间窗</div></div></div>
+  <div class="existing-stats two"><div class="existing-stat"><div class="lbl">◈ 已归并</div><div class="val">1</div><div class="det">覆盖 6 个任务</div></div><div class="existing-stat"><div class="lbl">▢ 独立任务</div><div class="val">116</div><div class="det">共 117 条</div></div></div>
+  <div class="existing-card"><div class="ch"><b>归并结果</b><span class="note">仅显示命中同组实体的任务</span><div style="margin-left:auto;display:flex;gap:5px"><button class="xchip ${state.chat.incidentsFilter==='joined'?'on':''}" onclick="setIncidentFilter('joined')">已归并 1</button><button class="xchip ${state.chat.incidentsFilter==='all'?'on':''}" onclick="setIncidentFilter('all')">全部 117</button><button class="xbtn sm" onclick="toast('已刷新（原型）','info')">刷新</button></div></div>
+  <table class="jobtable"><thead><tr><th>INCIDENT</th><th>状态</th><th>任务</th><th>实体</th><th>严重度</th><th>时间范围</th></tr></thead><tbody><tr><td class="mono-sm" style="color:#2251b8">INC-1797131154889</td><td><span class="xbadge done">已归并</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap">${['JOB-2518','JOB-2516','JOB-2515','JOB-2512'].map(id=>`<span class="xtag mono click" style="cursor:pointer;color:#2251b8" onclick="openChatJob('${id}')">${id}</span>`).join('')}<span class="xtag">+2</span></div></td><td><span class="xtag">order-db</span> <span class="xtag">订单库</span></td><td><span class="xtag red">critical</span></td><td class="mono-sm">11:05:54 → 11:33:12</td></tr></tbody></table></div>
+  <div class="hintline">${state.chat.incidentsFilter==='all'?'全部 117 条中仅 1 组命中归并关系；其余 116 条保持独立。':'归并只影响展示分组，不合并任务原始报告；点击任务编号进入详情。'}</div>`;
+}
+
+/* 诊断技能 */
+function selectedChatSkill(){return CHAT_SKILL_SEED.find(s=>s.id===state.chat.selectedSkill)||CHAT_SKILL_SEED[0];}
+function setChatSkill(id){state.chat.selectedSkill=id;render();}
+function viewChatSkills(){
+  const sel=selectedChatSkill();
+  return `<div class="existing-head"><div><h2>诊断技能</h2><div class="sub">技能是文件：<span class="mono-sm">skills/&lt;id&gt;/SKILL.md</span>；纯正则确定性诊断，热加载后参与排序</div></div><div class="right"><button class="xbtn" onclick="toast('已热加载技能（原型）','info')">↻ 热加载</button></div></div>
+  <div class="xgrid2" style="align-items:start"><div class="existing-card"><div class="ch"><b>技能目录 · 2</b></div><div class="cb"><div class="xlist">${CHAT_SKILL_SEED.map(s=>`<div class="xitem click ${s.id===sel.id?'sel':''}" onclick="setChatSkill('${s.id}')"><b>${esc(s.name)}</b><div class="mono-sm" style="color:#2b5fd9">${esc(s.file)}</div><div style="color:#7b8aa0;margin-top:2px">${esc(s.description)}</div><div style="margin-top:4px">${s.matches.slice(0,6).map(m=>`<span class="xtag blue">${esc(m)}</span>`).join(' ')}</div></div>`).join('')}</div></div></div>
+  <div class="existing-card"><div class="ch"><b>${esc(sel.name)}</b><span class="xtag mono" style="margin-left:auto">${esc(sel.file)}</span></div><div class="cb"><div class="hintline">${esc(sel.description)}</div><div style="display:grid;gap:4px;margin-top:6px">${sel.steps.map(st=>`<div class="xitem"><b>${esc(st.label)}</b> <span class="xtag ${st.severity==='critical'?'red':'warn'}">${st.severity}</span><div>${esc(st.msg)}</div><code class="mono-sm" style="color:#2251b8">/${esc(st.pattern)}/</code></div>`).join('')}</div><h4 style="margin:8px 0 4px;font-size:10px;color:#98a2b3">Prompt</h4><div class="xpre">${esc(sel.prompt)}</div></div></div></div>`;
+}
+
+/* 案例知识库（现有实现） */
+function setHistoryMode(mode){state.chat.historyMode=mode;toast('已切换检索模式：'+(mode==='off'?'关闭':mode==='shadow'?'仅观察':'参与诊断'),'ok');render();}
+function searchChatKnowledge(){const q=state.chat.knowledgeQuery.trim();state.chat.knowledgeHits=q?state.chat.knowledgeRecords.filter(r=>r.state!=='rejected'&&`${r.symptom} ${r.conclusion} ${r.category}`.includes(q)).map(r=>({...r})):[];toast('检索完成（原型）','info');render();}
+function submitChatKnowledge(){const sym=(document.getElementById('chat-ksym')?.value||'').trim();const cause=(document.getElementById('chat-kcause')?.value||'').trim();if(!sym||!cause){toast('请填写故障现象和实际原因','warn');return;}state.chat.knowledgeRecords.unshift({id:'#'+(120+state.chat.knowledgeRecords.length),symptom:sym,conclusion:cause,state:'pending',score:0.8,category:'新提交'});toast('已进入审核队列','ok');render();}
+function chatReviewAction(id,act){const r=state.chat.knowledgeRecords.find(x=>x.id===id);if(!r)return;r.state=act==='approve'?'approved':'rejected';toast(act==='approve'?'审核通过，已纳入案例检索':'已撤下','ok');render();}
+function viewChatKnowledge(){
+  const mode=state.chat.historyMode;const hits=state.chat.knowledgeHits;const recs=state.chat.knowledgeRecords;
+  return `<div class="existing-head"><div><h2>案例知识库</h2><div class="sub">已加载 ${recs.filter(r=>r.state==='approved').length} 条 · 待审核 ${recs.filter(r=>r.state==='pending').length} 条</div></div></div>
+  <div class="existing-card"><div class="ch"><b>检索范围</b></div><div class="cb"><div class="existing-toolbar" style="margin-bottom:5px"><button class="xchip ${mode==='off'?'on':''}" onclick="setHistoryMode('off')">关闭</button><button class="xchip ${mode==='shadow'?'on':''}" onclick="setHistoryMode('shadow')">仅观察</button><button class="xchip ${mode==='on'?'on':''}" onclick="setHistoryMode('on')">参与诊断</button><button class="xchip" onclick="toast('已重载案例索引（原型）','info')">重载索引</button></div><div class="hintline">审核通过的案例与工作区 history.jsonl 合并。先审核首条案例或导入文件，再开启检索；仅观察模式记录命中，不改变技能排名。</div><div style="display:flex;gap:6px;margin-top:6px"><input id="chat-kq" class="xinput" placeholder="输入现象，查看相似原因" value="${esc(state.chat.knowledgeQuery)}" oninput="state.chat.knowledgeQuery=this.value" onkeydown="if(event.key==='Enter')searchChatKnowledge()"><button class="xbtn primary" onclick="searchChatKnowledge()">检索</button></div>${hits?`<div style="margin-top:6px;display:grid;gap:4px">${hits.length?hits.map(h=>`<div class="xitem"><b>${esc(h.conclusion)}</b><div style="color:#7b8aa0">${esc(h.symptom)} · ${h.id} · 排序分 ${h.score}</div></div>`).join(''):'<div class="hintline">无匹配，请确认知识库已加载。</div>'}</div>`:''}</div></div>
+  <div class="existing-card"><div class="ch"><b>提交经验</b></div><div class="cb"><div style="display:flex;gap:6px;flex-wrap:wrap"><input id="chat-ksym" class="xinput" style="flex:1;min-width:150px" placeholder="故障现象"><input id="chat-kcause" class="xinput" style="flex:1;min-width:150px" placeholder="实际原因"><button class="xbtn solid" onclick="submitChatKnowledge()">提交审核</button></div></div></div>
+  <div class="existing-card"><div class="ch"><b>复核记录</b></div><div class="cb"><div class="xlist">${recs.slice().reverse().map(r=>`<div class="xitem"><b>${esc(r.symptom)}</b> <span class="xtag ${r.state==='approved'?'green':r.state==='pending'?'warn':'gray'}">${r.state==='pending'?'待审核':r.state==='approved'?'已通过':'已撤下'}</span><div>${esc(r.conclusion)}</div><div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">${r.state!=='approved'?`<button class="xbtn sm" onclick="chatReviewAction('${r.id}','approve')">审核通过</button>`:''}${r.state!=='rejected'?`<button class="xbtn sm" onclick="chatReviewAction('${r.id}','reject')">撤下</button>`:''}</div></div>`).join('')}</div></div></div>`;
+}
+
+/* Agent 与 MCP */
+function viewChatConnect(){
+  const mcp=[{name:'filesystem',command:'npx -y @modelcontextprotocol/server-filesystem',enabled:false},{name:'git',command:'uvx mcp-server-git',enabled:false}];
+  return `<div class="existing-head"><div><h2>Agent 与 MCP</h2><div class="sub">当前运行环境与 ACP / MCP 工具配置；现场接入优先使用本地只读路径</div></div><div class="right"><button class="xbtn" onclick="toast('配置已保存（原型）','ok')">保存</button></div></div>
+  <div class="xgrid2"><div class="existing-card"><div class="ch"><b>运行环境 · local-rule</b></div><div class="cb"><div class="xkrow"><span class="k">Agent 模式</span><span class="v mono-sm">本地规则（skill）</span></div><div class="xkrow"><span class="k">ACP 会话</span><span class="v mono-sm">未启用 · 可接入外部 ACP Agent</span></div><div class="xkrow"><span class="k">审批策略</span><span class="v">never-ask（人工不在环路内）</span></div><div class="xkrow"><span class="k">代码检索</span><span class="v">3 个本地代码库已索引</span></div><div class="xkrow"><span class="k">回传地址</span><span class="v mono-sm">http://127.0.0.1:8021/api/outbox</span></div></div></div>
+  <div class="existing-card"><div class="ch"><b>会话工具 · MCP</b><span class="xtag" style="margin-left:auto">${mcp.length} 个</span></div><div class="cb"><div class="xpre">${esc(JSON.stringify(mcp,null,2))}</div></div></div></div>
+  <div class="existing-card"><div class="ch"><b>现场日志映射</b></div><div class="cb"><div class="existing-toolbar" style="margin-bottom:0"><span class="xtag">order-api.log → debug</span><span class="xtag">alerts.json → alert</span><span class="xtag">filesystem.log → filesystem</span><span class="xtag">runtime.log → runtime</span><span class="note">解析器 v1.9.3 · CLI 轮询 31ms</span></div></div></div>`;
+}
+
+/* 策略执行 */
+function setPolicyFilter(v){state.chat.policyFilter=v;render();}
+function togglePolicyRule(id){if(id==='pr-default'){toast('兜底规则不可关闭','info');return;}const r=state.chat.policyRules.find(x=>x.id===id);if(!r)return;r.enabled=!r.enabled;toast(`${r.label} 已${r.enabled?'开启':'关闭'}，立即生效（原型）`,'info');render();}
+function viewChatPolicy(){
+  const f=state.chat.policyFilter;const all=CHAT_POLICY_DECISION_SEED;const list=all.filter(d=>f==='all'||d.verdict===f);const counts={all:all.length,allow:all.filter(d=>d.verdict==='allow').length,redirect:all.filter(d=>d.verdict==='redirect').length,deny:all.filter(d=>d.verdict==='deny').length};
+  const filters=[['all','全部'],['allow','放行'],['redirect','改道'],['deny','拒绝']];
+  return `<div class="existing-head"><div><h2>策略执行 <span class="xtag violet">never-ask</span></h2><div class="sub">ACP 权限请求由确定性策略引擎即时裁决，人工不在环路内 —— 此页是唯一的审计入口</div></div><div class="right"><button class="xbtn" onclick="toast('已刷新裁决记录（原型）','info')">↻ 刷新</button></div></div>
+  <div class="xbanner"><b>审批策略已切换为「从不询问人工」。</b> 每一次 <code>session/request_permission</code> 都由策略引擎同步裁决并立刻返回，Agent 不会被阻塞。被拒绝的操作会附带改道指令，让 Agent 改用只读取证；若只读路径耗尽，任务标记为 <b>策略拦截</b> 并移交人工。<b> 人工介入次数：0</b>。</div>
+  <div class="existing-stats"><div class="existing-stat accent"><div class="lbl">⚡ 累计裁决</div><div class="val">${counts.all}</div><div class="det">中位耗时 1ms</div></div><div class="existing-stat"><div class="lbl">◈ 自动放行</div><div class="val">${counts.allow}</div><div class="det">只读工具与白名单命令</div></div><div class="existing-stat"><div class="lbl">↪ 拒绝并改道</div><div class="val">${counts.redirect+counts.deny}</div><div class="det">写操作 / 外联 / 未分类</div></div><div class="existing-stat"><div class="lbl">↗ 拦截后恢复率</div><div class="val">80 <small>%</small></div><div class="det">改道后仍拿到根因的比例</div></div></div>
+  <div class="job-detail-grid"><div style="min-width:0"><div class="existing-toolbar">${filters.map(([id,l])=>`<span class="xchip ${f===id?'on':''}" onclick="setPolicyFilter('${id}')">${l} <b>${counts[id]||0}</b></span>`).join('')}</div><div class="existing-card"><table class="jobtable"><thead><tr><th>时间</th><th>任务</th><th>裁决</th><th>命中规则</th><th>命令 / 参数</th><th>风险</th><th>耗时</th><th>结果</th></tr></thead><tbody>${list.map(d=>`<tr><td class="mono-sm">${d.at}</td><td><span class="xtag mono" style="cursor:pointer;color:#2251b8" onclick="openChatJob('${d.job}')">${d.job}</span></td><td><span class="xtag ${d.verdict==='allow'?'green':d.verdict==='redirect'?'warn':'red'}">${d.verdict==='allow'?'放行':d.verdict==='redirect'?'改道':'拒绝'}</span></td><td><span class="xtag">${esc(d.rule)}</span></td><td class="mono-sm" style="word-break:break-all">${esc(d.arg)}</td><td><span class="xtag ${d.risk==='low'?'green':d.risk==='medium'?'warn':'red'}">${d.risk}</span></td><td class="mono-sm">${d.ms}ms</td><td><span class="xtag ${d.outcome==='recovered'?'green':'red'}">${d.outcome==='recovered'?'已恢复':'已拦截'}</span></td></tr>`).join('')}</tbody></table></div></div>
+  <div class="existing-card"><div class="ch"><b>策略优先序</b><span class="note">首个命中生效</span><span class="xtag" style="margin-left:auto">${state.chat.policyRules.length} 条</span></div><div class="cb" style="padding:4px 10px">${state.chat.policyRules.map((r,i)=>`<div class="xkrow" style="align-items:flex-start"><span class="k mono-sm" style="width:16px">${i+1}</span><div style="flex:1"><b style="font-size:10.5px;color:#344663">${esc(r.label)}</b> <span class="xtag mono-sm">${r.id}</span> <span class="xtag ${r.risk==='low'?'green':'red'}">${r.risk}</span><div class="note" style="margin-top:2px">${esc(r.note)}</div></div><span class="note">${r.hits} 次</span><span class="xswitch ${r.enabled?'on':''}" onclick="togglePolicyRule('${r.id}')"></span></div>`).join('')}</div><div class="cb" style="border-top:1px solid #f0f3f8;color:#7b8aa0">兜底规则 <span class="mono-sm">pr-default</span> 不可关闭 —— never-ask 下必须存在一个确定性的拒绝出口，否则权限请求会静默阻塞 Agent。</div></div></div>`;
+}
+
+/* 触发规则 */
+function toggleChatRule(id){const r=state.chat.rules.find(x=>x.id===id);if(!r)return;r.enabled=!r.enabled;toast(`${r.name} 已${r.enabled?'启用':'暂停'}（原型）`,'info');render();}
+function viewChatRules(){
+  const rules=state.chat.rules;
+  return `<div class="existing-head"><div><h2>触发规则</h2><div class="sub">命中即创建诊断任务；改动热生效，无需重启引擎</div></div><div class="right"><button class="xbtn" onclick="toast('Dry-run 预览已重新计算（原型）','info')">↻ 重新 Dry-run</button><button class="xbtn primary" onclick="toast('规则已保存并生效（原型）','ok')">✓ 保存并生效</button></div></div>
+  <div class="job-detail-grid"><div style="min-width:0">${rules.map(r=>`<div class="existing-card"><div class="cb"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><b style="color:#344663">${esc(r.name)}</b><span class="xtag mono">${esc(r.type)}</span><span class="note" style="margin-left:auto">命中 ${r.hits} / 7d</span><span class="xswitch ${r.enabled?'on':''}" onclick="toggleChatRule('${r.id}')"></span></div><div class="hintline" style="margin:3px 0">${esc(r.desc)}</div>${r.keywords.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">${r.keywords.map(k=>`<span class="xtag blue">${esc(k)}</span>`).join('')}</div>`:''}${r.channels.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">${r.channels.map(ch=>`<span class="xtag" style="background:#f4f7fb">${esc(ch)}</span>`).join('')}</div>`:''}${r.threshold?`<div class="hintline">权重阈值 ${r.threshold} · 冷却 ${r.cooldown}s</div>`:''}</div></div>`).join('')}</div>
+  <div class="existing-card"><div class="ch"><b>Dry-run 预览</b><span class="note">过去 14 天</span><span class="xtag green" style="margin-left:auto">已计算</span></div><div class="cb"><div class="xkpi"><div class="k"><b>60</b>会触发</div><div class="k"><b>4</b>疑似误报</div><div class="k"><b>93.3%</b>精确率</div></div><div class="hintline">每日命中趋势</div><div class="xspark">${[30,55,45,38,62,30,55,40,38,55,30,60,42,58].map((h,i)=>`<i class="${i===1||i===6||i===11?'hot':''}" style="height:${h}%"></i>`).join('')}</div><div class="hintline" style="margin-top:6px">最近匹配样本</div><div class="xlist" style="margin-top:3px">${[['✓','订单库连接池打满，接口大面积 502，重启…','#ops-db',true],['✓','支付回调偶发 3s 超时，重试后成功','#dev-pay',true],['✕','这个报错昨天已解决了，记录一下','#ops-db',false],['✕','k8s node1 磁盘 92%，怎么清理','#ops-infra',false],['✓','慢查询告警：orders 表全表扫描 4200 万行','#ops-db',true],['✓','@AgentDesk 库存服务报错 500，堆栈…','#dev-order',true]].map(([ok,t,ch,hit])=>`<div class="xitem" style="display:flex;gap:6px;align-items:center"><span style="color:${hit?'#0f9d63':'#c0394b'}">${ok}</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t)}</span><span class="note">${ch}</span></div>`).join('')}</div></div></div></div></div>`;
+}
+
+/* 诊断进化 */
+function selectEvo(id){state.chat.selectedEvo=id;render();}
+function chatEvoAction(act){const r=state.chat.evoRecords.find(x=>x.id===state.chat.selectedEvo);if(!r)return;r.status=act==='approve'?'published':'rejected';toast(act==='approve'?'已通过并发布（原型）':'已撤回草稿（原型）','info');render();}
+function viewChatEvolution(){
+  const rec=state.chat.evoRecords.find(x=>x.id===state.chat.selectedEvo)||state.chat.evoRecords[0];if(!rec)return '<div class="empty">暂无复盘记录</div>';
+  const st=rec.status;const label=st==='pending'?'待审批':st==='published'?'已发布':'已撤回';
+  return `<div class="existing-head"><div><h2>诊断进化</h2><div class="sub">从人工确认的原因生成候选，用独立正反例验证后再发布</div></div><div class="right"><button class="xbtn" onclick="toast('已刷新（原型）','info')">刷新</button></div></div>
+  <div class="job-detail-grid"><div style="min-width:0"><div class="existing-card"><div class="ch"><b>复盘记录 · ${state.chat.evoRecords.length}</b></div><div class="cb"><div class="xlist">${state.chat.evoRecords.map(r=>`<div class="xitem click ${r.id===rec.id?'sel':''}" onclick="selectEvo('${r.id}')"><b>${esc(r.title)}</b><div class="note">${r.status==='pending'?'待审批':r.status==='published'?'已发布':'已撤回'} · ${r.date} · ${r.version}</div></div>`).join('')}</div></div></div></div>
+  <div style="min-width:0"><div class="existing-head" style="margin-bottom:6px"><div><h2 style="font-size:14px">${label} · ${esc(rec.title)}</h2><div class="note">${esc(rec.date)} · ${esc(rec.skill)} · ${rec.ms} ms · ${esc(rec.mode)}</div></div></div>
+  <div class="xbanner">本地初筛　未命中明确特征，优先检查日志覆盖和规则遗漏。<div class="note">本地模式：可在接入获准的 ACP Agent 后手动发起复盘。</div></div>
+  <div class="existing-card"><div class="ch"><b>候选内容</b></div><div class="cb"><div class="xgrid2"><div><div class="hintline">改进方式</div><div class="xtag blue" style="margin-top:3px">新增 SKILL</div></div><div><div class="hintline">适用现象</div><div>${esc(rec.symptom)}</div></div></div><div style="margin-top:7px"><div class="hintline">原文特征</div><div class="mono-sm" style="border:1px solid #dbe3ef;border-radius:6px;padding:4px 7px;margin-top:3px">${esc(rec.feature)}</div></div><div style="margin-top:7px"><div class="hintline">Agent 核验指引</div><div class="xpre">${esc(rec.guide)}</div></div><div class="existing-toolbar" style="margin:8px 0 0"><button class="xbtn primary" onclick="chatEvoAction('approve')">通过并发布</button><button class="xbtn" onclick="chatEvoAction('reject')">撤回</button><span class="note" style="margin-left:auto">隔离对照：先验证再发布</span></div></div></div></div></div></div>`;
+}
+
+/* 评测中心 */
+function viewChatEvaluation(){
+  return `<div class="existing-head"><div><h2>评测中心</h2><div class="sub">冻结数据集、回放诊断与对比；原型只读示意</div></div><div class="right"><button class="xbtn" onclick="toast('已启动回放（原型）','info')">开始回放</button></div></div>
+  <div class="xgrid2"><div class="existing-card"><div class="ch"><b>01　冻结数据集</b></div><div class="cb"><div class="xkrow"><span class="k">名称</span><span class="v">现场回归集 01</span></div><div class="xkrow"><span class="k">样本</span><span class="v">12 条 · 已冻结</span></div><div class="xkrow"><span class="k">覆盖</span><span class="v">连接池 / 网关 / 启动 / 磁盘</span></div><div class="xkrow"><span class="k">基线</span><span class="v">V0 · 未适配</span></div></div></div>
+  <div class="existing-card"><div class="ch"><b>02　回放诊断</b></div><div class="cb"><div class="xkrow"><span class="k">当前回放</span><span class="v">V1 · 本地规则 + skill</span></div><div class="xkrow"><span class="k">进度</span><span class="v">12 / 12 完成</span></div><div class="xkrow"><span class="k">完成率</span><span class="v">100%</span></div><div class="xkrow"><span class="k">引用命中</span><span class="v">8 / 12</span></div></div></div></div>
+  <div class="existing-stats three"><div class="existing-stat"><div class="lbl">▣ 回放任务</div><div class="val">12</div><div class="det">冻结数据集</div></div><div class="existing-stat"><div class="lbl">↗ 根因一致</div><div class="val">9 <small>/ 12</small></div><div class="det">较基线 +2</div></div><div class="existing-stat"><div class="lbl">◈ 无依据回答</div><div class="val">0</div><div class="det">缺依据时明确标注未知</div></div></div>
+  <div class="existing-card"><div class="ch"><b>对比与明细</b></div><div class="cb"><div class="xitem"><b>订单库连接池打满 502</b> <span class="xtag green">V1 正确</span> · 根因一致，引用 2 条</div><div class="xitem"><b>启动停滞 device=A17</b> <span class="xtag green">V1 正确</span> · EACCES 命中</div><div class="xitem"><b>支付回调 504</b> <span class="xtag warn">待标注</span> · 下游网关超时</div></div></div>`;
+}
+
+/* 指标看板 */
+function viewChatMetrics(){
+  return `<div class="existing-head"><div><h2>指标看板</h2><div class="sub">近 14 天 · 含策略拦截与回退任务</div></div><div class="right"><button class="xbtn" onclick="toast('已刷新指标（原型）','info')">↻ 刷新</button></div></div>
+  <div class="existing-stats"><div class="existing-stat accent"><div class="lbl">⚡ 触发总数</div><div class="val">2095</div><div class="det">过去 14 天</div></div><div class="existing-stat"><div class="lbl">↗ 终态任务完成率</div><div class="val">95.3 <small>%</small></div><div class="det">成功 / 终态</div></div><div class="existing-stat"><div class="lbl">◈ 策略拦截率</div><div class="val">0.6 <small>%</small></div><div class="det">含 blocked 任务</div></div><div class="existing-stat"><div class="lbl">◷ 平均首结论</div><div class="val">55 <small>ms</small></div><div class="det">本地规则路径</div></div></div>
+  <div class="xgrid2"><div class="existing-card"><div class="ch"><b>每日触发量</b><span class="note">按北京时间统计</span></div><div class="cb"><div class="xspark" style="height:78px">${[35,58,42,70,52,64,40,74,55,68,48,76,62,80].map((h,i)=>`<i class="${i===7?'hot':''}" style="height:${h}%"></i>`).join('')}</div></div></div>
+  <div class="existing-card"><div class="ch"><b>日志扫描与缓存</b><span class="note">当前引擎</span></div><div class="cb"><div class="xkrow"><span class="k">扫描文件</span><span class="v">1,284 份</span></div><div class="xkrow"><span class="k">缓存命中</span><span class="v">86%</span></div><div class="xkrow"><span class="k">耗时分布</span><span class="v">P50 12ms · P95 20s</span></div><div class="xkrow"><span class="k">策略引擎效果</span><span class="v">放行 18 · 改道 5 · 拦截 1 · 恢复率 80%</span></div></div></div></div>
+  <div class="existing-card"><div class="ch"><b>成本 Top 频道</b></div><div class="cb"><div class="xkrow"><span class="k">#ops-db</span><span class="v">1,240 次 · $0.41</span></div><div class="xkrow"><span class="k">#dev-pay</span><span class="v">486 次 · $0.16</span></div><div class="xkrow"><span class="k">#ops-ui</span><span class="v">229 次 · $0.07</span></div></div></div>`;
+}
+
+/* 运行日志 */
+function chatLogRowsHTML(){
+  const q=state.chat.logQuery.trim().toLowerCase();const rows=CHAT_LOG_SEED.filter(l=>(state.chat.logLevel==='all'||l.level===state.chat.logLevel)&&(!q||`${l.text} ${l.target} ${l.level}`.toLowerCase().includes(q)));
+  if(!rows.length)return '<div class="empty">没有匹配的日志，换个级别或清空搜索</div>';
+  return rows.map(l=>`<div><span class="ts">${l.at}</span><span class="lvl ${l.level}">${l.level}</span><span style="color:#98a2b3">${l.target}</span>　${esc(l.text)}</div>`).join('');
+}
+function setChatLogLevel(lvl){state.chat.logLevel=lvl;render();}
+function setChatLogQuery(v){state.chat.logQuery=v;const el=document.getElementById('chat-log-list');if(el)el.innerHTML=chatLogRowsHTML();}
+function viewChatLogs(){
+  const levels=[['all','全部'],['debug','debug'],['info','info'],['warn','warn'],['error','error']];
+  return `<div class="existing-head"><div><h2>运行日志</h2><div class="sub">结构化记录来自 SQLite（可筛选、可持久化）；原始文件按大小轮转</div></div></div>
+  <div class="existing-toolbar"><button class="xbtn sm">结构化</button><button class="xbtn sm">原始文件</button>${levels.map(([id,l])=>`<span class="xchip ${state.chat.logLevel===id?'on':''}" onclick="setChatLogLevel('${id}')">${l}</span>`).join('')}<div class="existing-search">${ico('search',12)}<input id="chat-log-search" placeholder="搜索消息 / target / jobId…" value="${esc(state.chat.logQuery)}" oninput="setChatLogQuery(this.value)"></div></div>
+  <div class="xlogs" id="chat-log-list" style="flex:1;min-height:0">${chatLogRowsHTML()}</div>
+  <div class="existing-stats three" style="margin-top:9px"><div class="existing-stat"><div class="lbl">▤ 日志目录</div><div class="val" style="font-size:11px;font-weight:500;word-break:break-all">workspace/logs</div><div class="det">按大小轮转</div></div><div class="existing-stat"><div class="lbl">▣ 当前级别</div><div class="val" style="font-size:15px">${state.chat.logLevel==='all'?'全部':state.chat.logLevel}</div><div class="det">可筛选</div></div><div class="existing-stat"><div class="lbl">▦ 可查记录</div><div class="val">${CHAT_LOG_SEED.length}</div><div class="det">最近写入</div></div></div>`;
+}
+
+/* 系统状态 */
+function viewChatSystem(){
+  return `<div class="existing-head"><div><h2>系统状态</h2><div class="sub">服务状态、并发槽位、消息接入和队列分区</div></div><div class="right"><button class="xbtn" onclick="toast('已刷新系统状态（原型）','info')">↻ 刷新</button></div></div>
+  <div class="xgrid2"><div class="existing-card"><div class="ch"><b>Agent 后端</b></div><div class="cb"><div class="xkrow"><span class="k">模式</span><span class="v">本地规则（skill）</span></div><div class="xkrow"><span class="k">ACP 会话</span><span class="v">未启用</span></div><div class="xkrow"><span class="k">推理</span><span class="v">确定性规则，不发起外联</span></div><div class="xkrow"><span class="k">最近事件</span><span class="v">JOB-2515 · 诊断完成 · 55ms</span></div></div></div>
+  <div class="existing-card"><div class="ch"><b>诊断并发槽位</b><span class="xtag" style="margin-left:auto">0 / 4 占用</span></div><div class="cb"><div style="display:flex;gap:6px">${[0,1,2,3].map(i=>`<div style="flex:1;height:30px;border:1px solid #e4eaf3;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#98a2b3;background:#f8fafd">槽位 ${i}</div>`).join('')}</div><div class="hintline" style="margin-top:5px">空闲槽位按耗时短任务优先复用</div></div></div></div>
+  <div class="xgrid2"><div class="existing-card"><div class="ch"><b>消息接入</b></div><div class="cb"><div class="xkrow"><span class="k">模式</span><span class="v mono-sm">CLI 轮询 · 31ms</span></div><div class="xkrow"><span class="k">消息来源</span><span class="v">CLI；最近消息数（最多 500 条）128</span></div><div class="xkrow"><span class="k">任务队列</span><span class="v">0 个等待</span></div></div></div>
+  <div class="existing-card"><div class="ch"><b>策略引擎</b></div><div class="cb"><div class="xkrow"><span class="k">策略</span><span class="v">never-ask</span></div><div class="xkrow"><span class="k">规则</span><span class="v">${state.chat.policyRules.filter(r=>r.enabled).length} 条启用 / ${state.chat.policyRules.length} 条</span></div><div class="xkrow"><span class="k">数据版本</span><span class="v mono-sm">v1.9.3</span></div><div class="xkrow"><span class="k">引擎信息</span><span class="v mono-sm">Tauri 2 · WebView2 · local</span></div></div></div></div>`;
+}
+
+/* 设置 */
+function viewChatSettings(){
+  return `<div class="existing-head"><div><h2>接入设置</h2><div class="sub">调整代码库、聊天白名单与索引上限；改动保存后生效</div></div><div class="right"><button class="xbtn" onclick="toast('设置已保存（原型）','ok')">保存</button></div></div>
+  <div class="xgrid2" style="align-items:start"><div><div class="existing-card"><div class="ch"><b>代码库（诊断用）</b></div><div class="cb"><div class="xlist"><div class="xitem"><b>order-api</b> <span class="xtag mono">本地目录</span><div class="note">services/order-api · 分支 main · 检索已重建</div></div><div class="xitem"><b>agentdesk-engine</b> <span class="xtag mono">本地目录</span><div class="note">src-tauri · 分支 main · 检索已重建</div></div></div><div style="display:flex;gap:6px;margin-top:7px"><input class="xinput" placeholder="名称（用于引用）" style="flex:0 0 130px"><input class="xinput" placeholder="本地绝对路径或 https://…" style="flex:1"><button class="xbtn" onclick="toast('已添加代码库（原型）','info')">＋ 添加</button></div></div></div>
+  <div class="existing-card"><div class="ch"><b>检索与回传</b></div><div class="cb"><div class="xkrow"><span class="k">每个来源最多索引</span><span class="v"><input class="xinput" style="width:80px;height:24px" value="2000"> 个文件</span></div><div class="xkrow"><span class="k">回传地址</span><span class="v mono-sm">http://127.0.0.1:8021/api/outbox</span></div><div class="xkrow"><span class="k">审批策略</span><span class="v">never-ask（只读）</span></div></div></div></div>
+  <div><div class="existing-card"><div class="ch"><b>聊天白名单</b></div><div class="cb"><div class="hintline" style="margin-bottom:4px">允许的用户</div><div class="xpeople"><span class="xperson">赵敏</span><span class="xperson">李维</span><span class="xperson">王凯</span><span class="xperson">周航</span></div><div class="hintline" style="margin:7px 0 4px">允许的频道</div><div class="xpeople"><span class="xperson">#ops-db</span><span class="xperson">#ops-ui</span><span class="xperson">#dev-pay</span><span class="xperson">#dev-order</span></div><div class="hintline" style="margin-top:7px">不在白名单的用户或频道只记录、不触发诊断。</div></div></div>
+  <div class="existing-card"><div class="ch"><b>知识库与历史</b></div><div class="cb"><div class="xkrow"><span class="k">historyMode</span><span class="v">${state.chat.historyMode==='off'?'off（关闭）':state.chat.historyMode==='shadow'?'shadow（仅观察）':'on（参与诊断）'}</span></div><div class="xkrow"><span class="k">知识文档</span><span class="v">见左侧「知识管理」模块（MD 文档）</span></div></div></div></div></div>`;
+}
+
+
+/* ───────────────────────── 主动诊断（沿用） ───────────────────────── */
+function routineName(id){const r=state.proactive.routines.find(x=>x.id===id);return r?r.name:'—';}
+function setProTab(tab){state.proactive.tab=tab;const list=state.proactive.candidates.filter(c=>tab==='pending'?c.status==='pending':c.status===tab);if(list[0])state.proactive.selectedCandidate=list[0].id;render();}
+function selectRoutine(id){state.proactive.selectedRoutine=id;render();}
+function selectCandidate(id){state.proactive.selectedCandidate=id;render();}
+function toggleRoutine(id){const r=state.proactive.routines.find(x=>x.id===id);if(!r)return;r.enabled=!r.enabled;toast(`${r.name} 已${r.enabled?'启用':'暂停'}`,'info');render();}
+function trialRun(id){const r=state.proactive.routines.find(x=>x.id===id);if(!r)return;const c={id:'c'+Date.now(),title:'试跑：A04 启动超时',device:'A04',routine:id,hits:1,status:'pending',last:'刚刚',silenced:false,evidence:['debug.log 命中 1 处','缺少配置读取日志']};state.proactive.candidates.unshift(c);state.proactive.tab='pending';state.proactive.selectedCandidate=c.id;toast(`巡检「${r.name}」试跑完成：新增 1 个候选`,'ok');render();}
+function confirmCandidate(id){
+  const c=state.proactive.candidates.find(x=>x.id===id);if(!c||c.status!=='pending')return;
+  const j=addCaseJob({title:c.title,source:'主动巡检',device:c.device,request:'—',symptom:`巡检候选：${c.title}（设备 ${c.device}，计划 ${routineName(c.routine)}）`,hypothesis:'待分析',confidence:null,evidence:c.evidence.map(e=>({file:String(e).split(' ')[0],line:null,text:e})),timelineText:`巡检候选 ${c.id} 确认成单`});
+  c.status='confirmed';c.caseId=j.id;addNotification('巡检候选已确认',`${j.id} · ${c.title}`,'ask',j.id);toast(`已确认成单 ${j.id}`,'ok');render();
+}
+function dismissCandidate(id){const c=state.proactive.candidates.find(x=>x.id===id);if(!c)return;c.status='dismissed';toast('候选已忽略','info');render();}
+function reopenCandidate(id){const c=state.proactive.candidates.find(x=>x.id===id);if(!c)return;c.status='pending';toast('候选已重新打开','info');render();}
+function toggleSilence(id){const c=state.proactive.candidates.find(x=>x.id===id);if(!c)return;c.silenced=!c.silenced;toast(c.silenced?'已静默该候选 24 小时':'已取消静默','info');render();}
+function openNewRoutine(){state.modal={type:'newroutine',error:''};render();}
+function saveRoutine(){
+  const name=(document.getElementById('nr-name')?.value||'').trim();if(!name){state.modal.error='请填写计划名称';render();return;}
+  const schedule=(document.getElementById('nr-schedule')?.value||'每天 09:00').trim();const scope=(document.getElementById('nr-scope')?.value||'全部设备').trim();const detector=(document.getElementById('nr-detector')?.value||'技能：默认').trim();
+  const r={id:'R'+Date.now(),name,schedule,scope,detector,enabled:true,last:'—',hits:0};state.proactive.routines.unshift(r);state.proactive.selectedRoutine=r.id;state.modal=null;toast(`已创建巡检计划「${name}」`,'ok');render();
+}
+function commitPrefill(){const p=state.proactive.prefill;if(!p)return;const title=p.symptom.length>24?p.symptom.slice(0,24)+'…':p.symptom;const j=addCaseJob({title,source:'机制/查询带入',device:'—',request:'—',symptom:p.symptom,hypothesis:'待分析',evidence:[],timelineText:`由 ${p.scope||'带入'} 开始定位`});state.proactive.prefill=null;go('ask',{q:j.id});toast(`已开始定位：${j.id}`,'ok');}
+function clearPrefill(){state.proactive.prefill=null;toast('已清除带入内容','info');render();}
+function viewProactive(){
+  const tabs=[['pending','待确认'],['confirmed','已确认'],['dismissed','已忽略'],['all','全部']];
+  const tab=state.proactive.tab;const list=state.proactive.candidates.filter(c=>tab==='all'?true:c.status===tab);
+  const routines=state.proactive.routines.map(r=>`<div class="routine click ${state.proactive.selectedRoutine===r.id?'sel':''}" onclick="selectRoutine('${r.id}')"><div class="rt">${esc(r.name)}<span class="tag ${r.enabled?'green':'gray'}" style="margin-left:auto">${r.enabled?'启用':'暂停'}</span></div><div class="rs">${esc(r.schedule)} · ${esc(r.scope)}<br>${esc(r.detector)} · 上次 ${esc(r.last)}</div><div class="ra"><span class="switch ${r.enabled?'on':''}" onclick="event.stopPropagation();toggleRoutine('${r.id}')"></span><button class="btn sm" onclick="event.stopPropagation();trialRun('${r.id}')">试跑</button></div></div>`).join('');
+  const cands=list.map(c=>`<div class="cand-row click ${state.proactive.selectedCandidate===c.id?'sel':''}" onclick="selectCandidate('${c.id}')"><span class="ci">${ico('radar',14)}</span><div class="cm"><div class="ct">${esc(c.title)} ${candStatusTag(c.status)}${c.silenced?tag('已静默','gray'):''}</div><div class="cs">设备 ${esc(c.device)} · ${esc(routineName(c.routine))} · 命中 ${c.hits} 次 · ${esc(c.last)}</div></div><span class="tag purple">主动巡检</span></div>`).join('');
+  const c=state.proactive.candidates.find(x=>x.id===state.proactive.selectedCandidate);
+  let detail='<div class="empty">选择一个候选查看详情。</div>';
+  if(c){let actions='';if(c.status==='pending')actions=`<button class="btn primary sm" onclick="confirmCandidate('${c.id}')">确认成单</button><button class="btn sm" onclick="dismissCandidate('${c.id}')">忽略</button><button class="btn sm" onclick="toggleSilence('${c.id}')">${c.silenced?'取消静默':'静默 24 小时'}</button>`;else if(c.status==='confirmed')actions=`<button class="btn primary sm" onclick="go('ask',{q:'${c.caseId}'})">打开问题 ${c.caseId||''}</button><button class="btn sm" onclick="reopenCandidate('${c.id}')">重新打开</button>`;else actions=`<button class="btn sm" onclick="reopenCandidate('${c.id}')">重新打开</button>`;
+    detail=`<div class="card-h"><b>候选详情</b>${candStatusTag(c.status)}</div><div class="ctx-block"><div class="ctx-case"><span class="cid">${c.id}</span><div class="ct">${esc(c.title)}</div><div class="note" style="margin-top:4px">设备 ${esc(c.device)} · ${esc(routineName(c.routine))} · 命中 ${c.hits} 次</div></div></div><div class="ctx-block"><h4>证据</h4><div class="checklist">${c.evidence.map(e=>`<div class="chk"><span class="ok">✓</span>${esc(e)}</div>`).join('')}</div></div><div class="ctx-block"><h4>下一步</h4><div class="ctx-text">确认后才会创建问题单；忽略后进入已忽略列表，可重新打开。</div><div class="ctx-actions">${actions}</div></div>`;}
+  const p=state.proactive.prefill;
+  return `<div class="page">${ph('主动诊断','巡检只产生候选；确认成单前不会创建问题单或对外发送',`${backBtn()}<span class="chip">${ico('clock',12)}待确认 ${pendingCandidates()}</span>`)}
+    ${p?`<div class="prefill">${ico('compass',15)}<div style="flex:1"><b>带来的预填（未提交）</b> · ${esc(p.symptom)} <span class="note">· ${esc(p.scope||'')}</span></div><button class="btn primary sm" onclick="commitPrefill()">开始定位</button><button class="btn sm" onclick="clearPrefill()">清除</button></div>`:''}
+    <div class="pro-grid"><aside class="card" style="display:flex;flex-direction:column;min-height:0"><div class="card-h"><b>巡检计划</b><span class="muted">${state.proactive.routines.filter(r=>r.enabled).length} 启用</span></div><div style="padding:0 10px 10px;overflow:auto;flex:1">${routines}</div><div style="padding:8px 10px 10px"><button class="btn sm" onclick="openNewRoutine()">${ico('plus',12)} 新建巡检</button></div></aside>
+      <section class="card" style="display:flex;flex-direction:column;min-height:0"><div class="card-h"><b>候选队列</b><div class="tabs" style="margin-left:auto">${tabs.map(([id,l])=>`<span class="${tab===id?'on':''}" onclick="setProTab('${id}')">${l}</span>`).join('')}</div></div><div style="overflow:auto;flex:1">${cands||'<div class="empty">这个分组还没有候选。</div>'}</div></section>
+      <aside class="card detail">${detail}</aside></div></div>`;
+}
+
+/* ───────────────────────── 查询与问询（问题/知识/机制合并） ───────────────────────── */
+function askVisibleBase(){
+  const r=state.ask.result; if(!r) return [];
+  return r.sources.filter(s=>{
+    if(state.ask.scope!=='auto'&&s.cat!==state.ask.scope) return false;
+    if(s.cat==='code'&&s.repo&&state.ask.repos[s.repo]===false) return false;
+    return true;
+  });
+}
+function computeAskResult(q){
+  const ql=q.toLowerCase();
+  const dyn=[]; // 知识管理当前仅支持导入与只读查看，导入文档暂不进入查询/检索
+  const caseM=q.match(/AD-\d{4}/i);
+  if(caseM){
+    const j=findCase(caseM[0].toUpperCase());
+    if(j){
+      const sources=[{cat:'case',title:`${j.id} · ${j.title}`,path:'问题单',snippet:`${j.symptom} ${j.hypothesis}`,cited:true}];
+      (j.knowledge||[]).forEach(k=>sources.push({cat:'knowledge',title:k,path:'knowledge/'+k+'.md',snippet:'已发布知识文档',cited:true}));
+      j.evidence.forEach(e=>sources.push({cat:'code',repo:'order-api',title:'证据 · '+e.file,path:e.file+(e.line?':'+e.line:''),snippet:e.text,cited:false}));
+      sources.push(...dyn);
+      return {q,title:`${j.id} · ${j.title}`,sections:[{h:'状态',p:`${j.status==='running'?'进行中':JOB_STATUS[j.status]?JOB_STATUS[j.status][0]:j.status} · ${j.source} · 设备 ${j.device} · 更新 ${j.updated}`},{h:'问题描述',p:j.symptom},{h:'当前判断',p:j.hypothesis},{h:'近期时间线',p:j.timeline.map(t=>`${t.time} ${t.text}`).join('；')}],sources};
+    }
+  }
+  if(/a17/i.test(q)&&!/eacces|启动|连接池/.test(q)){
+    const list=state.jobs.filter(j=>String(j.device).includes('A17'));
+    if(list.length){return {q,title:'设备 A17 的相关问题',sections:[{h:'结论',p:`共找到 ${list.length} 个相关问题，最近的根因分别是配置读取失败与连接池耗尽；逐个打开右侧问题单可看时间线。`}],sources:list.map(j=>({cat:'case',title:`${j.id} · ${j.title}`,path:'问题单',snippet:j.hypothesis,cited:true})).concat(dyn)};}
+  }
+  const preset=ASK_PRESETS.find(p=>p.match.some(k=>ql.includes(k.toLowerCase())));
+  if(preset) return {q,title:preset.title,sections:preset.sections.map(s=>({...s})),sources:[...preset.sources.map(s=>({...s})),...dyn]};
+  if(dyn.length) return {q,title:`关于「${q}」：已发布知识文档中有相关记录。`,sections:[{h:'结论',p:'已发布的知识文档中命中相关条目，见右侧来源；代码仓与历史问题未命中。'},{h:'边界',p:'只检索已发布文档；草稿与待审核文档不参与。'}],sources:dyn};
+  return null;
+}
+function runAskSearch(){
+  const q=state.ask.q.trim(); state.ask.qAsked=q; state.ask.feedback=null; state.ask.cited=false; state.ask.sourceTab='cited'; state.ask.searched=true;
+  if(!q){state.ask.result=null;return;}
+  state.ask.result=computeAskResult(q);
+  if(!state.ask.history.some(h=>h.q===q)) state.ask.history.unshift({q,time:'刚刚'});
+}
+function searchAsk(){runAskSearch();render();}
+function quickAsk2(q){state.ask.q=q;runAskSearch();render();}
+function setAskScope(v){state.ask.scope=v;render();}
+function toggleRepo(name){state.ask.repos[name]=!state.ask.repos[name];render();}
+function setAskSourceTab(t){state.ask.sourceTab=t;render();}
+function setAskFeedback(v){state.ask.feedback=v;toast(v==='up'?'已记录：有帮助':'已记录：没用','info');render();}
+function openAskSource(idx){const r=state.ask.result;if(!r||!r.sources[idx])return;state.modal={type:'source',source:r.sources[idx]};render();}
+function citeAsk(){state.ask.cited=true;toast(`已引用到 ${state.contextCaseId}（不确认根因）`,'ok');render();}
+function askToAgent(){
+  const q=state.ask.qAsked||state.ask.q; if(!q)return;
+  const c=activeConv(); if(c&&c.messages.length){const nc={id:'conv'+Date.now(),title:'新对话',updated:'刚刚',messages:[]};state.agent.conversations.unshift(nc);state.agent.activeConv=nc.id;}
+  state.agent.draft=q; go('agent'); toast('已把问题带入 Agent 对话（未发送）','info');
+}
+function viewAsk(){
+  const a=state.ask; const r=a.result;
+  const scopes=[['auto','自动'],['code','代码'],['knowledge','知识'],['case','问题'],['mechanism','机制']];
+  const repos=[['order-api','order-api','v2.4.1'],['agentdesk-engine','agentdesk-engine','v1.9.3'],['docs-site','docs-site','已同步']];
+  const repoRows=repos.map(([id,name,ver])=>`<div class="repo-row click" onclick="toggleRepo('${id}')"><span class="chkbox ${a.repos[id]?'on':''}">✓</span><span>${name}</span><span class="rv">${ver}</span></div>`).join('');
+  const history=a.history.map(h=>`<div class="ask-history-row click" onclick="quickAsk2('${esc(h.q).replace(/'/g,'')}')">${esc(h.q)}</div>`).join('');
+  let body='';
+  if(!a.searched||!r) body=`<div class="card empty-card" style="margin-top:4px"><b>没有找到依据</b>没有在代码仓、已发布知识或历史问题中找到与「${esc(a.qAsked||a.q)}」匹配的内容。<br>可以换个问法，或把问题带入 Agent 对话做诊断。<br><div style="margin-top:12px;display:flex;gap:8px;justify-content:center"><button class="btn sm" onclick="focusCmdInput()">换个问法</button><button class="btn sm" onclick="askToAgent()">带入 Agent 对话</button></div></div>`;
+  else {
+    const base=askVisibleBase(); const cited=base.filter(s=>s.cited).length, uncited=base.filter(s=>!s.cited).length;
+    const visible=base.map((s,idx)=>({s,idx})).filter(x=>a.sourceTab==='cited'?x.s.cited:!x.s.cited);
+    const cards=visible.map(x=>{const s=a.result.sources[x.idx];const v=srcMeta(s.cat);return `<div class="src-card click" onclick="openAskSource(${x.idx})"><span class="siw" style="background:${v.bg};color:${v.fg}">${ico(v.ic,13)}</span><div class="sib"><div class="sitt">${esc(s.title)} <span class="tag gray">${v.label}</span>${s.repo?`<span class="tag teal">${esc(s.repo)}</span>`:''}${s.dynamic?'<span class="tag green">知识文档</span>':''}</div><div class="sid">${esc(s.snippet)}</div><div class="sip">${esc(s.path)}</div></div></div>`;}).join('');
+    body=`<div class="answer-row" style="margin-top:2px">
+      <section class="card answer-card">
+        <div class="eyebrow"><span>${ico('search',12)} 查询与问询</span><span>·</span><span>只读</span><span>·</span><span>范围 ${scopes.find(x=>x[0]===a.scope)?.[1]||'自动'}</span>${a.feedback?`<span>· ${a.feedback==='up'?'已标记有帮助':'已标记没用'}</span>`:''}</div>
+        <h2>${esc(r.title)}</h2>
+        ${r.sections.map(s=>`<div class="sec"><b>${esc(s.h)}</b><p>${mdInline(s.p)}</p></div>`).join('')}
+        <div class="hintline">检索范围：${a.scope==='auto'?'代码仓 + 已发布知识 + 历史问题 + 机制文档':scopes.find(x=>x[0]===a.scope)?.[1]} · 代码仓 ${Object.values(a.repos).filter(Boolean).length}/3 可用 · 引用不等于确认根因。</div>
+        <div class="foot"><button class="btn primary sm" onclick="askToAgent()">带入 Agent 对话</button><button class="btn sm" onclick="citeAsk()">引用到 ${state.contextCaseId}</button><button class="btn sm" onclick="setAskFeedback('up')">有帮助</button><button class="btn sm" onclick="setAskFeedback('down')">没用</button>${a.cited?tag('已引用到 '+state.contextCaseId,'green'):''}<span class="note" style="margin-left:auto">只读 · 不创建问题单</span></div>
+      </section>
+      <aside class="card srcs">
+        <div class="card-h"><b>来源</b><div class="srctabs"><span class="${a.sourceTab==='cited'?'on':''}" onclick="setAskSourceTab('cited')">已引用 ${cited}</span><span class="${a.sourceTab==='uncited'?'on':''}" onclick="setAskSourceTab('uncited')">检索到未引用 ${uncited}</span></div></div>
+        <div style="overflow:auto;flex:1">${cards||'<div class="empty">当前范围/仓库筛选下没有来源。</div>'}</div>
+        <div class="note" style="padding:9px 14px;border-top:1px solid #f0f3f8">机制文档、代码行与知识文档都可点开看原文；草稿不参与正式检索。</div>
+      </aside>
+    </div>`;
+  }
+  return `<div class="page">
+    ${ph('查询与问询','问题查询、知识查询、机制问询合并为一个工作区：基于代码仓、已发布知识与历史问题统一检索','<span class="tag gray">只读 · 不建单</span>'+backBtn())}
+    <div class="qbar"><span class="qico">${ico('search',14)}</span><input id="ask-input" placeholder="问代码仓、知识、历史问题或机制… 例如：连接池超时在哪配置？" value="${esc(a.q)}" oninput="state.ask.q=this.value" onkeydown="if(event.key==='Enter')searchAsk()">
+      <div class="seg2">${scopes.map(([id,l])=>`<span class="${a.scope===id?'on':''}" onclick="setAskScope('${id}')">${l}</span>`).join('')}</div>
+      <button class="btn primary sm" onclick="searchAsk()">查询</button></div>
+    <div class="suggline"><span>试试</span><span class="s click" onclick="quickAsk2('连接池超时在哪配置')">连接池超时在哪配置</span><span class="s click" onclick="quickAsk2('EACCES 配置读取失败有哪些案例')">EACCES 配置读取失败有哪些案例</span><span class="s click" onclick="quickAsk2('配置读取失败为什么会阻塞启动')">配置读取失败为什么会阻塞启动</span><span class="s click" onclick="quickAsk2('七类日志如何解析')">七类日志如何解析</span><span class="s click" onclick="quickAsk2('AD-2418')">AD-2418</span></div>
+    <div class="ask-grid">
+      <aside class="card ask-left">
+        <div class="card-h"><b>查询范围</b><span class="note" style="margin-left:auto">3 个代码仓</span></div>
+        <div class="scope-sec"><h4>代码仓</h4>${repoRows}<div class="hintline" style="margin-top:4px">只影响代码来源；问题单、知识与机制始终参与。</div></div>
+        <div class="scope-sec"><h4>最近查询</h4></div>
+        <div>${history}</div>
+        <div class="scope-sec"><h4>检索边界</h4><div class="hintline">只读：不创建问题单，不修改代码、知识或配置。知识管理当前仅做导入与只读查看，导入的 MD 文档暂不进入查询与问询的检索来源。</div></div>
+      </aside>
+      <section class="ask-center">${body}</section>
+    </div>
+  </div>`;
+}
+function focusCmdInput(){state.view='command';render();setTimeout(()=>{const el=document.getElementById('cmd-input');if(el){el.focus();el.select&&el.select();}},30);}
+
+/* ───────────────────────── 知识管理（Vditor 选型 · 仅导入与只读查看） ───────────────────────── */
+function selectedMgmtItem(){return state.mgmt.items.find(i=>i.id===state.mgmt.selected)||state.mgmt.items[0]||null;}
+function selectMgmtItem(id){const it=state.mgmt.items.find(x=>x.id===id);if(!it)return;state.mgmt.selected=id;state.mgmt.viewMode='preview';render();}
+function setMdMode(mode){state.mgmt.viewMode=mode;render();}
+function openMdPicker(){const el=document.getElementById('md-import');if(el)el.click();}
+function deriveMdTitle(fileName,content){const m=String(content||'').match(/^\s*#\s+(.+)$/m);if(m)return m[1].trim();return String(fileName||'').replace(/\.[^.]+$/,'')||'未命名文档';}
+function mdStats(content){const text=String(content||'');const lines=text?text.split(/\r?\n/).length:0;const chars=text.replace(/\s/g,'').length;return {lines,chars};}
+function mgmtFilteredItems(){const q=state.mgmt.query.trim().toLowerCase();if(!q)return state.mgmt.items;return state.mgmt.items.filter(i=>`${i.fileName} ${i.title}`.toLowerCase().includes(q));}
+function mgmtListHTML(){
+  const list=mgmtFilteredItems(); if(!list.length)return '<div class="empty">没有匹配的文档。可导入 .md 文件。</div>';
+  return list.map(i=>`<div class="k-item click ${state.mgmt.selected===i.id?'sel':''}" onclick="selectMgmtItem('${i.id}')"><div class="kt">${esc(i.title)}</div><div class="ks"><span style="font-family:Consolas,monospace">${esc(i.fileName)}</span><br>${esc(i.source)} · ${esc(i.importedAt)}</div></div>`).join('');
+}
+function setMgmtQuery(v){state.mgmt.query=v;const el=document.getElementById('mgmt-list');if(el)el.innerHTML=mgmtListHTML();}
+function importMarkdownText(fileName,content,source='导入文档'){
+  const id='k'+(state.mgmt.nextId++);const it={id,fileName,title:deriveMdTitle(fileName,content),content:String(content||''),source,importedAt:'刚刚'};
+  state.mgmt.items.unshift(it);state.mgmt.selected=id;state.mgmt.viewMode='preview';return it;
+}
+function importMdFiles(fileList){
+  const all=Array.from(fileList||[]); if(!all.length)return;
+  const mdFiles=all.filter(f=>/\.(md|markdown)$/i.test(f.name||'')); const skipped=all.length-mdFiles.length;
+  if(!mdFiles.length){toast('请选择 .md 或 .markdown 文件','warn');return;}
+  Promise.all(mdFiles.map(f=>f.text().then(t=>importMarkdownText(f.name,t,'导入文件')).catch(()=>null))).then(added=>{
+    const ok=added.filter(Boolean).length; const inp=document.getElementById('md-import'); if(inp)inp.value='';
+    if(ok){toast(`已导入 ${ok} 个 Markdown 文档${skipped?`，跳过 ${skipped} 个非 MD 文件`:''}`,'ok');render();}
+    else toast('导入失败：请选择 UTF-8 的 .md 文件','warn');
+  });
+}
+function removeMgmtDoc(id){
+  const idx=state.mgmt.items.findIndex(x=>x.id===id); if(idx<0)return; state.mgmt.items.splice(idx,1);
+  if(state.mgmt.selected===id){const next=state.mgmt.items[Math.min(idx,state.mgmt.items.length-1)];state.mgmt.selected=next?next.id:null;}
+  state.mgmt.viewMode='preview'; toast('已从列表移除（原型，仅内存）','info'); render();
+}
+function viewMgmt(){
+  const items=state.mgmt.items; const it=selectedMgmtItem(); const mode=state.mgmt.viewMode;
+  let center='<div class="empty">从左侧选择一篇 Markdown 文档，或点击右上角「导入 MD」。</div>';
+  if(it){
+    const st=mdStats(it.content); const preview=String(it.content||'').trim()?mdToHtml(it.content):'<div class="md-empty">这个 Markdown 文档是空的。</div>';
+    center=`<section class="card md-shell">
+      <div class="md-toolbar"><span class="velotype-tag" style="color:#2251b8;background:#edf3ff">Vditor 预览 · 原型模拟</span><div class="md-mode"><span class="${mode==='preview'?'on':''}" onclick="setMdMode('preview')">预览</span><span class="${mode==='source'?'on':''}" onclick="setMdMode('source')">源码</span></div><span class="note" style="margin-left:auto">只读查看 · 不修改原文件</span></div>
+      <div class="md-doc-head"><span class="fn">${esc(it.fileName)}</span><span class="xtag ${it.source==='导入文件'?'blue':'teal'}">${esc(it.source)}</span><span class="note">${esc(it.importedAt)}</span><span class="note" style="margin-left:auto">${st.lines} 行 · ${st.chars} 字</span></div>
+      ${mode==='preview'?`<div class="md-preview"><div class="md-meta"><span><b>标题</b> ${esc(it.title)}</span><span><b>文件</b> ${esc(it.fileName)}</span><span><b>来源</b> ${esc(it.source)}</span><span><b>导入</b> ${esc(it.importedAt)}</span></div>${preview}</div>`:`<pre class="md-source" style="margin:0;white-space:pre-wrap;word-break:break-word;overflow:auto">${esc(it.content)}</pre>`}
+    </section>`;
+  }
+  const info=it?`<div class="card-h"><b>文档信息</b><span class="xtag teal" style="margin-left:auto">只读</span></div><div class="meta">
+    <h4>文件</h4><div class="mrow"><span>文件名</span><span style="font-family:Consolas,monospace;font-size:10.5px">${esc(it.fileName)}</span></div>
+    <div class="mrow"><span>标题</span><span>${esc(it.title)}</span></div>
+    <div class="mrow"><span>来源</span><span>${esc(it.source)}</span></div>
+    <div class="mrow"><span>导入时间</span><span>${esc(it.importedAt)}</span></div>
+    <div class="mrow"><span>行数 / 字数</span><span>${mdStats(it.content).lines} 行 · ${mdStats(it.content).chars} 字</span></div>
+    <h4>存储</h4><div class="hintline" style="padding:0 14px 8px">原型中仅保存在页面内存，刷新即重置；真实实现导入后存入工作区知识目录，不改动原文件。</div>
+    <h4>现在只做</h4><div style="padding:0 14px 8px"><div class="chk"><span class="ok">✓</span>导入 .md / .markdown（UTF-8）</div><div class="chk"><span class="ok">✓</span>Vditor 只读预览</div><div class="chk"><span class="ok">✓</span>源码只读查看</div></div>
+    <h4>以后再做</h4><div class="hintline" style="padding:0 14px 8px">编辑、审核、提交/发布、版本回滚、复审周期、从问题生成草稿——本阶段不做。</div>
+    <div class="ctx-actions" style="padding:0 14px 10px"><button class="btn sm" onclick="removeMgmtDoc('${it.id}')">从列表移除</button></div>
+  </div>`:'<div class="empty">选择文档后显示信息。</div>';
+  return `<div class="page">
+    ${ph('知识管理','导入 Markdown 文档并用 Vditor 只读查看；审核、编辑、版本与发布后续再做',`<button class="btn sm" onclick="go('command')">${ico('arrow',12)} 命令中心</button><button class="btn primary sm" onclick="openMdPicker()">＋ 导入 MD</button><input type="file" id="md-import" multiple accept=".md,.markdown,text/markdown" style="display:none" onchange="importMdFiles(this.files)">`)}
+    <div class="mgmt-grid">
+      <aside class="card" style="display:flex;flex-direction:column;min-height:0">
+        <div class="card-h"><b>知识文档</b><span class="muted">${items.length} 篇</span></div>
+        <div style="padding:0 10px 8px"><div class="search" style="width:100%">${ico('search',13)}<input id="md-search" placeholder="搜索文件名 / 标题…" value="${esc(state.mgmt.query)}" oninput="setMgmtQuery(this.value)"></div></div>
+        <div id="mgmt-list" style="overflow:auto;flex:1">${mgmtListHTML()}</div>
+        <div style="padding:8px 10px 10px"><div class="hintline" style="border:1px dashed #cfdaeb;border-radius:8px;padding:8px 9px;text-align:center" ondragover="event.preventDefault()" ondrop="event.preventDefault();importMdFiles(event.dataTransfer.files)">把 .md 文件拖到这里也可导入<br>支持 UTF-8 的 .md / .markdown</div></div>
+      </aside>
+      ${center}
+      <aside class="card" style="display:flex;flex-direction:column;min-height:0">${info}</aside>
+    </div>
+  </div>`;
+}
+
+/* ───────────────────────── 启动 / 快捷键 / 自检 ───────────────────────── */
+const params=new URLSearchParams(location.search);
+if(params.get('shot')==='1') document.body.classList.add('shot');
+if(params.get('view')) state.view=params.get('view');
+if(params.get('sub')) state.chat.sub=params.get('sub');
+if(params.get('job')){state.chat.selectedJob=params.get('job');state.chat.sub='detail';}
+if(params.get('mode')==='source'&&state.view==='mgmt') state.mgmt.viewMode='source';
+runAskSearch();
+render();
+if(params.get('cmd')){state.cmdQuery=params.get('cmd');state.cmdSuggestions=cmdSuggestions(state.cmdQuery);setTimeout(()=>cmdInput(state.cmdQuery),30);}
+document.addEventListener('keydown',(e)=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(state.view!=='command'){go('command',{focusCmd:true});}else{const el=document.getElementById('cmd-input');if(el){el.focus();el.select&&el.select();}}return;}
+  if(e.key==='Escape'){if(state.modal)closeModal();else if(state.notifOpen){state.notifOpen=false;render();}return;}
+  if(state.view==='command'&&!/input|textarea|select/i.test((document.activeElement&&document.activeElement.tagName)||'')){const map={'1':'agent','2':'chat','3':'proactive','4':'ask','5':'mgmt'};if(map[e.key])go(map[e.key]);}
+});
+if(params.get('selftest')==='1'){
+  try {
+    const results=[];const check=(name,cond)=>results.push([name,!!cond]);
+    const rootText=()=>document.getElementById('root').innerText;
+    check('command view has 5 launchers',rootText().includes('Agent 对话')&&rootText().includes('聊天诊断')&&rootText().includes('查询与问询')&&rootText().includes('知识管理'));
+    check('command suggestion routes mechanism question to ask',cmdSuggestions('配置读取失败为什么会阻塞启动').some(s=>s.kind.includes('代码仓')));
+    go('chat');check('chat module mirrors existing jobs page',rootText().includes('诊断任务')&&rootText().includes('模拟消息')&&rootText().includes('手动诊断')&&rootText().includes('JOB-2515'));
+    check('chat submodules list all original pages',['故障归并','诊断技能','案例知识库','Agent 与 MCP','策略执行','触发规则','诊断进化','评测中心','指标看板','运行日志','系统状态','设置'].every(x=>rootText().includes(x)));
+    openChatJob('JOB-2515');check('job detail mirrors existing implementation',rootText().includes('会话流')&&rootText().includes('策略裁决')&&rootText().includes('事件 JSON')&&rootText().includes('任务信息')&&rootText().includes('对外简报预览'));
+    setChatDetailTab('decisions');check('job detail tabs switch',state.chat.detailTab==='decisions'&&rootText().includes('本任务尚无策略裁决记录'));setChatDetailTab('stream');
+    setChatSub('jobs');setChatFilter('candidate');check('job state filters work',chatFilteredJobs().length>=2&&chatFilteredJobs().every(j=>j.state==='candidate'));
+    const jbChat=state.chat.jobs.length;promoteChatJob('JOB-2514');check('candidate can be confirmed to start',state.chat.jobs.find(j=>j.id==='JOB-2514').state==='running');
+    state.chat.filter='all';sendChatDemo();check('simulated message creates a job',state.chat.jobs.length===jbChat+1&&state.chat.jobs[0].id==='JOB-2521');
+    openChatJob('JOB-2515');retryChatJob();check('retry keeps original and creates rerun job',state.chat.jobs.length===jbChat+2&&state.chat.jobs[0].trigger.label==='本地重跑'&&!!state.chat.jobs.find(j=>j.id==='JOB-2515'));
+    setChatSub('rules');const ruleBefore=state.chat.rules.find(r=>r.id==='r-db').enabled;toggleChatRule('r-db');check('original rules submodule toggle works',state.chat.rules.find(r=>r.id==='r-db').enabled===!ruleBefore);
+    go('ask',{q:'EACCES 配置读取失败'});
+    check('merged ask returns code+knowledge+case sources',state.ask.result&&['code','knowledge','case'].every(c=>state.ask.result.sources.some(s=>s.cat===c)));
+    setAskScope('code');check('ask scope filter keeps only code',askVisibleBase().every(s=>s.cat==='code'));
+    setAskScope('auto');
+    go('ask',{q:'AD-2418'});check('ask case lookup works',state.ask.result&&state.ask.result.title.includes('AD-2418')&&state.ask.result.sources.some(s=>s.cat==='case'));
+    go('ask',{q:'EACCES 配置读取失败'});const jb0=state.jobs.length;askToAgent();check('ask to agent prefills without creating case',state.view==='agent'&&state.agent.draft.includes('EACCES')&&state.jobs.length===jb0&&activeConv().messages.length===0);
+    // agent diagnosis
+    attachSample('debug.log');attachSample('index.agentdesk.json');state.agent.draft='订单库连接池打满 502';sendAgentMessage();
+    const ac=activeConv();const last=ac.messages[ac.messages.length-1];check('agent diagnosis replies and creates case',last.role==='agent'&&last.kind==='diagnosis'&&!!last.caseId&&state.jobs.length===jb0+1);
+    check('agent reply lists capabilities',Array.isArray(last.capabilities)&&last.capabilities.includes('证据解析'));
+    // capability switch affects code citations
+    newConversation();toggleCap('code');attachSample('debug.log');state.agent.draft='配置读取失败，启动超时';sendAgentMessage();
+    const last2=activeConv().messages[activeConv().messages.length-1];check('disabled code capability removes code citations',last2.kind==='diagnosis'&&!(last2.citations||[]).some(c=>c.cat==='code'));
+    toggleCap('code');
+    // knowledge management: Vditor import + read-only view only
+    go('mgmt',{select:'k1'});check('mgmt opens MD doc in read-only preview',state.mgmt.viewMode==='preview'&&selectedMgmtItem().fileName.endsWith('.md')&&!rootText().includes('通过并发布')&&!rootText().includes('提交审核'));
+    setMdMode('source');check('MD source view is read-only',state.mgmt.viewMode==='source'&&rootText().includes('# EACCES 配置读取失败'));setMdMode('preview');
+    const beforeDocs=state.mgmt.items.length;const imported=importMarkdownText('外部导入-验证.md',['# 外部导入验证','','## 结论','','导入后通过 Vditor 预览查看。','','- 仅导入与查看'].join('\n'),'导入文件');render();
+    check('importing MD adds document and selects it',state.mgmt.items.length===beforeDocs+1&&state.mgmt.selected===imported.id&&rootText().includes('外部导入验证'));
+    check('imported MD renders in preview',rootText().includes('导入后通过 Vditor 预览查看'));
+    check('Vditor label present and no review workflow',rootText().includes('Vditor 预览')&&!rootText().includes('通过并发布')&&!rootText().includes('提交审核'));
+    go('ask',{q:'外部导入验证'});check('imported MD not yet in ask sources',!state.ask.result||!(state.ask.result.sources||[]).some(s=>s.dynamic));
+    removeMgmtDoc(imported.id);check('remove imported doc from list works',state.mgmt.items.length===beforeDocs);
+    // ── 第二轮：主流程与边界的功能用例自检 ──
+    state=initialState();runAskSearch();render();
+    toggleNotifs();check('notifications open marks all read',state.notifOpen&&state.notifications.every(n=>n.read));
+    openToday();check('today modal opens with actionable items',!!state.modal&&state.modal.type==='today'&&rootText().includes('今日待办'));closeModal();
+    openNotif('n1');check('notification jumps to linked problem case',state.view==='ask'&&state.ask.q==='AD-2418'&&!!state.ask.result);
+    quickAsk('订单库连接池打满 502','agent');check('quick command prefills Agent without sending',state.view==='agent'&&state.agent.draft==='订单库连接池打满 502'&&activeConv().messages.length===0);
+    // 主动诊断
+    state=initialState();runAskSearch();render();go('proactive');
+    const jbPro=state.jobs.length;const proBefore=state.proactive.candidates.length;trialRun('R1');
+    check('proactive trial run adds pending candidate',state.proactive.candidates.length===proBefore+1&&state.proactive.candidates[0].status==='pending'&&state.proactive.candidates[0].title.startsWith('试跑'));
+    const trialCand=state.proactive.candidates.find(c=>c.title.startsWith('试跑'));confirmCandidate(trialCand.id);
+    check('confirming inspection candidate creates linked case',state.jobs.length===jbPro+1&&state.proactive.candidates.find(c=>c.id===trialCand.id).status==='confirmed'&&!!state.proactive.candidates.find(c=>c.id===trialCand.id).caseId);
+    const jbPro2=state.jobs.length;dismissCandidate('c1');check('dismissing candidate does not create case',state.proactive.candidates.find(c=>c.id==='c1').status==='dismissed'&&state.jobs.length===jbPro2);
+    reopenCandidate('c1');toggleSilence('c1');check('candidate reopen and silence toggles',state.proactive.candidates.find(c=>c.id==='c1').status==='pending'&&state.proactive.candidates.find(c=>c.id==='c1').silenced===true);
+    openNewRoutine();saveRoutine();check('new routine requires a name',!!state.modal&&!!state.modal.error); 
+    document.getElementById('nr-name').value='夜间巡检';document.getElementById('nr-schedule').value='每天 01:00';saveRoutine();
+    check('new routine saves and selects',!state.modal&&state.proactive.routines.some(r=>r.name==='夜间巡检')&&state.proactive.routines[0].name==='夜间巡检');
+    go('proactive',{prefill:{symptom:'连接池水位持续告警',scope:'测试带入'}});const jbPref=state.jobs.length;
+    check('prefill is shown but not submitted',!!state.proactive.prefill&&state.jobs.length===jbPref&&rootText().includes('带来的预填'));
+    commitPrefill();check('committing prefill creates case',state.jobs.length===jbPref+1&&!state.proactive.prefill&&state.view==='ask');
+    // 查询与问询
+    state=initialState();go('ask',{q:'连接池超时在哪配置'});
+    check('ask returns code and knowledge sources for config question',!!state.ask.result&&state.ask.result.sources.some(s=>s.cat==='code')&&state.ask.result.sources.some(s=>s.cat==='knowledge'));
+    setAskSourceTab('uncited');check('ask source tab switches',state.ask.sourceTab==='uncited');
+    const jbAsk=state.jobs.length;citeAsk();setAskFeedback('up');check('ask cite and feedback do not create case',state.ask.cited&&state.ask.feedback==='up'&&state.jobs.length===jbAsk);
+    openAskSource(0);check('ask source preview opens modal',!!state.modal&&state.modal.type==='source');closeModal();
+    go('ask',{q:'不存在的完全无关问题XYZ'});check('ask no-result state is explicit',state.ask.result===null&&rootText().includes('没有找到依据'));
+    // Agent 对话（补充）
+    state=initialState();runAskSearch();render();go('agent');
+    check('attachment types are recognized',fileType('index.agentdesk.json')==='解析清单'&&fileType('screenshot.png')==='截图'&&fileType('debug.log')==='日志');
+    const jbAns=state.jobs.length;newConversation();state.agent.draft='七类日志如何解析';sendAgentMessage();
+    const ansLast=activeConv().messages[activeConv().messages.length-1];check('agent answer path is read-only',ansLast.kind==='answer'&&state.jobs.length===jbAns&&!ansLast.caseId);
+    newConversation();state.agent.draft='服务器好像有点慢，帮我看看';sendAgentMessage();
+    const genLast=activeConv().messages[activeConv().messages.length-1];check('generic diagnosis reports insufficient info',genLast.kind==='diagnosis'&&genLast.confidence<0.5&&state.jobs[0].status==='waiting');
+    newConversation();toggleCap('knowledge');state.agent.draft='订单库连接池打满 502';attachSample('debug.log');sendAgentMessage();
+    const noKnow=activeConv().messages[activeConv().messages.length-1];check('disabled knowledge removes knowledge citations',noKnow.kind==='diagnosis'&&!(noKnow.citations||[]).some(c=>c.cat==='knowledge'));toggleCap('knowledge');
+    // 聊天诊断（补充子模块）
+    state=initialState();render();go('chat');
+    setChatSub('policy');check('policy submodule renders',rootText().includes('策略执行')&&rootText().includes('never-ask'));
+    const prBefore=state.chat.policyRules.find(r=>r.id==='pr-write').enabled;togglePolicyRule('pr-write');check('policy rule toggle works',state.chat.policyRules.find(r=>r.id==='pr-write').enabled===!prBefore);
+    setPolicyFilter('deny');check('policy records filter works',state.chat.policyFilter==='deny'&&rootText().includes('JOB-2507'));
+    setChatSub('skills');setChatSkill('gateway-5xx');check('skills switch content',state.chat.selectedSkill==='gateway-5xx'&&rootText().includes('网关 5xx 上游故障诊断'));
+    setChatSub('logs');setChatLogLevel('WARN');check('log level filter works',rootText().includes('JOB-2522')&&!rootText().includes('snapshot written'));
+    setChatLogLevel('all');setChatLogQuery('JOB-2515');check('log search works',rootText().includes('JOB-2515 finished')&&!rootText().includes('JOB-2522'));
+    setChatSub('knowledge');chatReviewAction('#112','approve');check('existing case KB review works',state.chat.knowledgeRecords.find(r=>r.id==='#112').state==='approved');
+    const pass=results.every(x=>x[1]);
+    const div=document.createElement('div');div.id='selftest-result';div.style.cssText='position:fixed;left:8px;bottom:8px;z-index:9999;background:#fff;border:1px solid #dbe3ef;border-radius:8px;padding:8px 10px;font:11px monospace;color:#243247;max-width:680px';
+    div.textContent='SELFTEST '+(pass?'PASS':'FAIL')+' | '+results.map(([n,ok])=>(ok?'✓':'✗')+n).join(' · ');document.body.appendChild(div);document.title='SELFTEST '+(pass?'PASS':'FAIL');
+  } catch(err){
+    const div=document.createElement('div');div.id='selftest-result';div.style.cssText='position:fixed;left:8px;bottom:8px;z-index:9999;background:#fff;border:1px solid #e5a0ad;border-radius:8px;padding:8px 10px;font:11px monospace;color:#b42339;max-width:680px';
+    div.textContent='SELFTEST ERROR | '+(err&&err.stack?err.stack:err);document.body.appendChild(div);document.title='SELFTEST ERROR';
+  }
+}
+</script>
+</body>
+</html>

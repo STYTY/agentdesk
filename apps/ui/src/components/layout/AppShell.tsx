@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { TitleBar } from './TitleBar';
-import { Sidebar } from './Sidebar';
+import { WorkbenchSidebar } from './WorkbenchSidebar';
 import { StatusBar } from './StatusBar';
 import { NotificationCenter } from './NotificationCenter';
 import { useJobsQuery } from '@/features/jobs/useJobs';
@@ -63,13 +63,23 @@ export function AppShell() {
     <div className="app">
       <TitleBar engineOk={engineOk} policyMode={policyMode} />
       <div className="app__body">
-        <Sidebar
+        <WorkbenchSidebar
           blockedCount={blockedCount}
           poolBusy={poolBusy}
           poolCapacity={poolCapacity}
         />
         <main className="app__main">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="page">
+                <div className="card">
+                  <div className="card__b">加载工作台…</div>
+                </div>
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
         <StatusBar

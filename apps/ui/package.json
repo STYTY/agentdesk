@@ -15,7 +15,8 @@
     "@tauri-apps/plugin-notification": "2.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router-dom": "7.18.7"
+    "react-router-dom": "7.18.7",
+    "vditor": "4.0.1"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

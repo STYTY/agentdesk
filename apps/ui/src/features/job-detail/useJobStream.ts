@@ -11,12 +11,12 @@ import type { JobEvent } from '@/lib/types';
  * received over SSE does not duplicate it. The stream is re-subscribed from
  * `seq+1` whenever the job id changes.
  */
-export function useJobStream(jobId: string | undefined) {
+export function useJobStream(jobId: string | undefined, pollMs = 5000) {
   const query = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => fetchJob(jobId as string),
     enabled: !!jobId,
-    refetchInterval: q => ['done','blocked','failed','canceled'].includes(q.state.data?.job.state??'') ? false : 5000,
+    refetchInterval: q => ['done','blocked','failed','canceled'].includes(q.state.data?.job.state??'') ? false : pollMs,
     staleTime: 3000,
   });
 
