@@ -1076,6 +1076,14 @@ node scripts/workbench-e2e.mjs
 - 授权/越权矩阵的其余部分（受限来源、私密任务、写操作权限、UI 显示权限）未本 round 覆盖；这是工作区数据隔离验证，不替代完整安全验收。
 - R39 的真实 WebView2 核心 E2E 已过；仍需覆盖取消点击/软超时、只读问答真实化、真正后端巡检调度、统一 ID 深层模型等；未提交、未推送；目标保持 active。
 
+## S24 · 交接文档生成 + selective 提交成功 + 推送远端成功（2026-12-17）
+
+- 用户要求「做完生成交接文档，并推发远端」；已生成 [workbench-handover.md](workbench-handover.md)（范围/已完成与限制/架构/运行构建测试/回退/文件清单/提交远端记录），并将本次工作台相关 60 个文件 selective staged（未混入用户既有未提交改动）。
+- 提交：`6361943 feat(workbench): add command-center workbench with real-engine integrations`（60 files changed, 13504 insertions(+), 17 deletions(-)）；随后 docs 记录提交同步推送。
+- 远端：`origin https://github.com/STYTY/agentdesk.git`，`main`；系统代理 `127.0.0.1:7890` 下 push 成功（`e95971d..6361943 main -> main`，`git push -u origin main` exit 0）。本地 git identity 仅仓库级设为既有作者 `STYTY <STYTY@users.noreply.github.com>`。
+- **诚实口径**：推送到远端的是工作台实现 + 交接文档，交接文档 §5 明确列出未竟项（取消点击/30s 软超时未实测、只读问答合成、巡检调度仅应用进程内、统一 ID 非单一事务模型、完整安全/性能验收未做等）；**不将目标标为完整完成**。目标当前为 paused（roundsStarted=41/48、maxGoalRounds=48），后续可继续补完未竟项并再次提交。
+- 交接文档包含全部最终验证证据（Rust 90 tests、27 项回放、verify-ui PASS、E2E 27/27、WebView2 CDP E2E PASS、NSIS 7,449,412 bytes R39）。
+
 ## S23 · 用户追加交付要求：完成四项 + 交接文档 + 推送远端（2026-12-17 13:15）
 
 - 用户直接要求：「做完生成交接文档，并推发远端」。这明确授权在四项均完成并通过实测后 `git commit` + `git push` 到远端；**在全部完成前不得推送为“已完成交付”**。

@@ -192,7 +192,8 @@ $env:PLAYWRIGHT_CORE=...; node scripts/workbench-e2e.mjs
 
 ## 10. 提交、远端与最终包
 
-- 交接文档生成后执行 selective `git add`、`git commit`、`git push -u origin main`；提交说明、commit hash、push 结果在提交完成后以 `git show --stat` 与本文件末尾追加记录为准。
+- **实现提交**：`6361943`（`feat(workbench): add command-center workbench with real-engine integrations`），60 个 selective staged 文件（13,504 insertions），未包含用户既有未提交改动。已在 2026-12-17 推送到 `origin/main`（`e95971d..6361943 main -> main`，push exit 0，本地 `main` 已跟踪 `origin/main`）。本交接文档及里程碑的最后记录更新在随后一个 docs 提交中同步远端。
+- 推送环境注意：本机系统代理在 `127.0.0.1:7890`（git 默认未读取系统代理），首次直连失败；使用 `git -c http.proxy=http://127.0.0.1:7890 -c https.proxy=http://127.0.0.1:7890 push -u origin main` 成功。后续推送可用同样参数（如代理仍在运行）。
 - 最终 NSIS 安装包（本地，不提交到 git）：`src-tauri/target/release/bundle/nsis/AgentDesk_0.5.0_x64-setup.exe`，R39 构建 **7,449,412 bytes**。
 - 最新实拍截图（Chromium 27 项 E2E 时点 R38）在 `docs/design/screenshots/impl-workbench-*.png`，另导出到 `C:\Users\70700\Downloads\AgentDesk工作台-当前界面实测-2026-12-17\`（含 `实测说明.md` 与 WebView2 截图）。
 - 里程碑完整证据历史：`docs/design/workbench-implementation-milestones.md`（M0–M3、R1–R41、S*）。
