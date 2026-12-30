@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentDesk · 知识流程</title>
+<style>
+:root{--foreground:#19283d;--background:white;--muted:#f2f5fa;--muted-foreground:#52647a;--border:#d9e1ec;--font-size-base:15px;--viz-series-1:#2158bf;--viz-series-2:#047968}
+body{max-width:1440px;margin:auto;padding:2vw;font:15px/1.6 system-ui,sans-serif;color:var(--foreground)}
+body>nav{display:flex;gap:6px;margin-bottom:16px}
+body>nav button{font:inherit;border:none;border-radius:7px;padding:6px 12px;cursor:pointer;background:var(--muted);color:inherit}
+body>nav [aria-pressed=true]{background:#2158bf;color:white}
+.adb[hidden]{display:none!important}
+</style></head><body>
+<div id="kdflow">
+<style>
+#kdflow{--a:var(--viz-series-1);--b:var(--viz-series-2);container-type:inline-size;overflow-wrap:anywhere}
+#kdflow .map{display:grid;grid-template-columns: minmax(195px,39%) 1fr;gap:20px;margin:16px 0}
+#kdflow .rail{position:relative;display:grid;gap:13px;padding-left:19px;align-self:start}
+#kdflow .rail:before{content:"";position:absolute;left:6px;top:28px;bottom:28px;border-left:2px solid var(--border)}
+#kdflow .dot{position:absolute;left:0;top:21px;width:14px;height:14px;background:var(--a);border-radius:100%;transition:transform .65s ease}
+#kdflow .unit{position:relative;display:grid;align-content:center;line-height:1.4;padding:0 10px;height:56px;border:1px solid var(--border);border-radius:10px;background:var(--background);transition:background .35s}
+#kdflow .unit:not(:last-child):after{content:"";height:13px;position:absolute;left:50%;top:100%;border-left:1px dashed var(--border)}
+#kdflow .unit.on{background:color-mix(in srgb,var(--a) 12%,var(--background));border-color:var(--a)}
+#kdflow .unit.on b:before{content:"▸ "}
+#kdflow .unit:nth-of-type(n+5){--a:var(--b)}
+#kdflow .insight{display:flex;flex-direction:column;gap:10px;min-width:0}
+#kdflow .slab{padding:12px;background:var(--muted);color:var(--foreground);border-radius:10px}
+#kdflow pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,Consolas,monospace;margin:6px 0 0}
+#kdflow .labels{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+#kdflow .labels span:nth-child(odd){color:var(--muted-foreground)}
+#kdflow .bar{margin-top:12px}
+#kdflow details{margin-top:12px}
+#kdflow .unit b{font-weight:500}
+@container(max-width:510px){#kdflow .map{grid-template-columns:1fr;gap:12px}#kdflow .unit{display:flex;align-items:center;justify-content:space-between;gap:6px;height:38px}#kdflow .rail{gap:6px}#kdflow .dot{top:12px}#kdflow .rail:before{top:19px;bottom:19px}#kdflow .unit:not(:last-child):after{height:6px}}
+@media(prefers-reduced-motion:reduce){#kdflow .dot,#kdflow .unit{transition:none}}
+</style>
+<h3>AgentDesk · 一篇知识文档的生命周期</h3>
+<div class="text-small text-muted">main 工作区 · 示例文档 kd-01 · 按源码模拟</div>
+<div class="viz-row bar" id="choices"></div>
+<div class="map">
+<div class="rail">
+<i class="dot" aria-hidden="true"></i>
+<div class="unit"><b>编辑视图</b><span class="text-small">Vditor</span></div>
+<div class="unit"><b>草稿与定时器</b><span class="text-small">KnowledgeEditor</span></div>
+<div class="unit"><b>共享文档列表</b><span class="text-small">WorkbenchProvider</span></div>
+<div class="unit"><b>本地 HTTP 请求</b><span class="text-small">api.ts</span></div>
+<div class="unit"><b>Rust 路由与校验</b><span class="text-small">Axum · http.rs</span></div>
+<div class="unit"><b>工作区文件</b><span class="text-small">kd-01.json</span></div>
+</div>
+<div class="insight" aria-live="polite">
+<div class="viz-row"><span id="counter" class="viz-badge tabular-nums"></span><h3 id="action"></h3></div>
+<div id="reason"></div>
+<div class="slab"><div id="fn" class="text-small"></div><pre id="payload"></pre></div>
+<div class="labels"><span>本地草稿</span><span id="draft"></span><span>磁盘正文</span><span id="disk"></span><span>历史版本</span><span id="hist"></span></div>
+<div id="location" class="text-small text-muted"></div>
+</div>
+</div>
+<div class="progress" role="progressbar" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar"></div></div>
+<div class="viz-row bar"><button class="btn btn-primary" id="play">播放</button><button class="btn" id="prev">上一步</button><button class="btn" id="next">下一步</button></div>
+<details><summary class="cursor-interaction">关键数据结构 · TypeScript 与磁盘 JSON</summary>
+<pre>KnowledgeDoc                 // 列表中的工作区副本
+  id, fileName, title        string
+  content, source            string
+  importedAt, sizeBytes      number
+  revision?, updatedAt?      number
+
+pendingCopies                // 未提交的会话草稿
+  Map&lt;文档 id, {
+    text: string             // 当前正文
+    base: KnowledgeDoc       // 已确认的保存基线
+    writing?: Promise&lt;void&gt;  // 正在进行的写入
+  }&gt;
+
+PUT /api/workbench/knowledge/{id}
+  { revision: number, content: string }
+
+磁盘 JSON = KnowledgeDoc + 可选的 _history
+  { revision, content, time }[]  // 最新在前，最多 5 条
+  列表及保存响应均移除 _history</pre>
+<div class="text-small text-muted">store/workbench.tsx:144 · KnowledgeDocsPage.tsx:296 · lib/api.ts:423 · engine/http.rs:419</div>
+</details>
+<script>
+(()=>{
+const root=document.getElementById('kdflow'), q=s=>root.querySelector(s), set=(id,v)=>q('#'+id).textContent=v
+const K='KnowledgeDocsPage.tsx',W='store/workbench.tsx',R='engine/http.rs',A='lib/api.ts'
+const old='# 超时',fresh='# 请求超时',other='# 连接超时'
+const states=[
+['尚未创建',old+' · v0','无'],
+[old+' · 基于 v0',old+' · v0','无'],
+[fresh+' · 基于 v0',old+' · v0','无'],
+[fresh+' · 基于 v0',fresh+' · v1','v0'],
+[fresh+' · 基于 v1',fresh+' · v1','v0'],
+[fresh+' · 基于 v0',other+' · v1','v0'],
+[old+' · 基于 v1',fresh+' · v1','v0'],
+[old+' · 基于 v1',old+' · v2','v1、v0'],
+[old+' · 基于 v2',old+' · v2','v1、v0']]
+const open=[
+[2,0,'加载工作区','文档列表与工作台状态、问题单并行读取。','WorkbenchProvider','Promise.all([fetchWorkbenchState(), fetchWorkbenchKnowledge(), fetchWorkbenchCases()])',W,980],
+[3,0,'请求文档列表','浏览器只请求本地知识接口。','fetchWorkbenchKnowledge','GET /api/workbench/knowledge',A,445],
+[4,0,'匹配列表路由','Rust 将请求交给当前工作区的列表处理函数。','workbench_knowledge_list','workbench_kb_read_all(&dir)',R,302],
+[5,0,'读取 JSON 副本','列表读取时剔除历史正文，按导入时间倒序排列。','workbench_kb_read_all','{ id: "kd-01", title: "超时", content: "# 超时", revision: 0 }',R,281],
+[2,0,'更新共享状态','列表与选中的文档来自同一份 React 状态。','setKnowledgeDocs','knowledgeDocs: KnowledgeDoc[]',W,1023],
+[1,1,'创建独立草稿','按文档 ID 查找待保存副本。首次打开时，用已保存内容初始化草稿。','KnowledgeEditor','{ text: "# 超时", base: doc, writing: undefined }',K,302],
+[0,1,'默认进入所见即所得','普通文档直接编辑。检测到特殊标记时，默认进入安全预览。','new Vditor','mode: "wysiwyg"\u000avalue: draft.text',K,415]]
+const edit=[
+[0,2,'直接修改标题','把“超时”改为“请求超时”。编辑器立即更新画面，磁盘仍是旧版。','Vditor.input','draft.text = "# 请求超时"',K,421],
+[1,2,'等待输入结束','每次输入都重置 750 毫秒计时器。Ctrl+S 可跳过等待。','schedule','clearTimeout(timer.current)\u000asetTimeout(() => void save(), 750)',K,341],
+[1,2,'同一草稿串行写入','先采集最新内容。若已有写入，则等待完成，再比较正文与基线。','save → capture','draft.text !== draft.base.content\u000adraft.writing: Promise<void>',K,318],
+[2,2,'提交基线版本','共享状态层把文档 ID、上次确认的版本、新正文交给接口层。','saveKnowledgeDoc','saveKnowledgeCopy("kd-01", 0, "# 请求超时")',W,1402],
+[3,2,'发送更新请求','ID 放在路径里。请求体携带版本和 Markdown 正文。','saveKnowledgeCopy','PUT /api/workbench/knowledge/kd-01\u000a{ revision: 0, content: "# 请求超时" }',A,423]]
+const save=[
+...edit,
+[4,2,'加锁并校验','进程内互斥写入。读取当前版本，检查单篇大小、工作区总量和版本。','workbench_knowledge_update','KB_WRITER.lock()\u000a请求 v0 = 磁盘 v0',R,427],
+[4,2,'生成下一版','正文有变化时，先把旧内容加入历史，再更新标题、字节数、时间和版本。','history.insert','revision: 1\u000a_history: [{revision: 0, content: "# 超时", time: …}]',R,443],
+[5,3,'替换工作区文件','先写临时文件，再重命名替换副本。原始导入文件保持不变。','std::fs::rename','workbench/knowledge/\u000akd-01.tmp → kd-01.json',R,457],
+[2,3,'刷新文档列表','成功响应只返回当前文档。按 ID 替换列表中的对应项。','setKnowledgeDocs','{ ok: true, doc: { revision: 1, title: "请求超时", … } }',W,1404],
+[1,4,'确认保存完成','基线前移到 v1。若保存期间又输入了内容，会继续循环写入。','save','draft.base = saved\u000apendingCopies.delete(doc.id)',K,324]]
+const flows={
+'打开文档':open,
+'编辑保存':save,
+'切换 IR':[
+[0,1,'从所见即所得开始','编辑区显示排版后的标题，底层保留 Markdown。','Vditor','mode: "wysiwyg"\u000a超时  ·  H1',K,303],
+[1,1,'保留当前文本','点击即时渲染时先读取编辑内容，再切换模式。','capture → setMode','capture()\u000asetMode("ir")',K,455],
+[0,1,'重建编辑器','旧实例销毁，新实例以相同草稿初始化。光标所在标题可看到 Markdown 标记。','new Vditor','mode: "ir"\u000a# 超时│',K,415],
+[1,1,'模式与正文分离','模式保存在组件状态。切换本身不会增加文档版本，重开普通文档仍默认所见即所得。','KnowledgeEditor','draft.text === draft.base.content',K,303]],
+'版本冲突':[edit[0],edit[3],
+[5,5,'另一窗口先保存','同一引擎下，另一个窗口已把标题改为“连接超时”。当前草稿还基于 v0。','kd-01.json','{ revision: 1, content: "# 连接超时" }',R,453],
+[4,5,'拒绝旧版本','服务端用请求中的基线版本与磁盘当前版本比较。不同则直接退出。','workbench_knowledge_update','请求 v0 ≠ 磁盘 v1\u000aHTTP 400',R,431],
+[1,5,'保留未保存草稿','先复制草稿，再刷新并人工合并。会话结束后内存草稿可能丢失。','save · catch','pendingCopies.get("kd-01")\u000a保存失败 · 请重试',K,334]],
+'历史恢复':[
+[3,4,'读取历史','点击历史版本时先保存当前修改，再按文档 ID 请求历史。','knowledgeHistory','GET /api/workbench/knowledge/kd-01',A,429],
+[4,4,'返回旧快照','历史记录包含旧版本号、正文和时间。','workbench_knowledge_history','[{ revision: 0, content: "# 超时", time: … }]',R,411],
+[1,6,'确认恢复 v0','取出 v0 的正文，写入当前草稿。版本基线仍为 v1。','恢复此版本','draft.text = v.content\u000adraft.base.revision = 1  // 示意值',K,502],
+[3,6,'复用正常保存接口','仅提交旧文本与当前版本号。','saveKnowledgeCopy','PUT /api/workbench/knowledge/kd-01\u000a{ revision: 1, content: "# 超时" }',A,423],
+[5,7,'生成 v2','旧正文恢复后，刚才的 v1 仍可从历史中找回。','workbench_knowledge_update','revision: 2\u000a_history: [v1, v0]',R,453],
+[1,8,'更新基线','此时正文与 v0 一致，版本号已前进到 v2。','save','draft.base.revision → 2',K,325]]}
+let key='编辑保存',i=0,timer=0
+const units=[...root.querySelectorAll('.unit')]
+function position(){
+ const n=flows[key][i][0],dot=q('.dot')
+ dot.style.transform='translateY('+(units[n].offsetTop-units[0].offsetTop)+'px)'
+ dot.style.background=n>=4?'var(--b)':'var(--a)'
+}
+function draw(){
+ const list=flows[key], [n,s,a,r,f,p,l,j]=list[i]
+ units.forEach((u,k)=>u.classList.toggle('on',k===n))
+ position()
+ for(const b of q('#choices').children)b.setAttribute('aria-pressed',String(b.textContent===key))
+ set('counter',(i+1)+' / '+list.length);set('action',a);set('reason',r);set('fn',f);set('payload',p);set('location',l+' · L'+j)
+ ;['draft','disk','hist'].forEach((id,x)=>set(id,states[s][x]))
+ q('#prev').disabled=i===0;q('#next').disabled=i===list.length-1
+ set('play',timer?'暂停':i===list.length-1?'重播':'播放')
+ const pct=Math.round((i+1)/list.length*100)
+ q('.progress-bar').style.width=pct+'%';q('.progress').setAttribute('aria-valuenow',pct)
+}
+function remember(){window.openai?.setWidgetState?.({modelContent:{scenario:key,step:i+1},privateContent:null}).catch(()=>{})}
+function stop(){clearInterval(timer);timer=0}
+function seek(j){stop();i=j;draw();remember()}
+for(const name of Object.keys(flows)){
+ const b=document.createElement('button');b.className='btn';b.textContent=name;b.onclick=()=>{key=name;seek(0)};q('#choices').append(b)
+}
+q('#prev').onclick=()=>seek(i-1);q('#next').onclick=()=>seek(i+1)
+q('#play').onclick=()=>{
+ if(timer)stop()
+ else{
+ if(i===flows[key].length-1)i=0
+ timer=setInterval(()=>{i++;if(i===flows[key].length-1){stop();remember()}draw()},3600)
+ }
+ draw();remember()
+}
+function restore(state){
+ const v=state?.modelContent
+ if(!v||!Object.hasOwn(flows,v.scenario)||!Number.isInteger(v.step)||v.step<1||v.step>flows[v.scenario].length)return
+ if(key===v.scenario&&i===v.step-1)return
+ stop();key=v.scenario;i=v.step-1;draw()
+}
+draw();restore(window.openai?.widgetState)
+window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState))
+new ResizeObserver(position).observe(root)
+})()
+</script>
+</div>
+
+</body></html>

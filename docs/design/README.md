@@ -1,5 +1,7 @@
 # AgentDesk 一键工作台设计方案
 
+[界面资源库](resources/README.md)　[六宫格交互原型](resources/workbench-options.html) · 七套风格 CSS 与预览 · 布局评测 · 流程图
+
 **浅色六宫格样例**　[下载后用浏览器打开](agentdesk-studio.html) · [桌面效果图](screenshots/agentdesk-studio.png)。支持搜索、筛选、详情、模块切换和背景切换。页面仅用内置数据，不调用模型或修改正式工作台。
 
 **原生客户端进展**　[GPUI 重构计划、Velotype 和验收记录](gpui-plan.md)。下文为此前的产品原型，不能用作当前实现清单。

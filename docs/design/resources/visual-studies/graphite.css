@@ -1,0 +1,85 @@
+html:root[data-theme=light]{--accent-hi:var(--accent);--accent-line:color-mix(in srgb,var(--accent) 24%,transparent);--accent-soft:color-mix(in srgb,var(--accent) 8%,transparent);--text-3:#626975;--text-4:#737987}
+.wb-command{background:var(--bg);padding:24px 32px!important}
+.wb-launchers{grid-template-columns:repeat(3,1fr)!important;gap:12px;margin-bottom:18px}
+.wb-launch{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:6px 10px;min-height:88px;padding:17px;border-radius:var(--curve)}
+.wb-launch__ic{grid-column:1;grid-row:1/3;width:38px;height:38px;margin:0}
+.wb-launch__ic svg{width:20px;height:20px}
+.wb-launch__badge{grid-area:1/3;margin:0;align-self:center;font-size:11px}
+.wb-launch__num,.wb-head p,.wb-panel__h>span,.wb-footnote,.wb-command>section .wb-panel__h>span,.titlebar__brand span{display:none}
+.wb-launch b{grid-area:1/2;font-size:15px}
+.wb-launch__desc{grid-area:2/2/3/4;font-size:13px}
+.wb-head h1{font-size:24px;letter-spacing:-.5px}
+.wb-head{margin-bottom:18px}
+.wb-panel,.wb-cmdbar{border-radius:var(--curve)}
+.wb-panel__h{padding:13px 16px}
+.wb-panel__h b{font-size:14px}
+.wb-quick-list button,.wb-recent__row{padding:10px 16px;font-size:13px}
+.wb-quick-list em,.wb-link,.wb-chip,.wb-quick-queries button{font-size:12px}
+.wb-command__bottom{gap:16px}
+.wb-cmdbar{height:54px;padding:8px 12px}
+.wb-cmdbar input{font-size:15px}
+.wb-cmdbar__go{background:var(--accent);color:white}
+.wb-quick-queries{margin:10px 0 20px}
+.wb-rail{width:186px;padding:20px 10px;gap:6px}
+.wb-rail__item{flex-direction:row;justify-content:flex-start;padding:13px 15px;gap:12px;font-size:14px;color:var(--text-2)}
+.wb-rail__item--active{color:var(--accent)}
+.wb-rail__item svg{width:18px;height:18px}
+.wb-command>section{margin-top:16px!important}
+.wb-command .wb-quick-list button>span:nth-child(2){font-size:13px}
+.brand__sub,.brand__tag{display:none}.wb-command .wb-panel__h b{font-size:15px}.wb-command .wb-recent__title{font-size:13px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{min-height:0;line-height:1.35}
+.wb-command .wb-panel__h{padding-block:10px}
+
+html:root[data-theme=light]{--text:#23252b;--text-2:#464852;--text-3:#696c78;--accent:#4957bc;--accent-soft:#e8eaf9;--curve:16px;--border:#e8e8ec;--bg:#fff;--ok:#157958}
+body,button,input{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif!important;-webkit-font-smoothing:antialiased}
+.wb-command{padding:30px 52px 24px!important}
+.wb-head h1{font-size:29px;font-weight:650;letter-spacing:-1px}
+.wb-head{margin-bottom:22px}
+.wb-head .wb-chip,.tb-chip{background:none;border:0;color:var(--text-3);font-weight:400}
+.wb-rail{width:216px;padding:30px 16px 18px;gap:4px}
+.wb-rail__item{height:42px;padding:0 14px;border-radius:10px;gap:14px}
+.wb-rail__item--active{color:var(--accent)}
+.wb-rail:before{content:"工作空间";color:var(--text-3);font:12px "Microsoft YaHei UI";margin:0 14px 10px}
+.wb-rail:after{content:"●    本地工作区";margin:auto 14px 4px;font-size:13px;color:var(--text-3)}
+.wb-cmdbar{height:60px;padding-inline:19px 11px}.wb-cmdbar__go{border-radius:11px;padding:0 20px;height:38px;font-size:14px}
+.wb-cmdbar input{font-size:15px}.wb-cmdbar input::placeholder{color:var(--text-3)}
+.wb-quick-queries{margin:10px 0 24px;gap:10px}
+.wb-quick-queries button{padding:5px 10px;border:0;background:none;font-size:12px;color:var(--text-3)}
+.wb-launchers{gap:14px;margin-bottom:26px}
+.wb-launch{padding:18px 20px;grid-template-columns:50px 1fr auto;gap:5px 14px;align-content:center;min-height:104px}
+.wb-launch b{font-size:16px;letter-spacing:.1px}
+.wb-launch__desc{font-size:14px}.wb-launch .wb-launch__badge{background:none;color:var(--text-3);font-weight:400;font-size:12px}
+.wb-launch__ic{width:44px;height:44px;border-radius:13px}
+.wb-launch__ic svg{width:24px;height:24px;stroke-width:1.7}
+.wb-command__bottom{gap:34px}
+.wb-panel{border:0;background:none;border-radius:0}
+.wb-panel__h{padding:9px 0 14px}.wb-panel__h b{font-size:17px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{height:43px;padding:0 2px;border-color:var(--border);gap:14px}
+.wb-command .wb-quick-list button>span:nth-child(2),.wb-command .wb-recent__title{font-size:14px;color:var(--text)}
+.wb-recent__id,.wb-recent__time,.wb-quick-list em,.wb-link{font-size:12px;color:var(--text-3)}
+.wb-quick-list .tag{font-size:12px;background:transparent;color:var(--text-3);padding:0}
+.wb-command>section{margin-top:19px!important}
+.wb-command .wb-recent__row .badge{background:none;color:var(--ok);font-size:12px}
+.wb-command .wb-recent__row .badge:before{content:none}
+.brand__mark{border-radius:8px;background:#323443;box-shadow:none}
+.wb-launch:nth-child(1){--ink:#4965c9}.wb-launch:nth-child(2){--ink:#248a7a}.wb-launch:nth-child(3){--ink:#9060ce}.wb-launch:nth-child(4){--ink:#387ead}.wb-launch:nth-child(5){--ink:#c88032}.wb-launch:nth-child(6){--ink:#cb5965}
+html:root[data-theme=light]{--accent:#23262a;--accent-soft:#e7e9ed;--text:#202226;--text-3:#616570;--text-2:#464953;--border:#e9eaed}
+.app,.app__body,.app__main,.wb-rail,.titlebar,.statusbar{background:#f6f7f8;border:0}
+.wb-command{margin:0 10px 0 0;border:1px solid #e1e3e6;border-radius:12px;box-shadow:0 2px 4px #00000004;padding:30px 44px!important}
+.wb-rail{width:200px;padding-inline:12px}.wb-rail__item{border-radius:7px}
+.wb-head h1{font-size:24px}
+.wb-cmdbar{border-radius:12px;box-shadow:0 1px 4px #00000006;border-color:#dbdde1}
+.wb-cmdbar__go{border-radius:9px}
+.wb-launchers{gap:0;border:1px solid #e3e5e9;border-radius:14px;overflow:hidden}
+.wb-launch{border:0;border-radius:0;border-right:1px solid #e8e9ec;grid-template-columns:32px 1fr auto;min-height:104px;padding:18px 20px}
+.wb-launch:nth-child(3n){border-right:0}
+.wb-launch:nth-child(-n+3){border-bottom:1px solid #e8e9ec}
+.wb-launch .wb-launch__ic{color:#373a41;background:none;width:32px}
+.wb-launch .wb-launch__badge{padding:2px 8px;background:#f4f5f7;border-radius:7px}
+.wb-launch b{font-weight:600;font-size:15px}
+.wb-panel__h b{font-size:16px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{height:40px}
+.wb-command .wb-recent__id{font-family:Consolas;font-size:13px}
+.wb-quick-queries button{border-radius:7px;background:#f6f7f9}
+.wb-rail__item--active{background:#e7e9ed}
+.wb-rail__item svg{stroke-width:1.7}

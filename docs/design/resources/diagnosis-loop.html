@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentDesk · 诊断闭环</title>
+<style>
+:root{--foreground:#19283d;--background:white;--muted:#f2f5fa;--muted-foreground:#52647a;--border:#d9e1ec;--font-size-base:15px;--viz-series-1:#2158bf;--viz-series-2:#047968}
+body{max-width:1440px;margin:auto;padding:2vw;font:15px/1.6 system-ui,sans-serif;color:var(--foreground)}
+body>nav{display:flex;gap:6px;margin-bottom:16px}
+body>nav button{font:inherit;border:none;border-radius:7px;padding:6px 12px;cursor:pointer;background:var(--muted);color:inherit}
+body>nav [aria-pressed=true]{background:#2158bf;color:white}
+.adb[hidden]{display:none!important}
+</style></head><body>
+<div id="ad-diagnosis-loop">
+  <style>
+    #ad-diagnosis-loop{--main:var(--viz-series-1);--ret:var(--viz-series-2);--tone:var(--main);--rail:color-mix(in srgb,var(--foreground) 45%,var(--background));container-type:inline-size;font-size:var(--font-size-base);line-height:1.5}
+    #ad-diagnosis-loop .route{position:relative;margin:8px 33px 4px 0}
+    #ad-diagnosis-loop .stage{position:relative;display:grid;grid-template-columns:35% 1fr;gap:24px;align-items:center}
+    #ad-diagnosis-loop .stage+.stage{margin-top:18px}
+    #ad-diagnosis-loop .stage+.stage:before{position:absolute;content:"";left:17.5%;width:1.5px;top:-17px;height:14px;background:var(--rail)}
+    #ad-diagnosis-loop .stage+.stage:after{position:absolute;content:"";left:calc(17.5% - 3px);top:-11px;width:7px;height:7px;border-right:1.5px solid var(--rail);border-bottom:1.5px solid var(--rail);transform:rotate(45deg)}
+    #ad-diagnosis-loop .op{border:1px solid color-mix(in srgb,var(--tone) 55%,var(--background));background:color-mix(in srgb,var(--tone) 9%,var(--background));border-radius:9px;padding:9px 5px;text-align:center;align-self:stretch;display:grid;align-content:center;font-weight:500}
+    #ad-diagnosis-loop .op small{font-size:12px;font-weight:400;color:color-mix(in srgb,var(--tone) 56%,var(--foreground))}
+    #ad-diagnosis-loop .return{--tone:var(--ret)}
+    #ad-diagnosis-loop .planned .op{border-style:dashed;border-width:1.5px}
+    #ad-diagnosis-loop details{min-width:0;position:relative;font-size:13px}
+    #ad-diagnosis-loop details:before{position:absolute;content:"";top:12px;left:-24px;width:17px;border-top:1px solid var(--rail)}
+    #ad-diagnosis-loop summary{font-size:14px;font-weight:500}
+    #ad-diagnosis-loop summary::marker{color:var(--tone)}
+    #ad-diagnosis-loop .more{padding-top:6px;color:color-mix(in srgb,var(--foreground) 85%,var(--background))}
+    #ad-diagnosis-loop .more div{margin:3px 0}
+    #ad-diagnosis-loop .outer{position:absolute;right:-22px;border:2px solid var(--ret);border-left:none;border-radius:0 13px 13px 0;width:18px;pointer-events:none}
+    #ad-diagnosis-loop .outer:before{content:"";position:absolute;left:0;top:-5px;width:7px;height:7px;border-left:2px solid var(--ret);border-bottom:2px solid var(--ret);transform:rotate(45deg)}
+    #ad-diagnosis-loop .outer span{position:absolute;top:50%;right:-11px;transform:translateY(-50%);writing-mode:vertical-rl;background:var(--background);padding:8px 1px;letter-spacing:2px;font-size:12px;color:color-mix(in srgb,var(--ret) 60%,var(--foreground))}
+    #ad-diagnosis-loop .loopnote{color:color-mix(in srgb,var(--ret) 63%,var(--foreground));font-weight:500}
+    @container(max-width:470px){#ad-diagnosis-loop .stage{grid-template-columns:35% 1fr;gap:16px}#ad-diagnosis-loop .op{font-size:13px}#ad-diagnosis-loop details:before{left:-16px;width:10px}#ad-diagnosis-loop summary{font-size:13px}}
+    @media(pointer:coarse){#ad-diagnosis-loop summary{min-height:44px}}
+  </style>
+  <div class="route">
+    <div class="stage">
+      <div class="op">输入与受理<small>聊天或手动</small></div>
+      <details open><summary class="cursor-interaction">核验身份、故障归属和附件</summary><div class="more">
+        <div>提及、求助、文件或手动提交 → 关联设备与故障</div>
+        <div>重复或查进度 → 返回已有任务，不重复诊断</div>
+        <div class="loopnote">缺材料 → 等待补证 → 原任务重新判断</div>
+      </div></details>
+    </div>
+    <div class="stage">
+      <div class="op">并行取证<small>七类日志</small></div>
+      <details><summary class="cursor-interaction">DEBUG 主链与文件系统交叉验证</summary><div class="more">
+        <div>操作、告警、故障、黑匣子与运行日志补全时间线</div>
+        <div>解析清单 → 大日志回溯 → 按设备、请求和时间对齐 → 保留文件及行号</div>
+      </div></details>
+    </div>
+    <div class="stage" id="ad-reroute">
+      <div class="op">执行诊断<small>调度实验</small></div>
+      <details open><summary class="cursor-interaction">SKILL 与 RAG 初判 → 是否需要模型？</summary><div class="more">
+        <div>证据充分 → 本地规则或知识辅助判断</div>
+        <div>存在冲突 → ACP 复核，按授权调用只读 MCP</div>
+        <div class="loopnote">超时、离线、无效引用 → 保留本地初判</div>
+      </div></details>
+    </div>
+    <div class="stage">
+      <div class="op">分级输出<small>归档原始任务</small></div>
+      <details><summary class="cursor-interaction">对外简报 · 内部证据 · 授权私信</summary><div class="more">
+        <div>对外保留任务号、初步判断和下一步。手动任务不回传。</div>
+        <div>内部保留原始引用与调用记录。/detail 核对人员、会话、频道和任务权限，失败时禁止转发到群。</div>
+      </div></details>
+    </div>
+    <div class="stage planned">
+      <div class="op">自动评测<small>单次评测规划</small></div>
+      <details><summary class="cursor-interaction">首判与总耗时、证据覆盖、误报和越权</summary><div class="more">
+        <div>现有评测中心可冻结样本、回放、标注、比较版本。</div>
+        <div>单次任务拟分开保留本地初判、模型假设与最终答案。引用存在仍需核实是否支持结论。</div>
+      </div></details>
+    </div>
+    <div class="stage">
+      <div class="op">人工确认<small>工程师核验</small></div>
+      <details><summary class="cursor-interaction">修复结果能否证实根因？</summary><div class="more">
+        <div>已确认 → 标注正确、错因或误报</div>
+        <div class="loopnote">未确认 → 仅评效率与引用，待结案后补录</div>
+      </div></details>
+    </div>
+    <div class="stage planned return">
+      <div class="op">分析 Agent 贡献<small>规划</small></div>
+      <details><summary class="cursor-interaction">对照初判与最终结果，核实新增证据</summary><div class="more">
+        <div>纠错或补强 → 记录收益及额外等待</div>
+        <div>只重复原文、引入误判或未采纳 → 单独记录</div>
+        <div>无需改进 → 归档观察，不强制生成候选</div>
+      </div></details>
+    </div>
+    <div class="stage return">
+      <div class="op">提取失败原因<small>授权复盘</small></div>
+      <details><summary class="cursor-interaction">区分漏证、错召回、规则遗漏和模型误导</summary><div class="more">
+        <div>证据错误 → 修复解析或时间对齐</div>
+        <div>检索与规则问题 → 选择知识或技能候选</div>
+        <div>调用低效 → 复核工具权限、模型预算和调度</div>
+      </div></details>
+    </div>
+    <div class="stage return">
+      <div class="op">优化知识和 SKILL<small>候选草稿</small></div>
+      <details><summary class="cursor-interaction">确认原因入候选，独立正反例隔离对照</summary><div class="more">
+        <div>知识 → 现象与确认原因，检查是否正确召回</div>
+        <div>技能 → 原文特征及核验指引，检查命中与反例路由</div>
+        <div class="loopnote">对照失败 → 保留失败样本 → 修订草稿</div>
+      </div></details>
+    </div>
+    <div class="stage return">
+      <div class="op">回归验证<small>人工审批</small></div>
+      <details open><summary class="cursor-interaction">隔离试用 → 冻结终验集比较 V0 与 V1</summary><div class="more">
+        <div>通过 → 审核版本及适用范围</div>
+        <div class="loopnote">误报、退化或泄露 → 撤回版本 → 重新归因</div>
+      </div></details>
+    </div>
+    <div class="stage return planned" id="ad-policy">
+      <div class="op">调整调度策略<small>规划</small></div>
+      <details><summary class="cursor-interaction">按故障类型调整调用条件、并发和超时</summary><div class="more">
+        <div>先观察建议路线，再小范围验证。发现退化时切回旧策略。</div>
+        <div class="loopnote">已审知识、技能和策略 → 下一次任务</div>
+      </div></details>
+    </div>
+    <div class="outer" aria-hidden="true"><span>下一次诊断</span></div>
+  </div>
+  <script>
+    (()=>{
+      const root=document.getElementById('ad-diagnosis-loop')
+      const all=[...root.querySelectorAll('details')]
+      const outer=root.querySelector('.outer')
+      function layout(){
+        const start=root.querySelector('#ad-reroute'),end=root.querySelector('#ad-policy')
+        const top=start.offsetTop+start.offsetHeight/2
+        outer.style.top=top+'px'
+        outer.style.height=(end.offsetTop+end.offsetHeight/2-top)+'px'
+      }
+      function restore(s){
+        const list=s?.privateContent?.expanded
+        if(Array.isArray(list)) all.forEach((d,i)=>d.open=list.includes(i))
+        layout()
+      }
+      restore(window.openai?.widgetState)
+      window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState))
+      new ResizeObserver(layout).observe(root.querySelector('.route'))
+      for(const d of all)d.querySelector('summary').addEventListener('click',()=>requestAnimationFrame(()=>{
+        layout()
+        const expanded=all.flatMap((x,i)=>x.open?[i]:[])
+        window.openai?.setWidgetState?.({modelContent:null,privateContent:{expanded}})?.catch(()=>{})
+      }))
+    })()
+  </script>
+</div>
+
+</body></html>

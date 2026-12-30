@@ -1,0 +1,83 @@
+html:root[data-theme=light]{--accent-hi:var(--accent);--accent-line:color-mix(in srgb,var(--accent) 24%,transparent);--accent-soft:color-mix(in srgb,var(--accent) 8%,transparent);--text-3:#626975;--text-4:#737987}
+.wb-command{background:var(--bg);padding:24px 32px!important}
+.wb-launchers{grid-template-columns:repeat(3,1fr)!important;gap:12px;margin-bottom:18px}
+.wb-launch{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:6px 10px;min-height:88px;padding:17px;border-radius:var(--curve)}
+.wb-launch__ic{grid-column:1;grid-row:1/3;width:38px;height:38px;margin:0}
+.wb-launch__ic svg{width:20px;height:20px}
+.wb-launch__badge{grid-area:1/3;margin:0;align-self:center;font-size:11px}
+.wb-launch__num,.wb-head p,.wb-panel__h>span,.wb-footnote,.wb-command>section .wb-panel__h>span,.titlebar__brand span{display:none}
+.wb-launch b{grid-area:1/2;font-size:15px}
+.wb-launch__desc{grid-area:2/2/3/4;font-size:13px}
+.wb-head h1{font-size:24px;letter-spacing:-.5px}
+.wb-head{margin-bottom:18px}
+.wb-panel,.wb-cmdbar{border-radius:var(--curve)}
+.wb-panel__h{padding:13px 16px}
+.wb-panel__h b{font-size:14px}
+.wb-quick-list button,.wb-recent__row{padding:10px 16px;font-size:13px}
+.wb-quick-list em,.wb-link,.wb-chip,.wb-quick-queries button{font-size:12px}
+.wb-command__bottom{gap:16px}
+.wb-cmdbar{height:54px;padding:8px 12px}
+.wb-cmdbar input{font-size:15px}
+.wb-cmdbar__go{background:var(--accent);color:white}
+.wb-quick-queries{margin:10px 0 20px}
+.wb-rail{width:186px;padding:20px 10px;gap:6px}
+.wb-rail__item{flex-direction:row;justify-content:flex-start;padding:13px 15px;gap:12px;font-size:14px;color:var(--text-2)}
+.wb-rail__item--active{color:var(--accent)}
+.wb-rail__item svg{width:18px;height:18px}
+.wb-command>section{margin-top:16px!important}
+.wb-command .wb-quick-list button>span:nth-child(2){font-size:13px}
+.brand__sub,.brand__tag{display:none}.wb-command .wb-panel__h b{font-size:15px}.wb-command .wb-recent__title{font-size:13px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{min-height:0;line-height:1.35}
+.wb-command .wb-panel__h{padding-block:10px}
+
+html:root[data-theme=light]{--bg:#fff;--border:#e6e8eb;--text:#1b212b;--text-2:#3b4656;--text-3:#566172;--text-4:#5b6270;--accent:#394fc0;--curve:14px;--ok:#086447;--warn:#885100;--violet:#5d46b1}
+.wb-rail{background:#f7f8fa;border-right:1px solid #eceef2;width:206px;padding:25px 13px;gap:3px}
+.wb-rail__item{padding:12px 15px;gap:13px;border-radius:9px}
+.wb-rail__item--active{background:#e7eafa;color:#3247ad}
+.wb-rail__item--active svg{stroke-width:2}
+.wb-command{padding:30px clamp(24px,4.6vw,96px)!important;max-width:1500px;margin:auto}
+.wb-head{margin-bottom:20px;align-items:center}
+.wb-head h1{font-size:27px;line-height:1.35;font-weight:640}
+.wb-head .wb-chip,.tb-chip{border:0;background:transparent;color:var(--text-3)}
+.wb-cmdbar{height:66px;border:1px solid #d8dce5;border-radius:17px;box-shadow:0 3px 8px #24335608,0 10px 28px #24335608;padding:10px 14px 10px 20px}
+.wb-cmdbar__go{background:#263359;border-radius:11px;height:38px;padding:0 20px}
+.wb-cmdbar input::placeholder{color:var(--text-3)}
+.wb-quick-queries{margin:12px 0 24px;font-size:12px}
+.wb-quick-queries button{border:0;background:#f5f6f9;color:#454f61;padding:5px 11px}
+.wb-launchers{gap:12px;margin-bottom:27px}
+.wb-launch{background:linear-gradient(115deg,#fff,#fafbfe);border:1px solid #e4e7ed;min-height:96px;align-content:center;grid-template-columns:40px 1fr auto;gap:5px 12px;box-shadow:0 2px 4px #16224a04}
+.wb-launch b{font-size:16px;font-weight:630}
+.wb-launch__ic{background:#eaf0ff;border-radius:12px}
+.wb-launch__desc{font-size:14px}
+.wb-launch .wb-launch__badge{font-size:12px;font-weight:400;color:var(--text-3);background:none}
+.wb-launch--violet .wb-launch__ic{background:#f1edff;color:#684cb9}
+.wb-launch--teal .wb-launch__ic{background:#e7f5f1;color:#137364}
+.wb-launch--amber .wb-launch__ic{background:#fff3df;color:#965400}
+.wb-panel{border:0;border-radius:0}.wb-panel__h{padding:9px 0 14px;border-color:var(--border)}
+.wb-panel__h b{font-size:17px;letter-spacing:.1px}
+.wb-command__bottom{gap:36px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{padding:0 2px;height:45px;border-color:#eff0f3;gap:12px}
+.wb-command .wb-quick-list button>span:nth-child(2),.wb-command .wb-recent__title{font-size:14px;color:var(--text)}
+.wb-quick-list .tag,.wb-recent__id,.wb-recent__time,.wb-link,.wb-command .badge{font-size:12px}
+.wb-recent__id{color:#556176}
+.wb-quick-list .tag{background:#f3f4f8;color:#535c70;font-weight:500}
+.wb-command>section{margin-top:24px!important}
+.wb-command>section .wb-panel__h b:after{content:"含演示数据";font-size:12px;color:#616679;font-weight:400;margin-left:12px}
+.wb-rail:after{content:"隔离工作区";font-size:12px;color:#555f70;margin-top:auto;padding:12px 14px}
+@media(max-width:1300px){.wb-command{padding:18px 28px!important}.wb-rail{width:170px}.wb-launch{padding:12px;gap:5px 8px;min-height:83px}.wb-launchers{margin-bottom:16px}.wb-head{margin-bottom:12px}.wb-quick-queries{margin:8px 0 16px}.wb-command__bottom{gap:22px}.wb-command .wb-quick-list button,.wb-command .wb-recent__row{height:40px}}
+@media(max-width:1130px){.wb-rail{width:144px;padding:18px 6px}.wb-command{padding:14px 18px!important}.wb-launch{grid-template-columns:29px 1fr auto;gap:5px 7px;padding:10px}.wb-launch__ic{width:29px;height:32px}.wb-launch__desc{font-size:13px}.wb-launch b{font-size:14px}.wb-launch .wb-launch__badge{font-size:11px}.wb-quick-list em{display:none}}
+
+@media(max-height:920px){
+.wb-command{padding-block:16px!important}
+.wb-head{margin-bottom:12px}.wb-head h1{font-size:24px}
+.wb-cmdbar{height:54px;border-radius:14px}.wb-cmdbar__go{height:34px}
+.wb-quick-queries{margin:8px 0 16px}
+.wb-launchers{gap:10px;margin-bottom:14px}
+.wb-launch{min-height:78px;padding-block:11px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{height:37px}
+.wb-panel__h{padding:7px 0 10px}
+.wb-command>section{margin-top:14px!important}
+.wb-command .wb-recent__time,.wb-command .wb-recent__id{font-size:12px}
+}
+@media(min-width:1000px){.wb-command__bottom{grid-template-columns:1.15fr 1fr!important;gap:24px}}
+@media(max-width:1130px){.wb-side,.wb-rail{width:144px!important;min-width:144px!important}.wb-rail__item{padding-inline:10px!important;gap:8px}.wb-launch__desc{font-size:13px}.wb-rail__item span{font-size:14px}}

@@ -1,0 +1,131 @@
+[
+  {
+    "tag": "before",
+    "width": 1440,
+    "height": 900,
+    "navClip": 0,
+    "desc": "11px",
+    "contrastWhite": 5.03,
+    "task": "12px",
+    "nav": "11.5px",
+    "cards": [
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625
+    ],
+    "visible": 5,
+    "scroll": 29,
+    "overflow": 0,
+    "clip": 0
+  },
+  {
+    "tag": "before",
+    "width": 1280,
+    "height": 800,
+    "navClip": 0,
+    "desc": "11px",
+    "contrastWhite": 5.03,
+    "task": "12px",
+    "nav": "11.5px",
+    "cards": [
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625
+    ],
+    "visible": 5,
+    "scroll": 147,
+    "overflow": 0,
+    "clip": 0
+  },
+  {
+    "tag": "before",
+    "width": 1024,
+    "height": 768,
+    "navClip": 0,
+    "desc": "11px",
+    "contrastWhite": 5.03,
+    "task": "12px",
+    "nav": "11.5px",
+    "cards": [
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625,
+      135.640625
+    ],
+    "visible": 4,
+    "scroll": 556,
+    "overflow": 0,
+    "clip": 0
+  },
+  {
+    "tag": "after",
+    "width": 1440,
+    "height": 900,
+    "navClip": 0,
+    "desc": "14px",
+    "contrastWhite": 6.27,
+    "task": "14px",
+    "nav": "14px",
+    "cards": [
+      78,
+      78,
+      78,
+      78,
+      78,
+      78
+    ],
+    "visible": 5,
+    "scroll": 0,
+    "overflow": 0,
+    "clip": 0
+  },
+  {
+    "tag": "after",
+    "width": 1280,
+    "height": 800,
+    "navClip": 0,
+    "desc": "14px",
+    "contrastWhite": 6.27,
+    "task": "14px",
+    "nav": "14px",
+    "cards": [
+      78,
+      78,
+      78,
+      78,
+      78,
+      78
+    ],
+    "visible": 5,
+    "scroll": 74,
+    "overflow": 0,
+    "clip": 0
+  },
+  {
+    "tag": "after",
+    "width": 1024,
+    "height": 768,
+    "navClip": 0,
+    "desc": "13px",
+    "contrastWhite": 6.27,
+    "task": "14px",
+    "nav": "14px",
+    "cards": [
+      78,
+      78,
+      78,
+      78,
+      78,
+      78
+    ],
+    "visible": 5,
+    "scroll": 106,
+    "overflow": 0,
+    "clip": 0
+  }
+]

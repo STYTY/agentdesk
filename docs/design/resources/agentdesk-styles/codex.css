@@ -1,0 +1,46 @@
+html:root[data-theme=light]{--accent-hi:var(--accent);--accent-line:color-mix(in srgb,var(--accent) 24%,transparent);--accent-soft:color-mix(in srgb,var(--accent) 8%,transparent);--text-3:#626975;--text-4:#737987}
+.wb-command{background:var(--bg);padding:24px 32px!important}
+.wb-launchers{grid-template-columns:repeat(3,1fr)!important;gap:12px;margin-bottom:18px}
+.wb-launch{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:6px 10px;min-height:88px;padding:17px;border-radius:var(--curve)}
+.wb-launch__ic{grid-column:1;grid-row:1/3;width:38px;height:38px;margin:0}
+.wb-launch__ic svg{width:20px;height:20px}
+.wb-launch__badge{grid-area:1/3;margin:0;align-self:center;font-size:11px}
+.wb-launch__num,.wb-head p,.wb-panel__h>span,.wb-footnote,.wb-command>section .wb-panel__h>span,.titlebar__brand span{display:none}
+.wb-launch b{grid-area:1/2;font-size:15px}
+.wb-launch__desc{grid-area:2/2/3/4;font-size:13px}
+.wb-head h1{font-size:24px;letter-spacing:-.5px}
+.wb-head{margin-bottom:18px}
+.wb-panel,.wb-cmdbar{border-radius:var(--curve)}
+.wb-panel__h{padding:13px 16px}
+.wb-panel__h b{font-size:14px}
+.wb-quick-list button,.wb-recent__row{padding:10px 16px;font-size:13px}
+.wb-quick-list em,.wb-link,.wb-chip,.wb-quick-queries button{font-size:12px}
+.wb-command__bottom{gap:16px}
+.wb-cmdbar{height:54px;padding:8px 12px}
+.wb-cmdbar input{font-size:15px}
+.wb-cmdbar__go{background:var(--accent);color:white}
+.wb-quick-queries{margin:10px 0 20px}
+.wb-rail{width:186px;padding:20px 10px;gap:6px}
+.wb-rail__item{flex-direction:row;justify-content:flex-start;padding:13px 15px;gap:12px;font-size:14px;color:var(--text-2)}
+.wb-rail__item--active{color:var(--accent)}
+.wb-rail__item svg{width:18px;height:18px}
+.wb-command>section{margin-top:16px!important}
+.wb-command .wb-quick-list button>span:nth-child(2){font-size:13px}
+.brand__sub,.brand__tag{display:none}.wb-command .wb-panel__h b{font-size:15px}.wb-command .wb-recent__title{font-size:13px}
+.wb-command .wb-quick-list button,.wb-command .wb-recent__row{min-height:0;line-height:1.35}
+.wb-command .wb-panel__h{padding-block:10px}
+html:root[data-theme=light]{--bg:#fff;--panel:#fff;--border:#e8e8e6;--accent:#242422;--text:#20201e;--text-2:#4f4f4d;--text-3:#686866;--curve:16px}
+.wb-rail{width:202px;background:#f8f8f6;border:0}
+.wb-rail__item--active{background:#eaeae7}
+.wb-command{padding:30px 55px!important}
+.wb-head{margin-bottom:24px}.wb-head h1{font-size:27px}
+.wb-cmdbar{height:68px;box-shadow:0 3px 14px #0000000b;border:1px solid #dededb;border-radius:22px;padding:12px 16px}
+.wb-cmdbar__go{border-radius:22px;height:38px;padding:0 20px}
+.wb-launch{min-height:100px}
+.wb-launch .wb-launch__ic{color:#30302e;background:#f5f5f3;border-radius:12px}
+.wb-launch .wb-launch__badge{background:none;color:#696966;font-weight:400}
+.wb-panel{border:0;border-radius:0}.wb-panel__h{padding:16px 0;font-size:15px}
+.wb-quick-list button,.wb-recent__row{padding:12px 0}
+.wb-command__bottom{gap:36px}.wb-quick-queries button{border:0;background:#f6f6f5}
+.wb-quick-list .tag{color:#51514e;background:#f5f5f4}
+.titlebar,.statusbar{border-color:#efefed}.wb-command{padding-block:20px!important}.wb-command .wb-quick-list button,.wb-command .wb-recent__row{padding-block:7px}.wb-head{margin-bottom:15px}.wb-launch{min-height:90px}.wb-command__bottom{margin-bottom:0}
