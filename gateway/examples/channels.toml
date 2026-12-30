@@ -1,0 +1,135 @@
+# Append these blocks to a copy of gateway.toml. All connections start disabled.
+[[channels]]
+id = "internal"
+provider_id = "example"
+protocol = "openai-chat"
+enabled = false
+trust = "intranet"
+[channels.connection]
+base_url = "https://model.example.invalid/tenant/v1"
+connect_timeout_ms = 15000
+[channels.auth]
+type = "bearer"
+secret_ref = "env:INTERNAL_MODEL_KEY"
+[channels.limits]
+max_concurrent = 2
+[[channels.deployments]]
+id = "main"
+upstream_model = "replace-with-deployment-id"
+[[routes]]
+alias = "internal-chat"
+mode = "inference"
+strategy = "priority"
+targets = ["internal/main"]
+
+[[channels]]
+id = "claude"
+provider_id = "anthropic"
+protocol = "anthropic-messages"
+enabled = false
+trust = "external"
+[channels.connection]
+base_url = "https://api.anthropic.com"
+[channels.auth]
+type = "header"
+header_name = "x-api-key"
+secret_ref = "env:ANTHROPIC_API_KEY"
+[[channels.deployments]]
+id = "text"
+upstream_model = "replace-with-model-id"
+[[routes]]
+alias = "claude-text"
+mode = "inference"
+strategy = "priority"
+targets = ["claude/text"]
+
+[[channels]]
+id = "responses"
+provider_id = "openai"
+protocol = "openai-responses"
+enabled = false
+trust = "external"
+[channels.connection]
+base_url = "https://api.openai.com/v1"
+[channels.auth]
+type = "bearer"
+secret_ref = "env:OPENAI_API_KEY"
+[[channels.deployments]]
+id = "text"
+upstream_model = "replace-with-model-id"
+[[routes]]
+alias = "responses-text"
+mode = "inference"
+strategy = "priority"
+targets = ["responses/text"]
+
+[[channels]]
+id = "local"
+provider_id = "ollama"
+protocol = "ollama-native"
+enabled = false
+trust = "local"
+[channels.connection]
+base_url = "http://127.0.0.1:11434"
+[channels.auth]
+type = "none"
+[[channels.deployments]]
+id = "text"
+upstream_model = "replace-with-local-model"
+[[routes]]
+alias = "ollama"
+mode = "inference"
+strategy = "priority"
+targets = ["local/text"]
+
+[[channels]]
+id = "enterprise"
+provider_id = "company"
+protocol = "custom-http"
+enabled = false
+trust = "intranet"
+[channels.connection]
+base_url = "https://example.invalid"
+path = "/internal/ai/invoke"
+[channels.auth]
+type = "bearer"
+secret_ref = "env:INTERNAL_MODEL_KEY"
+[channels.request.fields]
+"input.question" = "$.input.last_user_text"
+serviceId = "$.model"
+requestId = "$.request_id"
+[channels.response]
+format = "json"
+success_path = "$.resultCode"
+success_value = "SUCCESS"
+text_path = "$.result.message"
+[[channels.deployments]]
+id = "text"
+upstream_model = "MODEL-A"
+[[routes]]
+alias = "company"
+mode = "inference"
+strategy = "priority"
+targets = ["enterprise/text"]
+
+[[channels]]
+id = "agent"
+provider_id = "example-agent"
+protocol = "acp-stdio"
+enabled = false
+trust = "unverified"
+[channels.process]
+command = "/replace/with/approved/absolute/agent-path"
+args = ["acp"]
+environment_mode = "allowlist"
+[channels.session]
+reuse = false
+max_sessions = 2
+[[channels.deployments]]
+id = "default"
+agent_default = true
+[[routes]]
+alias = "code-analysis"
+mode = "external-agent"
+strategy = "priority"
+targets = ["agent/default"]

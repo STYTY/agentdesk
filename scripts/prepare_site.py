@@ -75,7 +75,7 @@ def convert(args):
 
 def api(route,data=None):
     body=None if data is None else json.dumps(data).encode()
-    request=urllib.request.Request("http://127.0.0.1:8021/api/"+route,body,{"Content-Type":"application/json"})
+    request=urllib.request.Request(("http://127.0.0.1:%d/api/" % int(os.getenv("AGENTDESK_TEST_PORT","8021")))+route,body,{"Content-Type":"application/json"})
     with urllib.request.urlopen(request,timeout=60) as response:
         return json.load(response)
 

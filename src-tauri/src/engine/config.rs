@@ -99,7 +99,7 @@ impl ChatSourceKind {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
-    /// "skill" | "opencode"; `None` = auto-detect from what is installed.
+    /// "skill" | "opencode" | "gateway"; `None` = auto-detect from what is installed.
     pub agent_mode: Option<String>,
     /// Overrides the ACP launch command, e.g. `node scripts/acp-bridge.mjs --agent ...`.
     pub agent_command: Option<String>,

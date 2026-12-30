@@ -59,6 +59,7 @@ pub enum AgentMode {
     Skill,
     /// Real Agent Client Protocol against `opencode acp`.
     Opencode,
+    Gateway,
 }
 
 impl AgentMode {
@@ -66,10 +67,13 @@ impl AgentMode {
         match self {
             Self::Skill => "skill",
             Self::Opencode => "opencode",
+            Self::Gateway => "gateway",
         }
     }
     pub fn parse(s: &str) -> Self {
-        if s == "opencode" {
+        if s == "gateway" {
+            Self::Gateway
+        } else if s == "opencode" {
             Self::Opencode
         } else {
             Self::Skill
@@ -595,6 +599,22 @@ impl Engine {
     /// (`node scripts/acp-bridge.mjs <real-agent>`) for agents that do not speak
     /// ACP natively.
     pub fn acp_command(&self) -> Option<(String, Vec<String>)> {
+        self.command_for(self.mode())
+    }
+
+    pub fn gateway_command() -> Option<(String, Vec<String>)> {
+        let exe = std::env::var("AGENTDESK_GATEWAY_EXE").ok()?;
+        let path = std::path::Path::new(&exe);
+        if !path.is_absolute() || !path.is_file() || std::env::var("GATEWAY_CLIENT_TOKEN").ok()?.len() < 16 {
+            return None;
+        }
+        Some((exe, vec!["acp".into()]))
+    }
+
+    fn command_for(&self, mode: AgentMode) -> Option<(String, Vec<String>)> {
+        if mode == AgentMode::Gateway {
+            return Self::gateway_command();
+        }
         let override_cmd = std::env::var("AGENTDESK_ACP_CMD")
             .ok()
             .or_else(|| self.config.read().unwrap().agent_command.clone());
@@ -765,6 +785,7 @@ impl Engine {
         job.state = JobState::Queued;
         job.agent = match self.mode() {
             AgentMode::Opencode => "opencode",
+            AgentMode::Gateway => "gateway",
             AgentMode::Skill => "skill",
         }
         .into();
@@ -1160,7 +1181,8 @@ impl Engine {
             pack.history = hist_cases.clone();
         }
         pack.skill_routing = Some(routing.to_json());
-        let is_acp = self.mode() == AgentMode::Opencode;
+        let mode = self.mode();
+        let is_acp = mode != AgentMode::Skill;
         let version = if self.config().prompt_version == "v2" && !pack.history.is_empty() {
             "v3".to_string()
         } else {
@@ -1245,7 +1267,7 @@ impl Engine {
         /* 5. optional real ACP turn */
         drop(batch_slot);
         let agent_start=std::time::Instant::now();
-        let acp_ok=is_acp && self.run_acp(job_id,&prompt,&files,profile.timeout_seconds,cancel);
+        let acp_ok=is_acp && self.run_acp(mode,job_id,&prompt,&files,profile.timeout_seconds,cancel);
         if cancel.load(Ordering::SeqCst){return Ok(JobState::Canceled)}
         if acp_ok{
             let text:String=self.db.events(job_id,0).iter().filter(|e|e["type"]=="assistant_text").filter_map(|e|e["text"].as_str()).collect();
@@ -1437,13 +1459,15 @@ impl Engine {
 
     fn run_acp(
         self: &Arc<Self>,
+        mode: AgentMode,
         job_id: &str,
         prompt: &str,
         files:&[(String,String)],
         timeout:u64,
         cancel: &AtomicBool,
     ) -> bool {
-        let Some((program, base_args)) = self.acp_command() else {
+        let Some((program, base_args)) = self.command_for(mode) else {
+            self.emit(job_id, ev_notice("warn", "未配置当前模式的 ACP 连接，保留本地结果"));
             return false;
         };
         // 把真正用的命令记下来：ACP "initialize timed out" 时，
@@ -1499,7 +1523,7 @@ impl Engine {
             &program,
             &args,
             &cwd,
-            self.mcp_servers(),
+            if mode == AgentMode::Gateway { json!([]) } else { self.mcp_servers() },
             on_update,
             on_permission,
             Some(on_stderr),

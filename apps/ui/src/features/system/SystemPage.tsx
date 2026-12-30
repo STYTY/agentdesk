@@ -67,7 +67,7 @@ export function SystemPage() {
             sub="切换诊断由谁执行"
             right={
               <Pill tone={agent.data?.available ? 'ok' : 'warn'}>
-                {agent.data?.available ? 'opencode 可用' : '仅确定性 skill'}
+                {agent.data?.gatewayConfigured ? 'Gateway 已配置' : agent.data?.available ? 'opencode 可用' : '仅确定性 skill'}
               </Pill>
             }
           />
@@ -90,6 +90,14 @@ export function SystemPage() {
                     title={agent.data?.available ? '' : '未找到 opencode 可执行文件'}
                   >
                     真 ACP (opencode)
+                  </button>
+                  <button
+                    className={agent.data?.mode === 'gateway' ? 'on' : ''}
+                    onClick={() => setMode.mutate('gateway')}
+                    disabled={setMode.isPending || !agent.data?.gatewayConfigured}
+                    title="使用本地 Gateway 文本通道，需配置程序路径和访问令牌"
+                  >
+                    Gateway
                   </button>
                 </div>
               </span>
@@ -357,7 +365,7 @@ export function SystemPage() {
             <div className="h-row">
               <span className="h-row__k">agent 模式</span>
               <span className="h-row__v mono">{cfg.data?.config.agentMode ?? '-'}</span>
-              <span className="h-row__ok">skill / opencode</span>
+              <span className="h-row__ok">skill / opencode / gateway</span>
             </div>
             <div className="h-row">
               <span className="h-row__k">日志级别</span>

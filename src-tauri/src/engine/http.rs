@@ -82,7 +82,10 @@ pub async fn serve() {
     }
 
     let app = router(engine.clone());
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+    let port = if std::env::args().any(|arg| arg == "--headless") && std::env::var_os("AGENTDESK_WORKSPACE").is_some() {
+        std::env::var("AGENTDESK_TEST_PORT").ok().map(|v| v.parse::<u16>().expect("invalid test port")).unwrap_or(PORT)
+    } else { PORT };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
 
     // A restart hands the port over from the previous process, so binding can
     // fail for a moment. Retrying is what makes `/restart` seamless instead of
@@ -1052,6 +1055,9 @@ async fn set_config(
     State(e): State<Arc<Engine>>,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
+    if body["agentMode"] == "gateway" && Engine::gateway_command().is_none() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error":"请配置 Gateway 程序与访问令牌"}))).into_response();
+    }
     e.update_config(body);
     json_ok(json!({ "ok": true, "config": e.config() })).into_response()
 }
@@ -1076,7 +1082,8 @@ async fn export_audit(State(e): State<Arc<Engine>>) -> impl IntoResponse {
 async fn agent_info(State(e): State<Arc<Engine>>) -> impl IntoResponse {
     json_ok(json!({
         "mode": e.mode().as_str(),
-        "modes": ["skill", "opencode"],
+        "modes": ["skill", "opencode", "gateway"],
+        "gatewayConfigured": Engine::gateway_command().is_some(),
         "opencodePath": e.opencode_path,
         "available": e.opencode_path.is_some(),
         "lastError": e.last_error.lock().unwrap().clone(),
@@ -1096,6 +1103,9 @@ async fn set_agent_mode(
 
     if mode == AgentMode::Opencode && e.opencode_path.is_none() {
         return Err(AppError::bad_request("未找到 opencode 可执行文件"));
+    }
+    if mode == AgentMode::Gateway && Engine::gateway_command().is_none() {
+        return Err(AppError::bad_request("请配置 Gateway 程序与访问令牌"));
     }
     e.set_mode(mode);
     Ok(Json(json!({ "ok": true, "mode": mode.as_str() })))

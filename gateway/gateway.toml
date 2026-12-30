@@ -1,0 +1,27 @@
+schema_version = 1
+[server]
+host = "127.0.0.1"
+port = 8317
+auth_required = true
+max_data_policy = "local"
+auth_ref = "env:GATEWAY_CLIENT_TOKEN"
+[limits]
+max_concurrent = 8
+queue_capacity = 32
+request_timeout_ms = 120000
+
+[[channels]]
+id = "demo"
+provider_id = "offline"
+protocol = "mock"
+enabled = true
+trust = "local"
+[[channels.deployments]]
+id = "text"
+upstream_model = "offline-demo"
+
+[[routes]]
+alias = "diagnosis-fast"
+mode = "inference"
+strategy = "priority"
+targets = ["demo/text"]

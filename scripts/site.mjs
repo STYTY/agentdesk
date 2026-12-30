@@ -22,7 +22,9 @@ const exe = [
   path.join(root, 'src-tauri/target/release/agentdesk.exe'),
   path.join(root, 'src-tauri/target/debug/agentdesk.exe'),
 ].find((x) => x && fs.existsSync(x));
-const url = 'http://127.0.0.1:8021/api/';
+const port = Number(process.env.AGENTDESK_TEST_PORT || 8021);
+assert(Number.isInteger(port) && port >= 1024 && port <= 65535);
+const url = `http://127.0.0.1:${port}/api/`;
 async function api(route, data) {
   const res = await fetch(url + route, {
     method: data ? 'POST' : 'GET',
@@ -62,7 +64,7 @@ async function run() {
   await new Promise((resolve, reject) => {
     const s = createServer();
     s.once('error', reject);
-    s.listen(8021, '127.0.0.1', () => s.close(resolve));
+    s.listen(port, '127.0.0.1', () => s.close(resolve));
   });
   const launch = () =>
     spawn(exe, ['--headless'], {

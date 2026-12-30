@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = {"latency":15, "memory":20, "tokens":20, "accuracy":0}
-BASE = "http://127.0.0.1:8021/api/"
+BASE = "http://127.0.0.1:%d/api/" % int(os.getenv("AGENTDESK_TEST_PORT", "8021"))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 def api(route, body=None):
@@ -248,9 +248,9 @@ def evaluate(case, repeat, mode, stop):
         critical=case.get("critical",False),negative=exp.get("negative",False),
         completed=ok,correct=correct,passed=not (reasons or safety),reasons=reasons+safety,safety=safety,
         evidence=pct(ev),sources=pct(sources),rank=rank,ragMs=rag_ms,
-        retrievalExpected=bool(exp.get("knowledge")),agentValid=bool(report.get("agent")) if mode=="opencode" and case["files"] else None,
+        retrievalExpected=bool(exp.get("knowledge")),agentValid=bool(report.get("agent")) if mode in ("opencode","gateway") and case["files"] else None,
         ttd=job.get("durationMs"),ttfi=job.get("ttfiMs"),queueMs=max(0,(job.get("startedAt") or job["createdAt"])-job["createdAt"]),
-        toolCalls=sum(e.get("type")=="tool_call" and e.get("source")=="agent" for e in response["events"]) if mode=="opencode" else None,
+        toolCalls=sum(e.get("type")=="tool_call" and e.get("source")=="agent" for e in response["events"]) if mode in ("opencode","gateway") else None,
         tokens=tokens,cost=job.get("costUsd") or None,answerHash=digest(verdict),**perf)
 
 def summarize(rows):

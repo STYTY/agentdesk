@@ -102,6 +102,17 @@ impl AcpSession {
         on_stderr: Option<StderrHandler>,
     ) -> Result<Self, String> {
         let mut cmd = Command::new(program);
+        let is_gateway = std::env::var("AGENTDESK_GATEWAY_EXE").as_deref() == Ok(program)
+            && args.first().map(String::as_str) == Some("acp");
+        if !is_gateway {
+            cmd.env_remove("GATEWAY_CLIENT_TOKEN");
+        } else {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+        }
         cmd.args(args)
             .current_dir(cwd)
             .stdin(Stdio::piped())

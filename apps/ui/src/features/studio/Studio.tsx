@@ -440,19 +440,18 @@ export function ConnectPage() {
           {c?.mcpServers?.length ?? 0} 个 MCP 服务
         </p>
         <div className="studio-row">
-          {['skill', 'opencode'].map((m, i) => (
+          {['skill', 'opencode', 'gateway'].map((m, i) => (
             <button
               key={m}
               className={c?.agentMode === m ? 'selected' : ''}
               onClick={() => void act(() => patchConfig({ agentMode: m }))}
             >
-              {['本地规则', 'OpenCode · ACP'][i]}
+              {['本地规则', 'OpenCode · ACP', 'Gateway · 文本'][i]}
             </button>
           ))}
         </div>
         <p>
-          未显式指定时由引擎选择模式。仅 ACP
-          会话传递服务列表。保存配置不代表已连接，请在任务会话流核对实际工具调用与返回。
+          未显式指定时由引擎选择模式。仅 OpenCode 会话传递 MCP 服务列表。Gateway 需配置程序路径与访问令牌。保存配置不代表已连接，请在任务会话流核对实际工具调用与返回。
         </p>
       </div>
       <div className="card studio-panel">

@@ -375,7 +375,7 @@ export function EvaluationPage() {
               当前模式 {catalog.data?.mode ?? '读取中'}
               。会在当前工作区创建手动任务并保留快照，请使用隔离副本。结果不回传聊天。
             </p>
-            {catalog.data?.mode === 'opencode' && (
+            {catalog.data && catalog.data.mode !== 'skill' && (
               <label>
                 <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.target.checked)} />{' '}
                 允许本轮使用当前模型与工具
@@ -388,7 +388,7 @@ export function EvaluationPage() {
                 !label.trim() ||
                 busy ||
                 !catalog.data ||
-                (catalog.data.mode === 'opencode' && !allow)
+                (catalog.data.mode !== 'skill' && !allow)
               }
               onClick={() =>
                 action(async () => {

@@ -20,7 +20,7 @@ export type DecisionOutcome = 'recovered' | 'blocked' | 'pending';
 export type Severity = 'low' | 'medium' | 'high' | 'critical';
 export type TriggerKind = 'mention' | 'keyword' | 'manual';
 export type PolicyMode = 'never_ask';
-export type AgentMode = 'skill' | 'opencode';
+export type AgentMode = 'skill' | 'opencode' | 'gateway';
 
 /** log = parsed an attachment; knowledge = answered from code/docs */
 export type JobKind = 'log' | 'knowledge';
@@ -159,6 +159,7 @@ export interface Skill {
 export interface AgentInfo {
   mode: AgentMode;
   modes: AgentMode[];
+  gatewayConfigured?: boolean;
   opencodePath: string | null;
   available: boolean;
   lastError: string | null;

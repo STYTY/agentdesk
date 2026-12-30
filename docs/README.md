@@ -28,6 +28,8 @@
 | 调策略规则、理解 never-ask | [architecture.md §7](architecture.md#7-never-ask-策略语义) |
 | 改 UI 样式、加组件 | [frontend.md §4](frontend.md#4-界面元素是怎么来的) |
 | 加 HTTP 接口 | [api.md](api.md) + [extending.md](extending.md#加一个-http-接口) |
+| 启动 Rust Gateway 或接入 ACP、模型服务 | [运行与接入](../gateway/README.md) · [多模型网关设计与异地验收方案](gateway-design.md) |
+| 体验浅色六宫格工作台 | [独立交互样例](design/agentdesk-studio.html) · [截图](design/screenshots/agentdesk-studio.png) |
 
 ---
 

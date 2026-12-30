@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "agentdesk-gateway"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tempfile = "=3.27.0"
+axum = "=0.8.9"
+tokio = { version = "=1.55.1", features = ["full"] }
+tokio-util = "=0.7.20"
+futures-util = "=0.3.34"
+tokio-stream = "=0.1.19"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+toml = "=1.2.3+spec-1.1.0"
+reqwest = { version = "=0.13.6", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring","std","tls12"] }
+uuid = { version = "=1.30.0", features = ["v4"] }
+
+[profile.release]
+strip = true
